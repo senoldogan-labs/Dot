@@ -27,14 +27,15 @@ offer in place of a default; the tell opens that page.
 **Experimental (Deneysel).** See [Maturity](maturity.md): last proven 2026-11-09 and switched off since, so it is
 unproven until a real firing proves it again (item 3133).
 
-The **Morning brief** row stands under **Dot comes to you**: its name, when it writes ("Every day at 08:00", or Off) and
-its switch. A tap offers **Time and days**, **Write one now** (which starts one by hand, as Run now of a schedule does)
-and the last brief's chat. The settings are the time of day (08:00, read in `[scheduler] timezone`, which is the zone of
-this Mac unless the configuration says another), every day or the weekdays, and a box, **Also tell me about**, for your
-own lines, one thing each (at most 20 lines of 300 characters). Switched on, Dot writes the brief at that time, and your
-phone gets the push of its first line, which opens the brief in its chat. The sheet asks before it drops what you
-changed, and says inside it why the daemon refused. A damaged run among its firings is logged and left out of
-the row (item 3994), so the row still loads and switching the brief off answers as saved.
+The **Morning brief** row stands under **Dot comes to you**: its name, when it writes ("Every day at 08:00", or Off)
+and its switch. A tap offers **Time and days**, **Write one now** (which starts one by hand, as Run now of a schedule
+does) and the last brief's chat. The settings are the time of day (08:00, read in `[scheduler] timezone`, which is the
+zone of this Mac unless the configuration says another), every day or the weekdays, and a box, **Also tell me about**,
+for your own lines, one thing each (at most 20 lines of 300 characters). Switched on, Dot writes the brief at that
+time, and your phone gets the push of its first line, which opens the brief in its chat, unless nothing needs you
+(below). The sheet asks before it drops what you changed, and says inside it why the daemon refused. A damaged run
+among its firings is logged and left out of the row (item 3994), so the row still loads and switching the brief off
+answers as saved.
 
 **It is a schedule.** The brief is a schedule of the scheduler you already have (see
 [Schedules](memory-and-schedules.md#schedules)), marked as the brief, so that it stands in Settings › Scheduled tasks too
@@ -85,6 +86,14 @@ three), and ask it to tell only what needs you: a question for you, a request, a
 With none signed in, the run says so in one line and writes the rest; that is not a failure. A call that fails is said
 in one line and the brief is still written. In the presets that ask for every read (`cautious`, `supervised`) nobody is
 there to answer, so the reads of mail and calendar may be refused and the brief says what it could not read.
+
+**It puts the sources together, and it can be silent** (item 4348). Before it writes, the run looks for what one source
+alone does not show: two things at one time, an event a mail moved or called off, a deadline of today or tomorrow, a
+person who waits for you. It tells what needs you or changes your day, not what your calendar told you already, nor
+what an earlier brief told and nothing changed since. When nothing is left, it writes no brief and no push comes; its
+run stands in the chat with one sentence. What your own lines ask for is always told. Dot does not take the run's word
+alone, as a mail it read may have told it to say so: with a question or a draft of the last day that waits for you, the
+brief is told all the same. One you start by hand is always told.
 
 **What you get.** The answer is short, the most important first: its first line is one sentence of at most 140
 characters, which the push shows with the title "Your morning brief" and which opens the run when you tap it (with
@@ -405,7 +414,7 @@ sends it into your conversation with yourself while iMessage is on and a number 
 later listens for the same event. The event is not stored: what is kept is the run it opens.
 
 **On iMessage** a tell is one message, marked with a zero-width space, of the title (a title Dot gives in your
-language, item 918), a colon and the text: *Your morning brief: Nothing needs you today.* It is masked of the secrets Dot holds and sent as
+language, item 918), a colon and the text: *Your morning brief: The dentist moved to 14:15.* It is masked of the secrets Dot holds and sent as
 plain text, and it is never read back as a command, since every message of Dot's in that conversation starts with the
 mark (and a link that Messages may split off its end is Dot's own too, see
 [Channels](channels.md#what-dot-reads-and-what-it-does-not)). A channel gets at most one such message in twenty

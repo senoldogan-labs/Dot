@@ -149,7 +149,7 @@ A message you send to yourself (or from your iPhone's Apple ID to this Mac's) is
 - What Dot tells you on its own comes the same way (item 582): the first line of the morning brief and each tell of a
   watcher ([Dot comes to you](proactive.md)), as one message, **marked** as an answer is, that holds the title (one
   Dot gives, such as *Dot did on its own*, in your language, item 918; a watcher's name as you wrote it), a colon and
-  the text: *Your morning brief: Nothing needs you today.* It goes
+  the text: *Your morning brief: The dentist moved to 14:15.* It goes
   to the conversation you wrote in last, masked of the secrets Dot holds and as plain text, while iMessage is on and a
   number is paired; with the channel off, or no number paired, nothing is sent. Your phone's push carries the same tell.
   A channel gets at most one such message every twenty seconds: the first tell of a burst goes at once, and what comes

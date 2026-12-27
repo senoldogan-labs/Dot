@@ -498,8 +498,8 @@ that schedule again. Nothing changes a schedule without one of the two. What a r
 in code or in a terminal is not seen: such a run may be offered the pages it opened, or mail, and the owner's tap
 decides. `GET /api/schedule-offers` lists the offers there are (a row of ends that cannot be read fails it, naming its
 key); the finder reads the six ends each schedule keeps and nothing else, so it runs when the app asks, with no nightly
-pass. A "nothing new" counts here even from a run that read a mail or a page (item 880 does not believe such a run to
-keep its end quiet): the most it does is an offer the owner decides on.
+pass. A "nothing new" counts here even from a run that read a mail or a page (item 880 does not believe such a run,
+but the morning brief's, to keep its end quiet): the most it does is an offer the owner decides on.
 
 **Experimental (Deneysel).** See [Maturity](maturity.md).
 
@@ -723,7 +723,9 @@ counts a run by hand among its earlier runs.
   says so when nothing changed for you since its last run, with `nothing_new` in its finish, and that end, done and
   needing nothing of you, is not pushed; item 880, after a client mail check every two hours told its owner seven
   times in a day that nobody had answered; not a run that read a mail, a page or other content others can write, which
-  is told whatever it says, since that content may have told it to say nothing new: item 895). **Only when it fails
+  is told whatever it says, since that content may have told it to say nothing new: item 895; the
+  [morning brief](proactive.md#morning-brief), which always reads the mail, is the one exception: Dot looks at its own
+  record beside its word, item 4348). **Only when it fails
   or needs me** (`problems`) tells a run that ends with something it needs from you, failed or not, one that ends
   partly done, and of the other failed runs the first of a row, not the ones after it: the level for a check of your
   mail that should tell you only what needs you; **Never** (`never`) sends nothing about the schedule: no end of its
