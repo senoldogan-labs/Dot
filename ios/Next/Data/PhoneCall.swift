@@ -59,6 +59,10 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     private var newestEnd: Double = -.infinity
     private var endBeforeTurn: Double = -.infinity
     private var chatHeard: ChatHeard = .opening
+    /// The answers said in this call, by run: one is said as it stands ready, and again only when its run's end changed it.
+    private var answersSaid: [String: String] = [:]
+    /// Whether an answer that was said is still checked (`answerChecked`): the call does not end for its silence then.
+    private var checking: Bool = false
     /// The utterances not yet spoken to their end.
     private var speaking: Set<ObjectIdentifier> = []
     /// The voice sample among them, so that another one takes its place.
@@ -97,12 +101,13 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         if case .recognizer = ears { try openEngine() }
         movedAt = now
         listen()
+        if let own = SpeechVoices.own(Locale.current.language.languageCode?.identifier ?? "en") { mouth.warm(own) }
         configuration = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.microphoneChanged() }
         }
         clock = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(200))
+                try? await Task.sleep(for: .milliseconds(100))
                 self?.tick()
             }
         }
@@ -164,9 +169,16 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         guard !closed else { return }
         self.working = working
         newestEnd = picture.newest
+        let opened: Bool = chatHeard != .opening
         let fresh = freshNews(chatHeard, picture: picture)
         chatHeard = fresh.heard
-        for answer in fresh.answers { read(answer.markdown) }
+        let next = callAnswers(answersSaid, picture: picture, answers: fresh.answers, opened: opened)
+        answersSaid = next.said
+        // The quiet that ends a forgotten call counts from the end of the check.
+        let checks: Bool = answerChecked(answersSaid, picture: picture)
+        if checking, !checks { movedAt = now }
+        checking = checks
+        for answer in next.markdown { read(answer) }
         for ask in fresh.asks {
             wait = nil
             say([askTitle(ask), spokenStart(ask.text), Self.answerThere].compactMap { $0 }.joined(separator: "\n"), language: nil)
@@ -216,7 +228,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
                 return
             }
         }
-        if wait == nil, held.isEmpty, speaking.isEmpty, transcript.text.isEmpty, now - movedAt >= phoneQuietEnd {
+        if phoneForgotten(awaited: wait != nil || checking, movedAt: movedAt, now: now), held.isEmpty, speaking.isEmpty, transcript.text.isEmpty {
             tell(.ended(String(localized: "Talk ended: nobody spoke for three minutes.", comment: "Call without a voice service: a long silence ended it")))
             return
         }

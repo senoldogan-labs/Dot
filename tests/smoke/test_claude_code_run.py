@@ -27,8 +27,10 @@ from structlog.testing import capture_logs
 
 from dotagent.agent.attachments import StoredAttachment
 from dotagent.agent.handover import ChatSession, read_chat, write_chat
+from dotagent.agent.loop import AgentRun
 from dotagent.agent.manager import RunManager, message_words
 from dotagent.agent.owed import OUTCOME_REMINDER_EVENT
+from dotagent.agent.prompt import PromptInputs
 from dotagent.agent.review import GoalRequest, GoalVerdict
 from dotagent.agent.rewind import rewind_chat
 from dotagent.claude_code import cut as cut_module
@@ -57,6 +59,7 @@ from dotagent.server import CLI_SOURCE, UI_SOURCE
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_threads import _delete_threads
 from dotagent.server.views import DeleteThreadsRequest
+from dotagent.skills.types import Skill
 from dotagent.store.db import Store
 from dotagent.store.endings import PARTIAL, PREFIX_EMERGENCY_STOP, classify_ending
 from dotagent.store.models import AgentRecord, EventRecord, RunPicks, RunRecord, ScheduleRecord, ThreadRecord
@@ -1082,6 +1085,30 @@ async def test_a_run_on_the_plan_is_handed_what_dot_remembers_of_its_goal(room: 
     assert third.status == "done", third.result
     changed: str = await asyncio.to_thread((room.record / "first.json").read_text, encoding="utf-8")
     assert "Finnish level is B2" in changed
+
+
+async def test_the_program_starts_while_the_notes_are_found(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4337: the notes of a run took 1.2 s on a busy Mac, and the program was started only after them."""
+    started: asyncio.Event = asyncio.Event()
+    start, store = run_module._Launch.start, run_module.store_start
+
+    async def seen(
+        launch: run_module._Launch, resume: str | None, continuing: bool, fresh: bool = False
+    ) -> run_module._Program:
+        started.set()
+        return await start(launch, resume, continuing, fresh)
+
+    async def after_the_start(
+        agent: AgentRun, goal: Message, carried: str, inputs: PromptInputs, skills: list[Skill]
+    ) -> Message:
+        async with asyncio.timeout(10):
+            await started.wait()
+        return await store(agent, goal, carried, inputs, skills)
+
+    monkeypatch.setattr(run_module._Launch, "start", seen)
+    monkeypatch.setattr(run_module, "store_start", after_the_start)
+    ended: RunRecord = await _run(room, "What is my Finnish level?")
+    assert ended.status == "done", ended.result
 
 
 async def test_a_message_the_models_safeguards_flagged_ends_the_run_as_a_failure_a_try_does_not_help(

@@ -40,6 +40,10 @@ struct ChatPicture: Equatable {
     let asks: [Ask]
     /// No answer that ended before this is new to a chat first seen now.
     let newest: Double
+    /// The answers that stand ready while their runs are still checked against the goal, by run (item 4337).
+    let ready: [String: String]
+    /// The runs at work: none that waits for the owner or for its turn.
+    let atWork: Set<String>
 }
 
 /// The picture of a chat from its projection, the transcript's rows and the dock's entries. Words still being written
@@ -56,7 +60,11 @@ func chatPicture(chat: ChatProjection?, rows: [TranscriptItem], asks: [DockEntry
     let ends: [Double] = runs.compactMap(\.finishedAt) + answers.map(\.ended) + [runs.map(\.createdAt).min()].compactMap { $0 }
     return ChatPicture(
         current: chat?.freshness == .live, answers: answers, asks: asks.filter(\.phase.answerable).map(\.ask),
-        newest: ends.max() ?? -.infinity)
+        newest: ends.max() ?? -.infinity,
+        ready: Dictionary(
+            runs.filter { $0.finishedAt == nil }.compactMap { run in readyAnswer(chat?.runs[run.id]?.events ?? []).map { (run.id, $0) } },
+            uniquingKeysWith: { $1 }),
+        atWork: Set(runs.filter { $0.status == "running" }.map(\.id)))
 }
 
 /// What to say of `picture` after `heard`, and what is heard then. Opening a chat says nothing, nor do older messages
@@ -82,6 +90,28 @@ func freshNews(_ heard: ChatHeard, picture: ChatPicture) -> (heard: ChatHeard, a
         return (chatNews(heard, picture: picture, ear: .talking).heard, [], [])
     }
     return unheard(keys: keys, since: since, picture: picture)
+}
+
+/// What a call says next of `picture`, whose `answers` are the finished ones not heard yet (`freshNews`), and what it has
+/// `said` then, by run: an answer as soon as it stands ready, and at the run's end what the check changed: the lines added
+/// under the same words alone, else the new answer. Nothing while the chat is not `opened` yet. Pure.
+func callAnswers(_ said: [String: String], picture: ChatPicture, answers: [FinishedAnswer], opened: Bool) -> (said: [String: String], markdown: [String]) {
+    let ready: [(String, String)] = opened ? picture.ready.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } : []
+    var now: [String: String] = said
+    var markdown: [String] = []
+    for (run, words) in ready + answers.map({ ($0.key, $0.markdown) }) {
+        let (before, lines): ([String], [String]) = (now[run].map(callLines) ?? [], callLines(words))
+        guard now[run] == nil || before != lines else { continue }
+        now[run] = words
+        markdown.append(!before.isEmpty && lines.starts(with: before) ? lines.dropFirst(before.count).joined(separator: "\n\n") : words)
+    }
+    return (now, markdown)
+}
+
+/// Whether a run whose answer the call has `said`, by run, is still at work in `picture`: its check may change the answer
+/// or send the run on (item 4337). Not for other work of the chat, nor for a run that waits for the owner. Pure.
+func answerChecked(_ said: [String: String], picture: ChatPicture) -> Bool {
+    picture.atWork.contains { said[$0] != nil }
 }
 
 /// The answers and cards of `picture` not among `keys`, an answer older than `since` left out. Pure.

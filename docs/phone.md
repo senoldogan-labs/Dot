@@ -217,8 +217,9 @@ takes (a wired or Bluetooth one is named the first time it is used). **Talk to D
 too, as the call button beside ⋯ in the chat's header (**Call <name>**, items 2744 and 3802; a new chat the Mac has not
 named yet has none, since Talk needs the chat's ticket). Until the owner picks Gemini Live, the call is the iPhone's own
 (item 3952, `Data/PhoneCall.swift`, its rules in `Data/PhoneCallRules.swift`): the phone's recognizer writes the words
-down, a pause of 1.3 s sends them as a message of the chat, the phone's best voice of the answer's language reads the
-answer, and nothing goes to a voice service ([Voice](voice.md)). For a Gemini Live call
+down, a pause of 0.7 s after a sentence, or of 1.1 s else, sends them as a message of the chat, the phone's best voice of the
+answer's language reads the answer as soon as it stands ready, while it is still checked against the goal (item 4337; an
+end that changed it is read too), and nothing goes to a voice service ([Voice](voice.md)). For a Gemini Live call
 ([Talk to Dot](voice.md#talk-to-dot)) the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why
 not (that line, and dictation's, stand over the box with an ✕; credit used up at the
 voice service is said plainly, item 3809, and so is a limit reached, item 3816), asks for the

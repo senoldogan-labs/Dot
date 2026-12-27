@@ -9,7 +9,15 @@ final class PhoneCallTests: XCTestCase {
     func testATurnEndsWithAPauseAfterWords() {
         XCTAssertFalse(phoneTurnEnded(words: "", changedAt: 0, now: 60), "a silence is no turn")
         XCTAssertFalse(phoneTurnEnded(words: "Yarın", changedAt: 10, now: 10.9), "a breath within a sentence")
+        XCTAssertTrue(phoneTurnEnded(words: "Yarın hava nasıl? ", changedAt: 10, now: 10.8), "the sentence is over (item 4337)")
+        XCTAssertFalse(phoneTurnEnded(words: "Yarın hava nasıl?", changedAt: 10, now: 10.5))
         XCTAssertTrue(phoneTurnEnded(words: "Yarın hava nasıl", changedAt: 10, now: 11.4))
+    }
+
+    func testACallWhoseAnswerIsStillCheckedIsNotForgotten() {
+        XCTAssertFalse(phoneForgotten(awaited: true, movedAt: 0, now: 900))
+        XCTAssertFalse(phoneForgotten(awaited: false, movedAt: 0, now: phoneQuietEnd - 1))
+        XCTAssertTrue(phoneForgotten(awaited: false, movedAt: 0, now: phoneQuietEnd))
     }
 
     /// A pace pick in a call on this iPhone opens no talk on the Mac; in a live call through the Mac it does (item 3990).
@@ -91,7 +99,7 @@ final class PhoneCallTests: XCTestCase {
         let call: Rig = try Rig(hears: "Bir de postaya bak")
         defer { call.end() }
         try await call.until("the words are heard") { $0.heard == "Bir de postaya bak" }
-        call.call.chatChanged(ChatPicture(current: true, answers: [FinishedAnswer(key: "a", markdown: "Hava açık.", ended: 5)], asks: [], newest: 5), working: false)
+        call.call.chatChanged(ChatPicture(current: true, answers: [FinishedAnswer(key: "a", markdown: "Hava açık.", ended: 5)], asks: [], newest: 5, ready: [:], atWork: []), working: false)
         XCTAssertEqual(call.said, [], "not over the owner's words")
         try await call.until("the turn is sent, then the answer is said") { $0.sent == ["Bir de postaya bak"] && $0.said == ["Hava açık."] }
     }
@@ -102,7 +110,7 @@ final class PhoneCallTests: XCTestCase {
         defer { call.end() }
         try await call.until("the turn is sent") { $0.sent == ["Haberleri oku"] }
         let long: String = String(repeating: "Bugün hava açık ve ılık geçiyor. ", count: 40)
-        call.call.chatChanged(ChatPicture(current: true, answers: [FinishedAnswer(key: "a", markdown: long, ended: 5)], asks: [], newest: 5), working: false)
+        call.call.chatChanged(ChatPicture(current: true, answers: [FinishedAnswer(key: "a", markdown: long, ended: 5)], asks: [], newest: 5, ready: [:], atWork: []), working: false)
         try await call.until("the answer is spoken") { !$0.said.isEmpty }
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(call.said.count, 1)
@@ -139,7 +147,7 @@ final class PhoneCallTests: XCTestCase {
                 case .state, .ended: break
                 }
             })
-        call.chatChanged(ChatPicture(current: true, answers: [], asks: [], newest: 0), working: false)
+        call.chatChanged(ChatPicture(current: true, answers: [], asks: [], newest: 0, ready: [:], atWork: []), working: false)
         try call.start()
     }
 

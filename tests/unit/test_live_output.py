@@ -222,7 +222,7 @@ async def test_waiting_for_the_first_words_is_not_watching(bus: EventBus, monkey
         await asyncio.Event().wait()
 
     monkeypatch.setattr(first_words, "_spoken_line", no_line)
-    run: RunRecord = RunRecord.model_construct(id="run_live", created_at=0.0, model="scripted")
+    run: RunRecord = RunRecord.model_construct(id="run_live", created_at=0.0, model="scripted", source="ui")
     runtime: Any = SimpleNamespace(bus=bus, main_model=SimpleNamespace(current=lambda: "scripted"))
     waiting = [
         asyncio.create_task(record_first_text(bus, run)),

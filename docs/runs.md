@@ -139,7 +139,8 @@ s leaves the first words as they were. The task's own words take their place (it
 message (its answer as it streams, or a message with no call after it) or ends with an answer, the first words are no
 longer drawn, live, on a chat opened later and in an earlier turn, so your message gets one message of Dot's; a task
 that ended with nothing of its own keeps them. Neither is a message the task's model reads; the line costs one short
-call of the main model and nothing of the task's steps. A schedule's, a helper's or a review's task has none.
+call of the main model and nothing of the task's steps. A schedule's, a helper's or a review's task has none, and a message
+said in a call keeps the words said at once: no model is asked for a line there (item 4337).
 
 The first task of a new chat, typed or spoken, also asks the main model for the chat's title (item 2261,
 `agent/chat_title.py`, `[agent] chat_titles`): a few words about the request, in your message's language, without a

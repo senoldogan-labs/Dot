@@ -2,6 +2,7 @@
 model's answer is a line; and that a fault of the task nothing awaits is logged."""
 
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
@@ -19,8 +20,10 @@ from dotagent.agent.first_words import (
     tells_first_words,
 )
 from dotagent.core.types import JsonObject
+from dotagent.events import EventBus
 from dotagent.runtime import Runtime
 from dotagent.server import UI_SOURCE, VOICE_SOURCE
+from dotagent.store.db import Store
 from dotagent.store.models import ApprovalRecord, EventRecord, OwnerWord, RunRecord, RunStatus
 
 
@@ -188,3 +191,15 @@ async def test_a_fault_of_the_first_words_is_logged_not_lost(
         await first_words.tell_first_words(cast(Runtime, None), RunRecord.model_construct(id="run_1"))
     (crashed,) = [entry for entry in logs if entry["event"] == "first_words_crashed"]
     assert crashed["log_level"] == "error" and crashed.get("exc_info") is True
+
+
+@pytest.mark.asyncio
+async def test_a_message_said_in_a_call_asks_no_model_for_a_line(tmp_path: Path) -> None:
+    """Item 4337: the call speaks the answer alone, and the line's own call held up the start of the run."""
+    store: Store = await Store.open(tmp_path / "store.sqlite3", tmp_path / "images")
+    bus: EventBus = EventBus(store)
+    run: RunRecord = RunRecord.model_construct(id="run_1", thread_id="thr_1", source=VOICE_SOURCE)
+    async with bus.subscribe_run_kinds("run_1", frozenset({first_words.FIRST_WORDS_EVENT})) as told:
+        await first_words.tell_first_words(cast(Runtime, SimpleNamespace(bus=bus)), run)
+        assert told.queue.get_nowait().data == {"text": "", "model": None} and told.queue.empty()
+    await store.close()

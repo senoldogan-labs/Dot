@@ -42,7 +42,7 @@ from dotagent.llm.router import ModelRef, ModelRouter, parse_model_ref
 from dotagent.llm.types import ChatRequest, FinishReason, ModelReply, StreamDelta, system_message, user_message
 from dotagent.runtime import Runtime
 from dotagent.secrets import known_secrets
-from dotagent.server import APP_MESSAGE_SOURCES
+from dotagent.server import APP_MESSAGE_SOURCES, VOICE_SOURCE
 from dotagent.store.models import ApprovalRecord, EventRecord, RunRecord
 
 log = get_logger(__name__)
@@ -279,8 +279,12 @@ async def tell_first_words(runtime: Runtime, run: RunRecord) -> None:
 
 async def _tell(runtime: Runtime, run: RunRecord) -> None:
     """Tell ``run``'s first words: the words said at once, then the main model's line unless the run speaks first or
-    the model does not answer in :data:`LINE_WAIT_S` (logged). Cancelled with the run."""
+    the model does not answer in :data:`LINE_WAIT_S` (logged). Cancelled with the run. A message said in a call has no
+    such line (item 4337): the call speaks the answer alone, and asking for a line held up the start of the run."""
     bus: EventBus = runtime.bus
+    if run.source == VOICE_SOURCE:
+        await bus.emit(run.id, FIRST_WORDS_EVENT, line_event("", None), True)
+        return
     fast_model: str = runtime.main_model.current()
     async with bus.subscribe_run_kinds(run.id, _TELLING) as listening:
         await bus.emit(run.id, FIRST_WORDS_EVENT, line_event("", None), True)
