@@ -139,8 +139,18 @@ public func delivery(of message: AcceptedMessage, in chat: ChatProjection) -> De
     case .steer:
         guard let run: String = message.runId else { return .sentToRun }
         let told: [EventRecord] = chat.runs[run]?.events ?? chat.shownEvents.filter { $0.runId == run }
-        return told.contains { steers(message, $0) } ? nil : .sentToRun
+        return told.contains { steers(message, $0) } || queuedAfter(run, message, chat) ? nil : .sentToRun
     }
+}
+
+/// Whether the run a message was handed to ended without reading it, and the Mac queued its words instead (item 4333):
+/// they wait in the chat's queue or began its next run, and the ended run never gets their steer. The daemon names
+/// neither by the message's key, so they are told by their words: in a queued message made since that run began, or in a
+/// run the chat did not hold when the message was sent. While the run works, such words are another message's.
+private func queuedAfter(_ run: String, _ message: AcceptedMessage, _ chat: ChatProjection) -> Bool {
+    let held: [RunRecord] = (chat.view?.runs ?? []) + chat.taskRuns
+    guard let ended: RunRecord = held.first(where: { $0.id == run && !$0.isActive }) else { return false }
+    return chatQueue(chat.view).contains { $0.text == message.text && $0.createdAt >= ended.createdAt } || newRunSeen(message, chat)
 }
 
 /// Where the queued message `id` waits: its place in the chat's queue, or in the queue of a task of the chat (item 4045);
@@ -174,6 +184,12 @@ private func steerSeen(_ message: AcceptedMessage, _ chat: ChatProjection) -> Bo
 private func startedRunSeen(_ message: AcceptedMessage, _ chat: ChatProjection) -> Bool {
     let held: [RunRecord] = (chat.view?.runs ?? []) + chat.taskRuns
     if let run: String = message.runId, chat.runs[run] != nil || held.contains(where: { $0.id == run }) { return true }
+    return newRunSeen(message, chat)
+}
+
+/// Whether the chat, or a task of it, holds a run of the message's words that it did not hold when the message was sent.
+private func newRunSeen(_ message: AcceptedMessage, _ chat: ChatProjection) -> Bool {
+    let held: [RunRecord] = (chat.view?.runs ?? []) + chat.taskRuns
     // A run that goes on with an earlier goal draws no bubble, so it never takes the place of the owner's pending one.
     let drawn: [RunRecord] = held.filter { !$0.carriesEarlierGoal }
     if drawn.contains(where: { $0.goal == message.text && !message.runsBefore.contains($0.id) }) { return true }

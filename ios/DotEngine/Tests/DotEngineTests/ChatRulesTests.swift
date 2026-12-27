@@ -530,6 +530,42 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertEqual(delivery(of: sent("k4", .steer, queued: nil), in: older), .sentToRun, "an older daemon's steer of before it was sent")
     }
 
+    /// Item 4333: a follow-up sent as its task ended is queued by the Mac and starts the next run, so the ended run never
+    /// gets its steer and the overlay stayed under the newest answer as "Sent to the running task".
+    func testAFollowUpSentAsItsTaskEndedGoesOnceItIsQueuedOrStartsTheNextRun() {
+        let thread: ThreadRecord = ThreadRecord(id: "thr_1", title: "Chat", source: "ui", createdAt: 1, updatedAt: 1, agentId: nil)
+        func run(_ id: String, goal: String, status: String, at: Double) -> RunRecord {
+            RunRecord(id: id, threadId: "thr_1", goal: goal, mode: "task", model: "m", status: status, createdAt: at, finishedAt: nil,
+                result: "", parentRunId: nil, source: "ui", effort: nil, inputTokens: nil, outputTokens: nil, approvals: nil, followsReaction: nil)
+        }
+        func chat(_ runs: [RunRecord], queued: [QueuedMessageView]) -> ChatProjection {
+            var chat: ChatProjection = ChatProjection(threadId: "thr_1")
+            chat.view = ThreadView(revision: 1, thread: thread, summary: nil, runs: runs, older: false, newest: nil, newestEvents: [],
+                newestEventsCut: false, queue: QueueView(held: false, messages: queued, besideRunId: nil, besideThreadId: nil), asks: [], helpers: [],
+                background: [], reactions: [], drafts: [])
+            return chat
+        }
+        func waiting(_ id: String, at: Double) -> QueuedMessageView {
+            QueuedMessageView(id: id, threadId: "thr_1", position: 1, text: "continue", createdAt: at, source: "ui")
+        }
+        // "continue" was also what an earlier run was asked: the chat held that run when this one was sent.
+        let earlier: RunRecord = run("run_0", goal: "continue", status: "done", at: 1)
+        let working: RunRecord = run("run_a", goal: "Look at X", status: "running", at: 5)
+        let ended: RunRecord = run("run_a", goal: "Look at X", status: "done", at: 5)
+        let sent: AcceptedMessage = AcceptedMessage(
+            key: "k", thread: "thr_1", text: "continue", kind: .steer, queuedId: nil, runId: "run_a", at: 6, runsBefore: ["run_0", "run_a"],
+            newestEventBefore: 1)
+        XCTAssertEqual(delivery(of: sent, in: chat([earlier, working], queued: [waiting("q0", at: 5.5)])), .sentToRun,
+            "while the task works, a queued message of the same words is another one")
+        XCTAssertEqual(delivery(of: sent, in: chat([earlier, ended], queued: [waiting("q0", at: 2)])), .sentToRun,
+            "queued before the task began: another one")
+        XCTAssertNil(delivery(of: sent, in: chat([earlier, ended], queued: [waiting("q1", at: 8)])), "the Mac queued it")
+        XCTAssertNil(
+            delivery(of: sent, in: chat([earlier, ended, run("run_b", goal: "continue", status: "running", at: 9)], queued: [])),
+            "it started the chat's next run")
+        XCTAssertEqual(delivery(of: sent, in: chat([earlier, ended], queued: [])), .sentToRun, "neither is seen yet")
+    }
+
     /// Item 3710: the daemon names the queued message a sending made; the newest one of the same words may be another's.
     func testTheQueuedMessageIsTheOneTheDaemonNames() {
         let twin: (String, Int) -> QueuedMessageView = { QueuedMessageView(id: $0, threadId: "thr_1", position: $1, text: "continue", createdAt: 1, source: "phone") }
