@@ -1070,6 +1070,22 @@ _STEERED: str = (
     'asks something, answer it first in one short line of text ("Okay, I\'ll also check X"), then go on with the work; '
     "when it only adds detail, take it in and add no reply."
 )
+# Under a message the owner said in a call of their iPhone's own (item 4359): the call speaks the answer as it is
+# written and nothing else is heard meanwhile, so what takes time is a helper's and the turn ends.
+ON_A_CALL: str = (
+    "[Dot's note, not the owner's words: they said this aloud in a call, wait on the line now, and hear your words as "
+    "you write them. Speak first, before any tool: one to three short sentences as one talks, in their language, with "
+    "no list, link, path or markdown. Answer yourself what you know or what one tool call settles. Work that takes "
+    "more than one tool call is never yours in a call: say in one short sentence what you are having done, call Dot's "
+    "delegate tool once with wait false and all the helper needs to know, then end your turn with a few words, that "
+    "you will tell them when it is done. Its report reaches this chat and is read to them then. Never keep them "
+    "waiting on the line for work.]"
+)
+# Under the report of work a call set off, which the call reads to them if it is still on.
+READ_IN_A_CALL: str = (
+    "[Dot's note: they asked for this aloud in a call and may hear your answer read out. Say what came of it in one to "
+    "three short sentences as one talks, in their language, with no path, link, list or markdown.]"
+)
 # The sources of a run that a message of the owner's starts in the app (typed, or spoken in a Talk session, item 2652)
 # or with dotx run (a review too), and of an eval's task, whose goal stands for one; a phone's channel has its own line.
 OWNER_SOURCES: frozenset[str] = frozenset({UI_SOURCE, VOICE_SOURCE, CLI_SOURCE, REVIEW_SOURCE, EVAL_SOURCE})

@@ -835,7 +835,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   else its next message.
   `/new <words>` starts a new task. With no task at work and none waiting on the owner (a question card left
   unanswered, or a reply ending with a question within the last day), it goes to the thread it was sent to, as
-  before. Otherwise the main model is asked which open task it belongs to, or whether it is a new one, shown the
+  before; so do words said in a call on the iPhone when that thread's own question is all that waits (item 4359).
+  Otherwise the main model is asked which open task it belongs to, or whether it is a new one, shown the
   owner's own words of each task and a task's question only when the run that asked read nothing a third party
   wrote. The thread it was sent to takes it as before; another task at work gets it in its queue (the model never
   steers a run), as words carried from that task's run, which start its next run carried when they start; another
