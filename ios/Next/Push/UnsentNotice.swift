@@ -16,7 +16,8 @@ enum UnsentNotice {
         // The pairing alone, with no chat to open: a tap opens Dot, which sends what waits.
         content.userInfo = PhonePush.noticeInfo(route: "", key: PhonePush.pairedKey)
         do {
-            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+            let dressed: UNNotificationContent = await NoticeFace.dressed(content)
+            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: dressed, trigger: nil))
         } catch {
             PhonePush.log.error("the unsent notice failed error=\(error.localizedDescription, privacy: .public)")
         }

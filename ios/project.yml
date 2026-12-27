@@ -58,6 +58,9 @@ targets:
           - "README.md"
       - path: Shared/DotFleetAttributes.swift
       - path: Shared/LiveCard.swift
+      - path: Shared/NoticeFace.swift
+      - path: Shared/DotNotice.png
+        buildPhase: resources
       - path: Shared/PrivateTaskPreview.swift
     settings:
       base:
@@ -87,6 +90,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         DotApsEnvironment: $(APS_ENVIRONMENT)
         DotPreviewAccessGroup: $(AppIdentifierPrefix)dev.dotagent.phone.previews
+        # A notice of Dot's comes as from a person, with Dot's face for the picture (item 4344).
+        NSUserActivityTypes:
+          - INSendMessageIntent
         NSSupportsLiveActivities: true
         NSSupportsFrequentLiveActivityUpdates: true
         UILaunchScreen:
@@ -135,6 +141,7 @@ targets:
       path: Next/DotNext.entitlements
       properties:
         aps-environment: $(APS_ENVIRONMENT)
+        com.apple.developer.usernotifications.communication: true
         keychain-access-groups:
           - $(AppIdentifierPrefix)dev.dotagent.phone.next
           - $(AppIdentifierPrefix)dev.dotagent.phone.previews
@@ -153,6 +160,9 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: NextNotificationService
+      - path: Shared/NoticeFace.swift
+      - path: Shared/DotNotice.png
+        buildPhase: resources
       - path: Shared/PrivateTaskPreview.swift
       - path: Next/Resources/Localizable.xcstrings
         buildPhase: resources

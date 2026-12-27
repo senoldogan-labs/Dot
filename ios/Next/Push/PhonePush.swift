@@ -403,7 +403,7 @@ final class PhonePush {
         content.sound = .default
         if let route { content.userInfo = Self.noticeInfo(route: route, key: Self.pairedKey) }
         let request: UNNotificationRequest = UNNotificationRequest(
-            identifier: "approval-\(approval)-\(outcome)", content: content, trigger: nil)
+            identifier: "approval-\(approval)-\(outcome)", content: await NoticeFace.dressed(content), trigger: nil)
         do {
             try await UNUserNotificationCenter.current().add(request)
         } catch {

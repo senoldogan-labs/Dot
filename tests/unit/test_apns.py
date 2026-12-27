@@ -1014,6 +1014,7 @@ async def test_dotnext_sends_only_task_alerts_and_ends_its_card_with_the_last_ru
                 "aps": {
                     "alert": {"title-loc-key": "Dot asks for approval", "loc-key": ALERT_BODY},
                     "sound": "default",
+                    "mutable-content": 1,
                     "category": APPROVAL_CATEGORY,
                 },
                 "route": f"#/runs/{run.id}",
@@ -1021,7 +1022,11 @@ async def test_dotnext_sends_only_task_alerts_and_ends_its_card_with_the_last_ru
                 "phone": "p1",
             },
             {
-                "aps": {"alert": {"title-loc-key": "A task is blocked", "loc-key": ALERT_BODY}, "sound": "default"},
+                "aps": {
+                    "alert": {"title-loc-key": "A task is blocked", "loc-key": ALERT_BODY},
+                    "sound": "default",
+                    "mutable-content": 1,
+                },
                 "route": f"#/runs/{run.id}",
                 "phone": "p1",
             },
@@ -1230,7 +1235,9 @@ async def test_an_approvals_step_reaches_an_enrolled_phone_sealed_and_never_in_p
     assert isinstance(enrolled, dict) and enrolled["mutable-content"] == 1
     # No preview for the phone that did not turn previews on: nothing to open, so nothing can add Allow once.
     plain: object = alerts[_OTHER_DEVICE]["aps"]
-    assert "preview" not in alerts[_OTHER_DEVICE] and isinstance(plain, dict) and "mutable-content" not in plain
+    assert "preview" not in alerts[_OTHER_DEVICE]
+    # The extension is woken for Dot's face alone (item 4344).
+    assert isinstance(plain, dict) and plain["mutable-content"] == 1
 
 
 async def test_the_older_apps_topic_gets_no_answerable_category_and_no_step(tmp_path: Path) -> None:
@@ -1416,7 +1423,11 @@ async def test_dotnext_sends_the_generic_task_alert_when_its_preview_receipt_rea
         alerts = [body for _, headers, body in apple.posted if headers["apns-topic"] == config.topic]
         assert alerts == [
             {
-                "aps": {"alert": {"title-loc-key": "A task is done", "loc-key": ALERT_BODY}, "sound": "default"},
+                "aps": {
+                    "alert": {"title-loc-key": "A task is done", "loc-key": ALERT_BODY},
+                    "sound": "default",
+                    "mutable-content": 1,
+                },
                 "route": f"#/runs/{run.id}",
                 "phone": phone,
             }

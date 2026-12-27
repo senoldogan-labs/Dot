@@ -150,8 +150,14 @@ def alert_payload(title: str, route: str) -> JsonObject:
 
 
 def localized_alert_payload(title: str, route: str) -> JsonObject:
-    """A DotNext alert resolved from the app's string catalogue using the phone's chosen language."""
-    return {"aps": {"alert": {"title-loc-key": title, "loc-key": ALERT_BODY}, "sound": "default"}, "route": route}
+    """A DotNext alert resolved from the app's string catalogue using the phone's chosen language. The app's
+    notification service extension puts Dot's face on it before it shows (``mutable-content``, item 4344)."""
+    aps: JsonObject = {
+        "alert": {"title-loc-key": title, "loc-key": ALERT_BODY},
+        "sound": "default",
+        "mutable-content": 1,
+    }
+    return {"aps": aps, "route": route}
 
 
 def badged(payload: JsonObject, count: int) -> JsonObject:
@@ -172,7 +178,10 @@ def approval_payload(title: str, route: str, approval_id: str) -> JsonObject:
 def localized_approval_payload(title: str, route: str, approval_id: str) -> JsonObject:
     """Dot Next's approval alert (item 3603): the same category and id, with the title and body resolved from the
     app's string catalogue in the phone's language, as its other task alerts are."""
-    return _approval({"title-loc-key": title, "loc-key": ALERT_BODY}, route, approval_id)
+    payload: JsonObject = _approval({"title-loc-key": title, "loc-key": ALERT_BODY}, route, approval_id)
+    aps: object = payload["aps"]
+    assert isinstance(aps, dict)
+    return {**payload, "aps": {**aps, "mutable-content": 1}}
 
 
 def _approval(alert: JsonObject, route: str, approval_id: str) -> JsonObject:
