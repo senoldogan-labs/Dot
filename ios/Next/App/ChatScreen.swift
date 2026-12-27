@@ -742,8 +742,9 @@ struct ChatScreen: View {
     /// What happens to the chat while it stands: it comes and goes, its thread, its files and its runs change.
     private func moments(of face: some View, items: [TranscriptItem]) -> some View {
         reactions(of: face)
-            // The chat's stream asks for no more of the words being written than the screen draws (item 4254).
-            .onChange(of: streaming, initial: true) { _, draws in Task { await model.engine?.supervisor.drawWords(draws) } }
+            // The chat's stream asks for no more of the words being written than the screen draws (item 4254), or a call of
+            // this iPhone's own reads aloud (item 4345).
+            .onChange(of: streaming || talk.isPhoneCall, initial: true) { _, draws in Task { await model.engine?.supervisor.drawWords(draws) } }
             .onAppear {
                 PhaseMeter.enter("chat")
                 ChatWarmUp.chatAppeared(thread)
@@ -772,6 +773,7 @@ struct ChatScreen: View {
                 }
                 #if DEBUG
                     if talkRefused { talk.refuseForFixture() }
+                    if let state: String = UserDefaults.standard.string(forKey: "DotNextCall") { talk.standForFixture(state) }
                 #endif
                 if showsQuote, let answer = built.items.last(where: { if case .answer = $0 { true } else { false } }), case .answer(_, let text, _, _) = answer {
                     quoteMessage(text)

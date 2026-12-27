@@ -25,6 +25,14 @@ let phoneTurnPause: Double = 1.1
 /// The same after words that end a sentence, as the recognizer writes them down: nothing is left open, so the turn is over
 /// sooner. What is said after it goes to the work at hand, so a turn taken early loses no word.
 let phoneSentencePause: Double = 0.7
+/// How long the recognizer's words must stand still at least before the microphone's own silence may end a turn: it writes
+/// them down a moment after they were said, so its silence begins later than the owner's.
+let phoneWordsSettle: Double = 0.35
+/// How long before the last words came the microphone may have been loud last, for its silence to be the owner's: further
+/// back, they speak too softly for it to tell.
+let phoneWordsLag: Double = 1
+/// How long nothing was said in a call before a task's later words on the way to its answer are said too (item 4345).
+let phoneQuietBetween: Double = 6
 /// How loud the microphone must be, on `micLevel`'s 0 to 1 scale, to count as the owner beginning to speak before the
 /// recognizer has written any word: 0.2 is -40 dB, 10 dB above that scale's -50 dB silence floor and well under speech
 /// close to the phone. Loud is not the owner, though — a cough, a television or another person counts too — and quiet
@@ -50,10 +58,14 @@ let phoneQuietEnd: Double = 180
 let phoneSpokenLimit: Int = 600
 
 /// Whether the owner's turn is over: words were heard, and none came for `phoneTurnPause`, or for `phoneSentencePause` when
-/// they end a sentence. Pure.
-func phoneTurnEnded(words: String, changedAt: Double, now: Double) -> Bool {
+/// they end a sentence. The pause counts from the owner's last sound (`loudAt`, as for `phoneAnswerWaits`) where the
+/// microphone tells it, as the words are written down later than they are said (item 4345); in a loud room, or for a soft
+/// voice, from the last word. Pure.
+func phoneTurnEnded(words: String, changedAt: Double, loudAt: Double, now: Double) -> Bool {
     guard let last: Character = words.last(where: { !$0.isWhitespace }) else { return false }
-    return now - changedAt >= (".!?".contains(last) ? phoneSentencePause : phoneTurnPause)
+    let pause: Double = ".!?".contains(last) ? phoneSentencePause : phoneTurnPause
+    let told: Bool = changedAt - loudAt < phoneWordsLag
+    return now - changedAt >= pause || (told && now - loudAt >= pause && now - changedAt >= phoneWordsSettle)
 }
 
 /// Whether nobody spoke for so long that the call ends: never while an answer is `awaited`, or was said but its run is still
@@ -79,6 +91,9 @@ struct PhoneCallWait: Equatable, Sendable {
     let fillerSaid: Bool
 
     static func sent(at now: Double) -> PhoneCallWait { PhoneCallWait(sentAt: now, began: false, overSince: nil, fillerSaid: false) }
+
+    /// The wait goes on, and nothing more need be said of it.
+    func told() -> PhoneCallWait { PhoneCallWait(sentAt: sentAt, began: true, overSince: overSince, fillerSaid: true) }
 }
 
 /// What the call does as it waits.

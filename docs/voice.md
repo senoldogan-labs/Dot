@@ -42,9 +42,13 @@ task in the chat.
 
 A call on the iPhone needs no voice service (item 3952): your iPhone writes down what you say, sends it to the chat as
 your message when you pause, and reads Dot's answer aloud with its own voice. It needs no Google key and no credit, and
-no sound leaves the phone. The answer comes from the model the chat uses, as for a typed message, so it takes as long.
+no sound leaves the phone. The answer comes from the model the chat uses, as for a typed message, and is read aloud while
+it is still being written, sentence by sentence (item 4345).
 
-- It listens or it speaks, not both. Tap Dot's face to cut the voice short and speak.
+- It listens or it speaks, not both. Tap Dot to cut the voice short and speak: the rest of that answer is not said.
+- In a task of several steps it says what Dot says first ("I am looking at your calendar"), later words on the way only
+  after six seconds of silence, and the answer.
+- The words are not on the call screen. They are in the chat when the call ends.
 - What you say while Dot works goes to the work at hand. An answer that comes while you speak waits for you to finish.
 - The microphone hears the room, so what a call sets off waits for your tap in the chat before it sends, posts, puts
   live or deletes anything, in Yolo too.

@@ -111,21 +111,50 @@ final class ChatNewsTests: XCTestCase {
         func at(_ ready: [String: String], _ ended: [FinishedAnswer]) -> ChatPicture {
             ChatPicture(current: true, answers: ended, asks: [], newest: 5, ready: ready, atWork: [])
         }
-        let early = callAnswers([:], picture: at(["b": "The **13:22**."], []), answers: [], opened: true)
-        XCTAssertEqual(early.markdown, ["The **13:22**."])
-        XCTAssertEqual(callAnswers(early.said, picture: at(["b": "The **13:22**."], []), answers: [], opened: true).markdown, [], "said once")
+        func said(_ before: [String: CallSaid], _ picture: ChatPicture, _ answers: [FinishedAnswer] = [], opened: Bool = true) -> (said: [String: CallSaid], words: [String]) {
+            let next = callAnswers(before, picture: picture, answers: answers, opened: opened, quiet: false)
+            return (next.said, next.lines.map(\.markdown))
+        }
+        let early = said([:], at(["b": "The **13:22**."], []))
+        XCTAssertEqual(early.words, ["The **13:22**."])
+        XCTAssertEqual(said(early.said, at(["b": "The **13:22**."], [])).words, [], "said once")
         let same: [FinishedAnswer] = [FinishedAnswer(key: "b", markdown: "The 13:22.", ended: 9)]
-        XCTAssertEqual(callAnswers(early.said, picture: at([:], same), answers: same, opened: true).markdown, [], "the end brings the same words")
+        XCTAssertEqual(said(early.said, at([:], same), same).words, [], "the end brings the same words")
         let other: [FinishedAnswer] = [FinishedAnswer(key: "b", markdown: "The 14:05.", ended: 9)]
-        XCTAssertEqual(callAnswers(early.said, picture: at([:], other), answers: other, opened: true).markdown, ["The 14:05."])
+        XCTAssertEqual(said(early.said, at([:], other), other).words, ["The 14:05."])
         let longer: [FinishedAnswer] = [FinishedAnswer(key: "b", markdown: "The 13:22.\n\nFast mode was off.", ended: 9)]
-        XCTAssertEqual(callAnswers(early.said, picture: at([:], longer), answers: longer, opened: true).markdown, ["Fast mode was off."], "only what was added")
-        XCTAssertEqual(callAnswers([:], picture: at(["b": "The 13:22."], []), answers: [], opened: false).markdown, [], "the chat is not read yet")
+        XCTAssertEqual(said(early.said, at([:], longer), longer).words, ["Fast mode was off."], "only what was added")
+        XCTAssertEqual(said([:], at(["b": "The 13:22."], []), opened: false).words, [], "the chat is not read yet")
+    }
+
+    /// Item 4345: what a call says of a run that writes, sentence by sentence, and that nothing is said twice.
+    func testACallSaysAReplyWhileItIsWritten() {
+        func at(_ replies: [String], ready: String? = nil) -> ChatPicture {
+            ChatPicture(
+                current: true, answers: [], asks: [], newest: 5, ready: ready.map { ["b": $0] } ?? [:], atWork: ["b"],
+                replies: ["b": replies.enumerated().map { SpokenReply(step: $0, markdown: $1) }])
+        }
+        var said: [String: CallSaid] = [:]
+        func says(_ picture: ChatPicture, opened: Bool = true, quiet: Bool = false) -> [String] {
+            let next = callAnswers(said, picture: picture, answers: [], opened: opened, quiet: quiet)
+            said = next.said
+            return next.lines.map(\.markdown)
+        }
+        XCTAssertEqual(says(at(["Looking."])), ["Looking."])
+        XCTAssertEqual(says(at(["Looking.", "One file."])), [], "a task of many steps does not talk without a pause")
+        XCTAssertEqual(says(at(["Looking.", "One file.", "The **13:22**."]), quiet: true), ["The **13:22**."])
+        XCTAssertEqual(says(at(["Looking.", "One file.", "The **13:22**. It is on time."])), ["It is on time."])
+        XCTAssertEqual(says(at(["Looking.", "One file."], ready: "The 13:22. It is on time. Platform 4.")), ["Platform 4."], "the answer goes on where the reply stood")
+        XCTAssertEqual(says(at([], ready: "The 13:22. It is on time. Platform 4.")), [])
+        said = [:]
+        XCTAssertEqual(says(at(["Looking."]), opened: false), [])
+        XCTAssertEqual(says(at(["Looking."])), [], "the run was at work as the call began")
+        XCTAssertNil(wordsLeft(of: "The 14:05.", after: "The 13:22."))
     }
 
     /// Item 4337: a silent call goes on for an answer still checked, and ends beside a card or another task.
     func testOnlyASaidAnswerWhoseRunIsAtWorkIsStillChecked() {
-        let said: [String: String] = ["b": "The 13:22."]
+        let said: [String: CallSaid] = ["b": CallSaid(answer: "The 13:22.")]
         XCTAssertTrue(answerChecked(said, picture: picture(chat([first, working], asks: [], freshness: .live))))
         XCTAssertFalse(answerChecked([:], picture: picture(chat([first, working], asks: [], freshness: .live))), "another task's work")
         let waits: RunRecord = run("b", status: "blocked", at: 20, said: "")

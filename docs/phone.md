@@ -217,17 +217,19 @@ takes (a wired or Bluetooth one is named the first time it is used). **Talk to D
 too, as the call button beside ⋯ in the chat's header (**Call <name>**, items 2744 and 3802; a new chat the Mac has not
 named yet has none, since Talk needs the chat's ticket). Until the owner picks Gemini Live, the call is the iPhone's own
 (item 3952, `Data/PhoneCall.swift`, its rules in `Data/PhoneCallRules.swift`): the phone's recognizer writes the words
-down, a pause of 0.7 s after a sentence, or of 1.1 s else, sends them as a message of the chat, the phone's best voice of the
-answer's language reads the answer as soon as it stands ready, while it is still checked against the goal (item 4337; an
-end that changed it is read too), and nothing goes to a voice service ([Voice](voice.md)). For a Gemini Live call
+down, a pause of 0.7 s after a sentence, or of 1.1 s else, counted from your last sound where the microphone tells it (item
+4345), sends them as a message of the chat, and the phone's best voice of the answer's language reads the answer sentence by
+sentence while it is written, before it is checked against the goal (item 4337; an end that changed it is read too). What the
+run says before its first step is read as well. Nothing goes to a voice service ([Voice](voice.md)). For a Gemini Live call
 ([Talk to Dot](voice.md#talk-to-dot)) the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why
 not (that line, and dictation's, stand over the box with an ✕; credit used up at the
 voice service is said plainly, item 3809, and so is a limit reached, item 3816), asks for the
 chat's ticket (`POST /api/voice/sessions`), and opens `/api/voice/live` with the phone's own key, which the guard takes
 there with no `Origin`; the microphone goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples
 (`DotEngine/Voice/Talk.swift`, `Data/TalkSession.swift`). While it is on, a call screen covers the chat
-(`Components/CallScreen.swift`): the bot's face in rings that move with the sound, the voice's state, the call's clock,
-what Dot heard and what it says, Mute (the microphone sends the Mac silence) and End. What you and Dot say is also written
+(`Components/CallScreen.swift`): the mascot (a bot's or a team's faces in their calls) on the background itself, listening,
+thinking or talking as the call does and swelling a little with the sound, the voice's state, the call's clock, Mute (the
+microphone sends the Mac silence) and End. What is said is not on that screen (item 4345). What you and Dot say is written
 into the chat as it happens (item 2886; the daemon's runs of the source `voice`, [Talk to Dot](voice.md#talk-to-dot)):
 the chat's stream carries them as it carries a typed chat's, and your line is drawn as your message as the Mac writes it
 down (the live `heard` events, `ChatProjection.heard`, in place of the run's goal until the run ends; the work line says

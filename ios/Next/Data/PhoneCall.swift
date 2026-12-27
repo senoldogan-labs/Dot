@@ -59,8 +59,14 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     private var newestEnd: Double = -.infinity
     private var endBeforeTurn: Double = -.infinity
     private var chatHeard: ChatHeard = .opening
-    /// The answers said in this call, by run: one is said as it stands ready, and again only when its run's end changed it.
-    private var answersSaid: [String: String] = [:]
+    /// What was said in this call, by run: an answer is said as it is written or stands ready, and again only when its run's
+    /// end changed it.
+    private var answersSaid: [String: CallSaid] = [:]
+    /// How many characters of each answer or reply were read aloud (`CallLine.part`), and those cut at the limit.
+    private var spokenOf: [String: Int] = [:]
+    /// The answer or reply read aloud last, and the language each is read in: its later sentences follow its first.
+    private var lastPart: String?
+    private var languageOf: [String: String] = [:]
     /// Whether an answer that was said is still checked (`answerChecked`): the call does not end for its silence then.
     private var checking: Bool = false
     /// The utterances not yet spoken to their end.
@@ -152,6 +158,8 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         guard !speaking.isEmpty else { return }
         speaking = []
         nextSample = nil
+        // The rest of it, still being written, is not said either.
+        if let lastPart { spokenOf[lastPart] = phoneSpokenLimit }
         hush()
         listen()
     }
@@ -172,27 +180,39 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         let opened: Bool = chatHeard != .opening
         let fresh = freshNews(chatHeard, picture: picture)
         chatHeard = fresh.heard
-        let next = callAnswers(answersSaid, picture: picture, answers: fresh.answers, opened: opened)
+        let next = callAnswers(
+            answersSaid, picture: picture, answers: fresh.answers, opened: opened,
+            quiet: speaking.isEmpty && held.isEmpty && now - movedAt >= phoneQuietBetween)
         answersSaid = next.said
         // The quiet that ends a forgotten call counts from the end of the check.
         let checks: Bool = answerChecked(answersSaid, picture: picture)
         if checking, !checks { movedAt = now }
         checking = checks
-        for answer in next.markdown { read(answer) }
+        if next.answered { wait = nil }
+        for line in next.lines { read(line) }
         for ask in fresh.asks {
             wait = nil
             say([askTitle(ask), spokenStart(ask.text), Self.answerThere].compactMap { $0 }.joined(separator: "\n"), language: nil)
         }
     }
 
-    private func read(_ markdown: String) {
-        wait = nil
-        let (words, cut): (String, Bool) = phoneSpoken(callLines(markdown), limit: phoneSpokenLimit)
+    private func read(_ line: CallLine) {
+        let before: Int = spokenOf[line.part] ?? 0
+        guard before < phoneSpokenLimit else { return }
+        let (words, cut): (String, Bool) = phoneSpoken(callLines(line.markdown), limit: phoneSpokenLimit - before)
+        spokenOf[line.part] = cut ? phoneSpokenLimit : before + words.count
         guard !words.isEmpty else {
-            say(String(localized: "The answer is in the chat.", comment: "Call without a voice service: spoken when the answer is only code, a table or a file"), language: nil)
+            if line.answers, before == 0 {
+                say(String(localized: "The answer is in the chat.", comment: "Call without a voice service: spoken when the answer is only code, a table or a file"), language: nil)
+            }
             return
         }
-        say(words, language: ReadAloud.language(toRead: words))
+        // The work's own words say that Dot is at it.
+        wait = wait?.told()
+        let language: String = languageOf[line.part] ?? ReadAloud.language(toRead: words)
+        languageOf[line.part] = language
+        lastPart = line.part
+        say(words, language: language)
         if cut { say(String(localized: "The rest is in the chat.", comment: "Call without a voice service: spoken after the start of a long answer"), language: nil) }
     }
 
@@ -205,7 +225,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     private func tick() {
         guard !closed else { return }
         let now: Double = now
-        if speaking.isEmpty, phoneTurnEnded(words: transcript.text, changedAt: changedAt, now: now) {
+        if speaking.isEmpty, phoneTurnEnded(words: transcript.text, changedAt: changedAt, loudAt: loudAt, now: now) {
             turn(transcript.text)
             return
         }

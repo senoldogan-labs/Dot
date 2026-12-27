@@ -35,8 +35,7 @@ final class TalkSession {
     private(set) var phase: Phase = .idle
     /// The voice's state, `listening`, `thinking` or `speaking`; empty before the first.
     private(set) var state: String = ""
-    /// What Dot heard the owner say, and what it says, each the newest line.
-    private(set) var heard: String = ""
+    /// The newest line Dot says: a session the Mac ends says why in it. No line of a call is drawn (item 4345).
     private(set) var said: String = ""
     /// Why Talk could not start or why it ended, said over the composer until tapped.
     private(set) var notice: String?
@@ -167,10 +166,8 @@ final class TalkSession {
     private func take(_ event: PhoneCall.Event) {
         switch event {
         case .state(let name): state = name
-        case .heard(let words):
-            heard = words
-            // The answer before stands no longer under the owner's new words.
-            said = ""
+        // The answer before stands no longer after the owner's new words.
+        case .heard: said = ""
         case .said(let words): said = words
         case .ended(let why): end(why: .ended, notice: why)
         }
@@ -252,6 +249,12 @@ final class TalkSession {
     func clearNotice() { notice = nil }
 
     #if DEBUG
+        /// A call that stands in `state`, for pictures of its screen (`-DotNextCall speaking`).
+        func standForFixture(_ state: String) {
+            (phase, isPhoneCall, liveSince) = (.live, true, Date())
+            self.state = state
+        }
+
         /// The refusal as the Mac words it (`talk_words.py`, `no_credit`), for the fixture `n2-talk-refused`.
         func refuseForFixture() {
             notice = String(
@@ -461,7 +464,7 @@ final class TalkSession {
             state = name
             // A greeting can start with Dot thinking or speaking before the owner has a turn.
             if Self.stands(name) { providerAccepted() }
-        case .caption(.user, let text, _): heard = text
+        case .caption(.user, _, _): break
         case .caption(.agent, let text, _): said = text
         case .speech(true, let id): speechId = id
         case .stop:
@@ -723,7 +726,6 @@ final class TalkSession {
         liveSince = nil
         muted = false
         state = ""
-        heard = ""
         said = ""
         speechId = 0
         ownTurns = false

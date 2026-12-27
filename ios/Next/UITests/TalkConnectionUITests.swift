@@ -36,9 +36,7 @@ final class TalkConnectionUITests: XCTestCase {
             if answer != "refuse" {
                 XCTAssertTrue(app.staticTexts["call.clock"].waitForExistence(timeout: 8))
                 XCTAssertEqual(state.label, firstState, "the first accepted provider state is preserved")
-                let caption = app.staticTexts["call.said"]
-                XCTAssertTrue(caption.waitForExistence(timeout: 5))
-                XCTAssertEqual(caption.label, "stand-in hears")
+                XCTAssertFalse(app.staticTexts["stand-in hears"].exists, "what is said is read in the chat")
                 try await fixture("microphone", host: host, method: "GET")
                 app.buttons["call.end"].tap()
             } else {

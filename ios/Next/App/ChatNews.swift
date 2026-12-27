@@ -44,6 +44,8 @@ struct ChatPicture: Equatable {
     let ready: [String: String]
     /// The runs at work: none that waits for the owner or for its turn.
     let atWork: Set<String>
+    /// What the runs of messages said in a call have said so far, by run (item 4345).
+    var replies: [String: [SpokenReply]] = [:]
 }
 
 /// The picture of a chat from its projection, the transcript's rows and the dock's entries. Words still being written
@@ -64,7 +66,12 @@ func chatPicture(chat: ChatProjection?, rows: [TranscriptItem], asks: [DockEntry
         ready: Dictionary(
             runs.filter { $0.finishedAt == nil }.compactMap { run in readyAnswer(chat?.runs[run.id]?.events ?? []).map { (run.id, $0) } },
             uniquingKeysWith: { $1 }),
-        atWork: Set(runs.filter { $0.status == "running" }.map(\.id)))
+        atWork: Set(runs.filter { $0.status == "running" }.map(\.id)),
+        replies: Dictionary(
+            runs.filter { $0.finishedAt == nil && $0.source == "voice" }.map { run in
+                (run.id, spokenReplies(chat?.runs[run.id]?.events ?? [], written: chat?.writing[run.id]))
+            },
+            uniquingKeysWith: { $1 }))
 }
 
 /// What to say of `picture` after `heard`, and what is heard then. Opening a chat says nothing, nor do older messages
@@ -92,26 +99,88 @@ func freshNews(_ heard: ChatHeard, picture: ChatPicture) -> (heard: ChatHeard, a
     return unheard(keys: keys, since: since, picture: picture)
 }
 
+/// What a call has said of one run.
+struct CallSaid: Equatable {
+    /// The words of its answer, once one stood ready.
+    var answer: String?
+    /// The words said of its replies while they were written, by reply (item 4345).
+    var replies: [Int: String] = [:]
+}
+
+/// What a call says next.
+struct CallLine: Equatable {
+    /// The words of one answer or reply count together against how much of it is read aloud.
+    let part: String
+    let markdown: String
+    /// Whether these are the answer's words, and not what is said on the way to it.
+    let answers: Bool
+}
+
 /// What a call says next of `picture`, whose `answers` are the finished ones not heard yet (`freshNews`), and what it has
-/// `said` then, by run: an answer as soon as it stands ready, and at the run's end what the check changed: the lines added
-/// under the same words alone, else the new answer. Nothing while the chat is not `opened` yet. Pure.
-func callAnswers(_ said: [String: String], picture: ChatPicture, answers: [FinishedAnswer], opened: Bool) -> (said: [String: String], markdown: [String]) {
+/// `said` then, by run. An answer is said as soon as it stands ready, and at the run's end what the check changed: the
+/// lines added under the same words alone, else the new answer. Before that a reply is said sentence by sentence as it is
+/// written (item 4345): the run's first one, and a later one when the call was `quiet` for a while, so that a task of many
+/// steps does not talk without a pause; an answer that such a reply began goes on where it stands. Nothing while the chat is
+/// not `opened` yet: what it holds then counts as said. Pure.
+func callAnswers(
+    _ said: [String: CallSaid], picture: ChatPicture, answers: [FinishedAnswer], opened: Bool, quiet: Bool
+) -> (said: [String: CallSaid], lines: [CallLine], answered: Bool) {
     let ready: [(String, String)] = opened ? picture.ready.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } : []
-    var now: [String: String] = said
-    var markdown: [String] = []
+    var now: [String: CallSaid] = said
+    var lines: [CallLine] = []
+    var answered: Bool = false
     for (run, words) in ready + answers.map({ ($0.key, $0.markdown) }) {
-        let (before, lines): ([String], [String]) = (now[run].map(callLines) ?? [], callLines(words))
-        guard now[run] == nil || before != lines else { continue }
-        now[run] = words
-        markdown.append(!before.isEmpty && lines.starts(with: before) ? lines.dropFirst(before.count).joined(separator: "\n\n") : words)
+        var of: CallSaid = now[run] ?? CallSaid()
+        guard of.answer.map(callLines) != callLines(words) else { continue }
+        let before: [(part: Int?, words: String)] = [(nil, of.answer ?? "")] + of.replies.sorted { $0.key > $1.key }.map { ($0.key, $0.value) }
+        let begun = before.first { !$0.words.isEmpty && wordsLeft(of: words, after: $0.words) != nil }
+        of.answer = words
+        now[run] = of
+        answered = true
+        let left: String = begun.flatMap { wordsLeft(of: words, after: $0.words) } ?? words
+        if !left.isEmpty { lines.append(CallLine(part: "\(run)/\(begun?.part.map(String.init) ?? "answer")", markdown: left, answers: true)) }
     }
-    return (now, markdown)
+    for (run, replies) in picture.replies.sorted(by: { $0.key < $1.key }) where now[run]?.answer == nil {
+        var of: CallSaid = now[run] ?? CallSaid()
+        for reply in replies {
+            let before: String = of.replies[reply.step] ?? ""
+            guard opened else {
+                of.replies[reply.step] = reply.markdown
+                continue
+            }
+            // One passed over is over: a later one of the same run may have been said since.
+            let speaks: Bool = !before.isEmpty || of.replies.isEmpty || (quiet && reply == replies.last && lines.isEmpty)
+            guard speaks, before != reply.markdown,
+                let left: String = before.isEmpty ? reply.markdown : wordsLeft(of: reply.markdown, after: before), !left.isEmpty
+            else { continue }
+            of.replies[reply.step] = reply.markdown
+            lines.append(CallLine(part: "\(run)/\(reply.step)", markdown: left, answers: false))
+        }
+        now[run] = of
+    }
+    return (now, lines, answered)
+}
+
+/// The words of `markdown` a call has yet to read after it read `said`, in plain lines; `nil` when they do not begin with
+/// what was said. Letters and digits alone are compared: a mark that was still open as it was read is no other word. Pure.
+func wordsLeft(of markdown: String, after said: String) -> String? {
+    let whole: String = callLines(markdown).joined(separator: "\n\n")
+    var begun: Substring = callLines(said).joined(separator: "\n\n").filter { $0.isLetter || $0.isNumber }[...]
+    var at: String.Index = whole.startIndex
+    while let next: Character = begun.first {
+        guard let found: String.Index = whole[at...].firstIndex(where: { $0.isLetter || $0.isNumber }), whole[found] == next else { return nil }
+        begun = begun.dropFirst()
+        at = whole.index(after: found)
+    }
+    // The signs that closed what was said go with it.
+    let rest: Substring = whole[at...]
+    return String(rest.drop { !$0.isLetter && !$0.isNumber && !"([«“\"'-+".contains($0) || $0.isWhitespace })
 }
 
 /// Whether a run whose answer the call has `said`, by run, is still at work in `picture`: its check may change the answer
 /// or send the run on (item 4337). Not for other work of the chat, nor for a run that waits for the owner. Pure.
-func answerChecked(_ said: [String: String], picture: ChatPicture) -> Bool {
-    picture.atWork.contains { said[$0] != nil }
+func answerChecked(_ said: [String: CallSaid], picture: ChatPicture) -> Bool {
+    picture.atWork.contains { said[$0]?.answer != nil }
 }
 
 /// The answers and cards of `picture` not among `keys`, an answer older than `since` left out. Pure.
