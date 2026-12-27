@@ -254,6 +254,7 @@ async def _place_queued(
         source,
         mode_audit=mode_audit,
         sent_claim=sent_claim,
+        on_call=request.spoken,
     )
     return message.id, None
 

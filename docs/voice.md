@@ -49,6 +49,10 @@ it is still being written, sentence by sentence (item 4345).
 - In a task of several steps it says what Dot says first ("I am looking at your calendar"), later words on the way only
   after six seconds of silence, and the answer.
 - The words are not on the call screen. They are in the chat when the call ends.
+- Dot answers at once and does longer work behind the call (item 4359). What it knows, or one look settles, it says
+  right away, thinking as little as the model allows. Anything longer goes to a helper, which thinks at the chat's own
+  level, while you talk on; its result is read to you when it is there. The chat's model and settings stay as they are, and a Research
+  chat stays read-only.
 - Dot's own lines ("I am on it") are in the language and the voice of its answers, whatever the app's language is (item
   4358).
 - What you say while Dot works goes to the work at hand. An answer that comes while you speak waits for you to finish.

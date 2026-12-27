@@ -397,7 +397,8 @@ async def test_words_said_in_a_call_the_iphone_hears_wait_for_a_tap(
         replies.push(finish("Hi."))
     replies.push(
         ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": SENDMAIL}),)),
-        finish("Not sent."),
+        # Started by the words, it answers in the chat mode, which has no finish (item 4359).
+        finish("Not sent.") if into_a_typed_run else ScriptedTurn(text="Not sent.", calls=()),
     )
     typed: RunRecord = await manager.start(
         "Disari aktar", "task", None, thread.id, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
@@ -417,6 +418,8 @@ async def test_words_said_in_a_call_the_iphone_hears_wait_for_a_tap(
             event = await asked.queue.get()
     asking: RunRecord = await runtime.store.get_run(event.run_id)
     assert (asking.id == typed.id, asking.source) == (into_a_typed_run, UI_SOURCE if into_a_typed_run else VOICE_SOURCE)
+    # The route says it was said in a call (item 4359).
+    assert asking.mode == ("task" if into_a_typed_run else "chat")
     pending = await runtime.store.list_approvals("pending", 10)
     assert [record.tool for record in pending] == ["shell"]
     await runtime.approvals.resolve(pending[0].id, False, "test", "", None)

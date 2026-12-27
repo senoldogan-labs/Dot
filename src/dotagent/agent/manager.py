@@ -107,6 +107,7 @@ from dotagent.agent.playbooks import (
     offered_to_run,
 )
 from dotagent.agent.progress import can_ask_user
+from dotagent.agent.prompt import ON_A_CALL, READ_IN_A_CALL
 from dotagent.agent.proof import limit_refused, proof_refused, run_checks
 from dotagent.agent.question_cards import (
     CHAT_DECIDER,
@@ -1051,6 +1052,9 @@ class RunManager:
         self._releases: set[asyncio.Task[None]] = set()
         # Threads that a run is being launched on and whose handle is not registered yet.
         self._claimed: set[str] = set()
+        # The queued messages the owner said in a call of their iPhone's own, and the runs they started (item 4359). In
+        # memory alone: after a restart the call is gone, and such a message starts as a typed one does.
+        self._said_on_calls: set[str] = set()
         # The number of the newest stop of each chat stopped whole (:meth:`stop_chat`, item 1984), or of the thread of
         # a run stopped as its tail went (:meth:`stop`), out of the _chat_stop_count stops so far, so that what began
         # before a stop starts nothing after it (item 3722). Captures read the number with _stops_epoch (item 3102):
@@ -1582,6 +1586,7 @@ class RunManager:
         mode_audit: ModeAudit | None = None,
         sent_claim: SentClaim | None = None,
         tainted: bool = False,
+        on_call: bool = False,
     ) -> RunRecord:
         """Queue a run as :meth:`start` does, with what the owner picked in the composer for its message (item 318),
         which are refused unless the run can start with them (:meth:`_check_picks`). ``owner_words`` are what its start
@@ -1591,7 +1596,8 @@ class RunManager:
         of the run it goes on from; ``proof`` are the checks the owner holds its finish to (item 1853), refused for a
         run that cannot carry them (:func:`~dotagent.agent.proof.proof_refused`). A run that names no model starts on
         the main model. ``tainted`` starts the run untrusted (:attr:`RunOpening.tainted`): what it reads, a photo the
-        owner showed Dot among it (item 2844), may carry words no one the owner trusts wrote."""
+        owner showed Dot among it (item 2844), may carry words no one the owner trusts wrote. ``on_call`` puts
+        :data:`ON_A_CALL` under the message (item 4359)."""
         ref: ModelRef = parse_model_ref(model if model is not None else self.main_model())
         taken_plan: TakenPlan | None = None
         if model_text is None:
@@ -1601,6 +1607,7 @@ class RunManager:
             )
             if said is not None:
                 model_text, taken_plan, handed_from = f"{said[0]}\n\n{goal}", said[1], said[2]
+        first: str = goal if model_text is None else model_text
         _check_proof(proof, mode, ref, self._runtime.config.shell.max_timeout_s)
         await self.check_model_answers(ref)
         _check_speed(ref, speed)
@@ -1619,7 +1626,7 @@ class RunManager:
             approvals,
             goal_mode_asked(goal, mode, goal_mode),
             RunOpening(
-                text=goal if model_text is None else model_text,
+                text=f"{first}\n\n{ON_A_CALL}" if on_call else first,
                 files=files,
                 resumed=resumed,
                 once=once,
@@ -1635,6 +1642,8 @@ class RunManager:
             None,
             sent_claim=sent_claim,
         )
+        if on_call:
+            self._said_on_calls.add(run.id)
         return run
 
     async def start_firing(
@@ -2700,6 +2709,10 @@ class RunManager:
             or (newest.status != "done" and not await self._wakes_after(newest))
         )
 
+    def _said_in_a_call(self, told: Sequence[DetachedHelper]) -> tuple[str, ...]:
+        """How the reports ``told`` are answered when a call asked for one of them (item 4359); else nothing."""
+        return (READ_IN_A_CALL,) if any(entry.parent_run_id in self._said_on_calls for entry in told) else ()
+
     @_enters
     async def wake_for_helpers(self, thread_id: str) -> RunRecord | None:
         """Start the run that tells the chat ``thread_id`` what the helpers it let go on reported, when no run works
@@ -2757,11 +2770,12 @@ class RunManager:
                 effort: Effort | None = (
                     choices.effort if choices.effort is not None and _offers(info, choices.effort) else None
                 )
+                notes.extend(self._said_in_a_call(told))
                 text: str = "\n\n".join(notes)
                 goal: str = (
                     "A helper that worked in the background ended: its report is in this message."
-                    if len(notes) == 1
-                    else f"{len(notes)} helpers that worked in the background ended: their reports are in this message."
+                    if len(told) == 1
+                    else f"{len(told)} helpers that worked in the background ended: their reports are in this message."
                 )
                 opening: RunOpening = RunOpening(
                     text=text,
@@ -3010,6 +3024,23 @@ class RunManager:
         says so."""
         return thread_id in self._claimed or any(handle.thread_id == thread_id for handle in self._handles.values())
 
+    async def _call_effort(self, model: str | None, effort: Effort | None) -> Effort | None:
+        """The level a message said in a call is answered at (item 4359): the lowest, where the model offers it, as the
+        owner waits on the line and longer work goes to a helper; else ``effort``, the chat's."""
+        info: ModelInfo = await self._runtime.router.model_info(
+            parse_model_ref(model if model is not None else self.main_model())
+        )
+        return "low" if _offers(info, "low") else effort
+
+    async def _helper_effort(self, parent: RunRecord) -> Effort | None:
+        """The level of a helper of ``parent``: the parent's, but for a message said in a call, which is answered at a
+        lower one (:meth:`_call_effort`): there the chat's own."""
+        if parent.id not in self._said_on_calls:
+            return parent.effort
+        choices: ChatChoices | None = await self._runtime.store.chat_choices(parent.thread_id)
+        kept: Effort | None = None if choices is None else choices.effort
+        return self._runtime.config.models.effort if kept is None else kept
+
     async def _launch_helper(
         self,
         goal: str,
@@ -3034,7 +3065,7 @@ class RunManager:
             thread_id,
             source,
             parent.id,
-            parent.effort if agent is None or agent.effort is None else agent.effort,
+            await self._helper_effort(parent) if agent is None or agent.effort is None else agent.effort,
             parent.speed,
             parent.approvals
             if agent is None or agent.approvals is None
@@ -3698,6 +3729,7 @@ class RunManager:
         *,
         mode_audit: ModeAudit | None = None,
         sent_claim: SentClaim | None = None,
+        on_call: bool = False,
     ) -> QueuedMessage:
         """Put a message at the end of a chat's queue (item 148): it starts as the chat's next run, with these choices,
         once the run at work there has ended done or failed (:meth:`_follow_queue`, item 3129), one message after the
@@ -3732,6 +3764,8 @@ class RunManager:
             sent_claim=sent_claim,
             mode_audit=mode_audit,
         )
+        if on_call:
+            self._said_on_calls.add(message.id)
         await self._after_delivery(self._queue_grew(thread_id, newest.id, follow_up), thread_id, message.id)
         return message
 
@@ -4036,7 +4070,8 @@ class RunManager:
         2. A quote of a task's message goes to that task, as the owner's word: steered into its run at work, else its
            next message.
         3. ``/new <words>`` starts a new task.
-        4. With no task at work and none waiting on the owner, the message goes here, as before.
+        4. With no task at work and none waiting on the owner, the message goes here, as before; so do words said in a
+           call when the thread's own question is all that waits (item 4359).
         5. Else the main model is asked which open task it belongs to, shown the owner's words alone
            (:func:`~dotagent.agent.busy.route_message`). The thread the message was sent to takes it as before: the
            owner wrote there. Any other task's verdict never vouches: a task at work gets the message in its queue,
@@ -4096,7 +4131,11 @@ class RunManager:
                 sent_claim=sent_claim,
             )
         open_tasks: list[ChatTask] = [task for task in tasks if task.at_work or task.asked is not None]
-        if not open_tasks:
+        # Words said in a call answer this chat's own question (item 4359): the owner waits on the line while a model is
+        # asked, 1.4 to 1.6 s a turn.
+        if not open_tasks or (
+            source == VOICE_SOURCE and all(task.thread_id == thread_id and not task.at_work for task in open_tasks)
+        ):
             return None
         verdict: RouteVerdict = await route_message(
             self._runtime.router,
@@ -8465,6 +8504,7 @@ class RunManager:
             message.source,
             message.follow_up,
             mode_audit=message.mode_audit,
+            on_call=message.id in self._said_on_calls and message.agent_id is None,
         )
 
     async def _start_in_chat(
@@ -8485,6 +8525,7 @@ class RunManager:
         follow_up: FollowUpOf | None = None,
         *,
         mode_audit: ModeAudit | None = None,
+        on_call: bool = False,
     ) -> RunRecord:
         """Start ``text`` as the next run of a chat, as its agent's run when the chat has one; the follow-up of a
         reaction (``follow_up``, item 586) starts with its context and the files it was sent with
@@ -8512,6 +8553,20 @@ class RunManager:
         model_text: str | None = None if continued is None else f"{continued[0]}\n\n{text}"
         resumed: Resumption | None = None if continued is None else continued[1]
         handed_from: str | None = None if continued is None else continued[2]
+        if on_call:
+            # The chat keeps what was chosen for it, not how its call answers: its helpers and its next message read it.
+            asked: ChatChoices = ChatChoices(
+                mode=first_chat_mode(mode, mode_audit),
+                model=model if model is not None else self.main_model(),
+                effort=effort,
+                speed=speed,
+                approvals=approvals,
+                goal_mode=goal_mode,
+            )
+            await self._runtime.store.keep_first_chat_choices(thread_id, asked)
+            # Research stays read-only, whoever asks.
+            mode, goal_mode = mode if mode == "research" else "chat", False
+            effort = await self._call_effort(model, effort)
         if agent_id is not None:
             agent: AgentRecord = await self._runtime.store.get_agent(agent_id)
             return await self.start_for_agent(
@@ -8552,6 +8607,7 @@ class RunManager:
             model_text=model_text,
             resumed=resumed,
             handed_from=handed_from,
+            on_call=on_call,
         )
 
     @_enters
@@ -9051,6 +9107,8 @@ class RunManager:
                 sent.source,
                 sent.follow_up,
             )
+        if sent.source == VOICE_SOURCE and run.id in self._said_on_calls:
+            self._said_on_calls.add(waiting.id)
         await self._queue_changed(run.thread_id, None, None, None)
         log.warning(
             "late_message_queued",
