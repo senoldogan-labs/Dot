@@ -49,6 +49,19 @@ final class RunOpeningTests: XCTestCase {
         XCTAssertEqual(runTarget(rootThread: nil, chain: chain)?.thread, "thr_b")
     }
 
+    /// Item 4334: a tap on the lock-screen card names a run alone, and a chat of the list whose latest run it is opens with
+    /// no read of the Mac.
+    func testAChatsLatestRunNamesTheChatWithoutTheMac() {
+        let row: ThreadRow = ThreadRow(
+            summary: ThreadSummary(
+                id: "thr_chat", title: "Chat", source: "ui", createdAt: 1, updatedAt: 1, pinnedAt: nil, runCount: 2, latestRunId: "run_b",
+                latestStatus: "running", latestCreatedAt: 1, unread: false, actorId: nil, lastMessage: "", lastRole: "assistant", hiddenAt: nil),
+            revision: 1, asks: 0, helpers: 0, background: [])
+        XCTAssertEqual(listedChat(of: "run_b", in: [row]), "thr_chat")
+        XCTAssertNil(listedChat(of: "run_a", in: [row]), "an earlier run, a helper's or a task's: the Mac is asked")
+        XCTAssertNil(listedChat(of: "run_b", in: []))
+    }
+
     /// Item 4046: a task's run opens the chat it is a task of, at its line; a chat's run stays where it is.
     func testATasksRunOpensItsChatAtTheTasksLine() {
         let tasks: TasksView = TasksView(chatId: "thr_chat", chatTitle: "Chat", cap: 3, tasks: [])

@@ -60,3 +60,9 @@ public func runTarget(rootThread: String?, chain: [RunRecord]) -> RunTarget? {
     guard let top: RunRecord = chain.last else { return nil }
     return RunTarget(thread: top.threadId, agent: top.agentId)
 }
+
+/// The chat of the list whose latest run `run` is, which names a run's chat with no read of the Mac (item 4334): a row's
+/// latest run is the chat's own, one no run delegated. `nil` for any other run. Pure.
+public func listedChat(of run: String, in rows: [ThreadRow]) -> String? {
+    rows.first { $0.summary.latestRunId == run }?.summary.id
+}

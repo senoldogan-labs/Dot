@@ -10,10 +10,11 @@ extension AppModel {
     /// from the Mac and so are the runs that delegated it, up to the one no run started, and its thread is the one. A
     /// task's thread opens the chat it is a task of, at the task's line (item 4046): the thread's tasks name that chat. A
     /// chat of the list is no task's, so its root thread reads nothing: no list holds a task's thread. An older push or
-    /// link carries only the run's id, and that is enough. Why not, when the Mac cannot be reached (`.unreachable`, which
-    /// the callers offer to retry) or refuses.
+    /// link, and the lock-screen card, carry only the run's id: a chat of the list whose latest run it is opens with
+    /// nothing read either (item 4334). Why not, when the Mac cannot be reached (`.unreachable`, which the callers offer
+    /// to retry) or refuses.
     func resolveRun(_ run: String, rootThread: String?) async -> Result<RunTarget, SettingsFailureBox> {
-        let named: RunTarget? = runTarget(rootThread: rootThread, chain: [])
+        let named: RunTarget? = runTarget(rootThread: rootThread ?? listedChat(of: run, in: list.rows), chain: [])
         if let named, list.rows.contains(where: { $0.summary.id == named.thread }) { return .success(named) }
         return await write { api throws(DaemonRequestError) in
             var top: String = run
