@@ -251,7 +251,8 @@ async def test_the_owners_runs_are_rows_of_the_activity_the_app_opened_from_its_
         alert_url, alert_headers, alert = apple.posted[-2]
         assert alert_url.endswith(_DEVICE) and alert_headers["apns-topic"] == "dev.dotagent.phone"
         assert alert["aps"]["alert"]["body"] == ALERT_BODY and "Send it" not in json.dumps(alert)  # type: ignore[index]  # a JSON payload read back
-        assert (first.id, "waiting") in _rows(apple.posted[-1])
+        # The one that waits for the owner stands before the newer one at work (item 4336).
+        assert _rows(apple.posted[-1]) == [(first.id, "waiting"), (second.id, "working")]
         # An ended run stays a row, after the runs at work.
         await watch.on_event(_event(second.id, "run_finished", {"status": "done", "result": "x"}), _NOW + 4)
         assert _state(apple.posted[-1])["active"] == 1

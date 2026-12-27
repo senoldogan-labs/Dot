@@ -1373,7 +1373,11 @@ as that build can still send what it holds.
 them, and the Turkish alerts, is not yet on record.
 
 DotNext registers APNs and Live Activity tokens using its paired key and the existing phone routes. Its lock-screen
-card shows running tasks, each task's live line and its elapsed time. Tapping it opens the task's chat. The daemon
+card is about one task at a time (item 4336, `ios/Shared/LiveCard.swift`): one that waits for you, else the newest at
+work, else how the last one ended. It shows Dot's face, the task's name, what it does now in the phone's language and its
+clock, or a mark that it waits, is done or failed; two other tasks have a line each below, and the rest are counted. The
+closed Dynamic Island shows the face, and beside it the mark, the clock of a single task or how many work. Tapping it
+opens that task's chat. The daemon
 updates the card and ends it when the last run ends. An end that APNs did not take (out of reach, busy, or its own
 fault) goes again every 30 seconds until it does; an end APNs refuses for good, such as a gone token, is not sent again.
 When the app is open and its live list shows no task at work, it ends a card none of whose rows started in the last

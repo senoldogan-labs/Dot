@@ -14,6 +14,7 @@ enum GalleryPage: String, CaseIterable, Identifiable, Sendable {
     case helpers
     case chrome
     case symbols
+    case liveCard
 
     var id: String { rawValue }
 
@@ -28,6 +29,7 @@ enum GalleryPage: String, CaseIterable, Identifiable, Sendable {
         case .helpers: String(localized: "Helpers and background work", comment: "Component gallery (debug builds): a heading or sample text")
         case .chrome: String(localized: "Composer and floating control", comment: "Component gallery (debug builds): a heading or sample text")
         case .symbols: String(localized: "Symbols", comment: "Component gallery (debug builds): a heading or sample text")
+        case .liveCard: String(localized: "Live Activity", comment: "Component gallery (debug builds): a heading or sample text")
         }
     }
 }
@@ -65,6 +67,7 @@ struct GalleryPageView: View {
                         case .transcript: TranscriptGallery()
                         case .choiceDelivery: ChoiceGallery(deliveryWalk: true)
                         case .helpers: HelpersGallery()
+                        case .liveCard: LiveCardGallery()
                         case .chrome, .symbols: EmptyView()
                         }
                     }
