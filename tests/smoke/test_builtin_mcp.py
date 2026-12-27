@@ -453,6 +453,7 @@ async def test_the_servers_search_is_web_searchs_rung_asked_with_the_query_and_t
 
         monkeypatch.setattr(runtime.mcp, "call_unoffered", stand_in)
         runtime.search_keys.order = ("web_research",)
+        runtime.search_keys.exa_free = True  # the run is made up, so it has no chat for the card of item 4349
         search = runtime.registry.tools["web_search"]
         context: ToolContext = _context(runtime)
         prepared = await search.prepare({"query": "sqlite fts5", "max_results": 3}, context)
