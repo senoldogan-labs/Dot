@@ -15,23 +15,25 @@ struct LiveCardGallery: View {
     }
 
     var body: some View {
-        Group { cards }
-            .task {
-                guard UserDefaults.standard.bool(forKey: "DotNextLiveCard") else { return }
-                await Self.startCard()
-            }
+        // The page's own cards would keep a slow simulator busy beside the real one.
+        if UserDefaults.standard.bool(forKey: "DotNextLiveCard") {
+            Text(verbatim: "Live Activity").task { await Self.startCard() }
+        } else {
+            cards
+        }
     }
 
     private static func startCard() async {
         UserDefaults(suiteName: nextAppGroup)?.set(true, forKey: DotFleetAttributes.detailAllowed)
         for old in Activity<DotFleetAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
         do {
-            _ = try Activity.request(attributes: DotFleetAttributes(fleetId: fleetActivityId), content: ActivityContent(state: states[1].1, staleDate: nil))
             let center: UNUserNotificationCenter = .current()
-            guard try await center.requestAuthorization(options: [.alert, .sound]) else { return }
+            let allowed: Bool = try await center.requestAuthorization(options: [.alert, .sound])
+            _ = try Activity.request(attributes: DotFleetAttributes(fleetId: fleetActivityId), content: ActivityContent(state: states[0].1, staleDate: nil))
+            guard allowed else { return }
             let content: UNMutableNotificationContent = UNMutableNotificationContent()
             (content.title, content.body) = (String(localized: "A task is done"), String(localized: "Open Dot to see it."))
-            let later: UNTimeIntervalNotificationTrigger = UNTimeIntervalNotificationTrigger(timeInterval: 15, repeats: false)
+            let later: UNTimeIntervalNotificationTrigger = UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false)
             try await center.add(UNNotificationRequest(identifier: "gallery", content: await NoticeFace.dressed(content), trigger: later))
         } catch {
             PhonePush.log.error("the gallery's card failed error=\(error.localizedDescription, privacy: .public)")
