@@ -109,8 +109,11 @@ enum FileContent {
     /// The daemon supplies rendered pages, not an original PDF for an arbitrary path. Keep every raster pixel,
     /// or decline the copy. A thumbnail or a PDF missing even one page must never become a shareable document.
     /// `nil` says that the PDF is over what the phone draws; a page that is broken is thrown, with its number.
+    /// `shown` is given the document after each page, to draw what has come (item 4356); only the returned copy is one
+    /// to share.
     @MainActor static func originalPages(
-        _ pages: [FilePageSize], named name: String, load: @escaping @MainActor (Int) async throws(DaemonRequestError) -> Data
+        _ pages: [FilePageSize], named name: String, shown: @MainActor (PDFDocument) -> Void,
+        load: @escaping @MainActor (Int) async throws(DaemonRequestError) -> Data
     ) async throws(DaemonRequestError) -> Self? {
         guard pages.count <= phonePdfPages else { return nil }
         guard !pages.isEmpty else { throw .undecodable(path: name, detail: "the PDF has no page") }
@@ -133,6 +136,9 @@ enum FileContent {
                 throw .undecodable(path: name, detail: "page \(index + 1) of the PDF cannot be drawn")
             }
             document.insert(page, at: index)
+            // A sheet that let go of this load has another one's state now.
+            guard !Task.isCancelled else { throw .transport(path: name, underlying: URLError(.cancelled)) }
+            shown(document)
         }
         guard !Task.isCancelled else { throw .transport(path: name, underlying: URLError(.cancelled)) }
         guard document.pageCount == pages.count, let bytes = document.dataRepresentation() else {
@@ -144,6 +150,8 @@ enum FileContent {
 
 enum PreviewState {
     case loading
+    /// A PDF whose later pages still come: there is nothing to share or save yet.
+    case arriving(ShownFile, PDFDocument)
     case failed(String)
     case ready(ShownFile, FileContent)
 
@@ -225,7 +233,7 @@ struct FilePreviewSheet: View {
         .task(id: "\(attachment ?? path)\n\(previewAttempt)") {
             state.removeCopy()
             state = .loading
-            let loaded = await model.filePreview(path, attachment: attachment, thread: thread)
+            let loaded = await model.filePreview(path, attachment: attachment, thread: thread) { state = $0 }
             loaded.publishIfCurrent { state = $0 }
         }
         .onDisappear {
@@ -240,8 +248,10 @@ struct FilePreviewSheet: View {
     }
 
     private var title: String {
-        if case .ready(let file, _) = state { return file.name }
-        return (path as NSString).lastPathComponent
+        switch state {
+        case .arriving(let file, _), .ready(let file, _): file.name
+        case .loading, .failed: (path as NSString).lastPathComponent
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -257,8 +267,16 @@ struct FilePreviewSheet: View {
             }
         case .ready(let file, .image(let image, _)):
             ZoomableImage(image: image, label: file.name, pulledDown: nil).ignoresSafeArea(edges: .bottom)
-        case .ready(_, .pdf(let document, _)):
-            PDFPages(document: document).ignoresSafeArea(edges: .bottom)
+        // One branch for both, so that the reader keeps their place as the last page arrives.
+        case .arriving(_, let document), .ready(_, .pdf(let document, _)):
+            PDFPages(document: document)
+                .ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .top) {
+                    if case .arriving = state {
+                        ProgressView().controlSize(.regular).padding(Space.s)
+                            .accessibilityLabel(String(localized: "Loading the file", comment: "VoiceOver: a file preview is being fetched"))
+                    }
+                }
         case .ready(let file, .media(let asset, let video)):
             MediaPlaybackView(asset: asset, kind: video ? .video : .audio, label: file.name, identifier: video ? "file.video" : "file.audio", reload: { await model.freshFileAsset(file, thread: thread) })
                 .background(video ? Color.black : Tone.sheet).clipped()
@@ -460,6 +478,13 @@ struct FileMenuItems<More: View>: View {
 /// A PDF's pages in PDFKit's own view: zoomable, one under another.
 struct PDFPages: UIViewRepresentable {
     let document: PDFDocument
+    /// A document still arriving gains pages: the count makes SwiftUI update the view, which lays them out.
+    private let count: Int
+
+    init(document: PDFDocument) {
+        self.document = document
+        count = document.pageCount
+    }
 
     func makeUIView(context: Context) -> PDFView {
         let view: PDFView = PDFView()
@@ -471,7 +496,7 @@ struct PDFPages: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: PDFView, context: Context) {}
+    func updateUIView(_ view: PDFView, context: Context) { view.layoutDocumentView() }
 }
 
 /// The system's "Save to Files" for a copy of a file.
@@ -493,7 +518,10 @@ struct SaveToFiles: UIViewControllerRepresentable {
 extension AppModel {
     /// What the preview sheet shows of the file at `path`, or of the file a message carried (`attachment`, whose place on
     /// the Mac is asked for first): its content fetched and kept as a file on the phone.
-    func filePreview(_ path: String, attachment: String? = nil, thread: String? = nil) async -> PreviewState {
+    /// `arriving` is told of a PDF's pages as they come, before the whole is returned.
+    func filePreview(
+        _ path: String, attachment: String? = nil, thread: String? = nil, arriving: @MainActor (PreviewState) -> Void
+    ) async -> PreviewState {
         let file: ShownFile
         switch await shownFile(path, attachment: attachment, thread: thread) {
         case .success(let shown): file = shown
@@ -513,7 +541,9 @@ extension AppModel {
                 return .ready(file, try .picture(data, named: file.name, display: display))
             case .pdf(let pages, let widths):
                 guard let width = phonePageWidth(widths) else { return .ready(file, .facts(tooLargeWords)) }
-                let complete = try await FileContent.originalPages(pages, named: file.name) { number throws(DaemonRequestError) in
+                let complete = try await FileContent.originalPages(
+                    pages, named: file.name, shown: { arriving(.arriving(file, $0)) }
+                ) { number throws(DaemonRequestError) in
                     try await api.filePage(path: file.path, number: number, width: width, thread: thread)
                 }
                 return .ready(file, complete ?? .facts(tooLargeWords))

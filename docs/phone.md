@@ -567,8 +567,9 @@ the bot's header.
    The full-screen attachment shows up to 4096 pixels on its long side; sharing the original file preserves its detail.
    If its source dimensions exceed the preview's pixel limit, the viewer suggests opening the file on the Mac.
    Unreadable image data instead shows a read error.
-   A byte-verified picture can still be shared or saved when it is too large to draw. A PDF copy uses every page
-   at the resolution sent by the Mac; the phone never offers a lower-resolution or partial PDF as the file.
+   A byte-verified picture can still be shared or saved when it is too large to draw. A PDF's pages show as they
+   arrive; Share and Save to Files appear once the last one has. The copy uses every page at the resolution sent by the
+   Mac; the phone never offers a lower-resolution or partial PDF as the file.
    Site icons are read up to 512 KiB and drawn at up to 96 pixels (item 3664).
 
    With a hardware keyboard, Settings › General › Messages chooses what sends: **Return** sends and Shift+Return adds a
