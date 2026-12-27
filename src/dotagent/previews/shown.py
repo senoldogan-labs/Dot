@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from dotagent.core.errors import InvalidValueError
+from dotagent.core.text import bom_encoding
 from dotagent.core.types import FrozenModel
 from dotagent.office import DocumentContent, PresentationContent, Sheet, SheetCell, WorkbookContent, office_content
 from dotagent.previews.paths import HEAD_BYTES, TABLE_DELIMITERS, ShownKind, opens_on_mac, relative_in, shown_kind
@@ -119,21 +120,12 @@ class ShownFile(FrozenModel):
     preview: FilePreview
 
 
-def _encoding(head: bytes) -> str:
-    """The encoding of a text by its byte order mark, else UTF-8."""
-    if head.startswith(codecs.BOM_UTF8):
-        return "utf-8-sig"
-    if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return "utf-16"
-    return "utf-8"
-
-
 def _text(path: Path, head: bytes) -> TextPreview:
     with path.open("rb") as file:
         data: bytes = file.read(TEXT_BYTES + 1)
     cut: bool = len(data) > TEXT_BYTES
     # A text cut in the middle of a character ends before it.
-    decoder: codecs.IncrementalDecoder = codecs.getincrementaldecoder(_encoding(head))(errors="replace")
+    decoder: codecs.IncrementalDecoder = codecs.getincrementaldecoder(bom_encoding(head))(errors="replace")
     return TextPreview(kind="text", text=decoder.decode(data[:TEXT_BYTES], final=not cut), cut=cut)
 
 
@@ -152,7 +144,10 @@ def _delimiter(path: Path, sample: str) -> str:
 def _table(path: Path, head: bytes) -> TablePreview:
     cells: list[SheetCell] = []
     cut_at_row: int | None = None
-    with path.open("rb") as raw, io.TextIOWrapper(raw, encoding=_encoding(head), errors="replace", newline="") as text:
+    with (
+        path.open("rb") as raw,
+        io.TextIOWrapper(raw, encoding=bom_encoding(head), errors="replace", newline="") as text,
+    ):
         sample: str = text.read(_SNIFF_CHARS)
         text.seek(0)
         rows: Iterator[list[str]] = csv.reader(text, delimiter=_delimiter(path, sample))

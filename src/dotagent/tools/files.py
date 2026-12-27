@@ -1,6 +1,7 @@
 """File tools: read, write, edit, list and search, with path-aware risk classification."""
 
 import asyncio
+import codecs
 import contextlib
 import difflib
 import errno
@@ -14,7 +15,7 @@ import stat
 import sys
 import threading
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
@@ -23,11 +24,12 @@ from weakref import WeakValueDictionary
 
 from pydantic import AliasChoices, Field, JsonValue
 
+from dotagent.agent.held_secrets import all_held_values
 from dotagent.core.errors import ToolExecutionError, ToolInputError
 from dotagent.core.held import held_folder, open_regular
 from dotagent.core.images import EncodedImage, encode_image
 from dotagent.core.photos import MACOS_IMAGE_SUFFIXES, drawn_by_macos
-from dotagent.core.text import truncate_middle, truncate_middle_from_ends
+from dotagent.core.text import bom_encoding, mask_held_at_cut, truncate_middle, truncate_middle_from_ends
 from dotagent.core.types import FrozenModel
 from dotagent.office import OfficeKind, names_office_file, office_kind, office_text, unreadable_office_file
 from dotagent.policy.paths import (
@@ -43,6 +45,7 @@ from dotagent.policy.paths import (
     runs_as_git_code,
 )
 from dotagent.policy.types import ActionInfo, Flag, Risk
+from dotagent.secrets import known_secrets
 from dotagent.tools.base import (
     ACTING_MODES,
     ALL_MODES,
@@ -84,6 +87,8 @@ _SKIPPED_DIRS: frozenset[str] = frozenset(
 _SEARCH_LINE_LIMIT: int = 300
 # ripgrep ends with 2 when it met an error, also after the matches it found.
 _RG_ERROR: int = 2
+# What ripgrep puts after the start of a line it cut (``--max-columns-preview``).
+_PREVIEW_CUT: re.Pattern[str] = re.compile(r" \[\.\.\. (?:omitted end of long line|\d+ more match(?:es)?)\]$")
 # Its line for a path it did not read: "rg: <path>: [IO error for operation on <path>: ]<reason> (os error <n>)", with
 # EPERM (1, the sandbox), EACCES (13, the permissions of the file) or EINTR (4: macOS breaks off now and then the
 # reading of a folder of a large tree, such as those under ~/Library/Containers, which reads a moment later).
@@ -386,6 +391,19 @@ def _bounded_payload(handle: BinaryIO, path: Path) -> bytes:
     )
 
 
+def _text_encoding(head: bytes) -> str | None:
+    """What to read a file that starts with ``head`` as, ``None`` for a binary one. UTF-16 after its byte order mark
+    is text (item 4329, Excel's "Unicode Text") when what follows reads as UTF-16 with no NUL character."""
+    if bom_encoding(head) != "utf-16":
+        return None if b"\0" in head else "utf-8"
+    try:
+        # Not the final part: the head may end in the middle of a character.
+        text: str = codecs.getincrementaldecoder("utf-16")().decode(head)
+    except UnicodeDecodeError:
+        return None
+    return None if "\0" in text else "utf-16"
+
+
 def _read_blocking(path: Path, offset: int, limit: int, budget: int, max_edge: int, quality: int) -> ToolResult:
     with os.fdopen(_opened(path), "rb") as handle:
         return _read_held(handle, path, offset, limit, budget, max_edge, quality)
@@ -420,10 +438,11 @@ def _read_held(
                 return ok("(the file holds no text)")
             return ok(_numbered(_extracted_lines(written), path, offset, limit, budget, False))
     handle.seek(0)
-    if b"\0" in handle.read(8192):
+    encoding: str | None = _text_encoding(handle.read(8192))
+    if encoding is None:
         return ok(f"Binary file ({os.fstat(handle.fileno()).st_size} bytes): {path}")
     handle.seek(0)
-    text_handle: io.TextIOWrapper = io.TextIOWrapper(handle, encoding="utf-8", errors="replace")
+    text_handle: io.TextIOWrapper = io.TextIOWrapper(handle, encoding=encoding, errors="replace")
     return ok(_numbered(_file_lines(text_handle), path, offset, limit, budget, False))
 
 
@@ -1208,6 +1227,8 @@ async def _search_authorized(arguments: list[str], target: Path, ctx: ToolContex
 def _search_rg_arguments(args: SearchFilesArgs, target: Path) -> list[str]:
     """The ripgrep arguments for ``search_files`` on ``target``."""
     options: list[str] = ["--line-number", "--no-heading", "--color", "never", "--max-columns", "300"]
+    # A longer line is shown to that column, not only said to be left out (item 4329).
+    options.append("--max-columns-preview")
     if args.ignore_case:
         options.append("-i")
     if args.glob:
@@ -1235,6 +1256,28 @@ def _search_rg_error(code: int | None, stderr: str, pattern: str, target: Path) 
             {"pattern": pattern},
         )
     return ToolExecutionError("ripgrep failed", {"exit": code, "stderr": stderr[:500], "pattern": pattern})
+
+
+def mask_previews(lines: Sequence[str], known: Sequence[str], held: Sequence[str]) -> list[str]:
+    """ripgrep's ``lines`` with the piece of a secret masked that stands where it cut a long one: no mask of the whole
+    value sees it there (item 4329)."""
+    masked: list[str] = []
+    for line in lines:
+        cut: re.Match[str] | None = _PREVIEW_CUT.search(line)
+        masked.append(
+            line
+            if cut is None
+            else mask_held_at_cut(line[: cut.start()], known, held, at_start=False) + line[cut.start() :]
+        )
+    return masked
+
+
+async def _masked_search(searched: RgOutput) -> RgOutput:
+    """``searched`` with its cut lines masked (:func:`mask_previews`)."""
+    known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+    held: tuple[str, ...] = await asyncio.to_thread(all_held_values)
+    lines: list[str] = await asyncio.to_thread(mask_previews, searched.stdout.splitlines(), known, held)
+    return searched.model_copy(update={"stdout": "\n".join(lines)})
 
 
 def _search_files_result(searched: RgOutput, pattern: str, target: Path, workspace: Path) -> ToolResult:
@@ -1269,7 +1312,7 @@ def _search_files_tool() -> RegisteredTool:
         # The path as it was checked (item 681), not resolved again.
         target: Path = Path(authorized.target)
         searched: RgOutput = await _search_authorized(_search_rg_arguments(args, target), target, ctx)
-        return _search_files_result(searched, args.pattern, target, ctx.workspace)
+        return _search_files_result(await _masked_search(searched), args.pattern, target, ctx.workspace)
 
     return make_path_tool(
         name="search_files",

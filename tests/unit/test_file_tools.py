@@ -3,10 +3,12 @@ found between every two characters; an iPhone's photo (HEIC), which read_file co
 write_file made private where any program makes it with the usual permission bits."""
 
 import base64
+import codecs
 import errno
 import io
 import os
 import random
+import shutil
 import stat
 import tracemalloc
 from collections.abc import Iterator
@@ -59,6 +61,47 @@ async def test_an_empty_text_to_replace_is_refused_before_anything_runs() -> Non
     tool: RegisteredTool = next(tool for tool in build_file_tools() if tool.spec.name == "edit_file")
     with pytest.raises(ToolInputError, match="old"):
         await tool.prepare({"path": "a.txt", "old": "", "new": "X", "replace_all": True}, SimpleNamespace())  # type: ignore[arg-type]
+
+
+def test_a_secret_a_long_line_is_cut_in_leaves_no_piece() -> None:
+    """ripgrep cuts the line before any mask of the whole value sees it."""
+    secret: str = "kX9-qT27vLmZp4Rw8sYd"
+    cut: str = f"a.json:1:token={secret[:12]} [... omitted end of long line]"
+    assert files.mask_previews([cut, "a.py:2:whole"], (), (secret,)) == [
+        "a.json:1:token=*** [... omitted end of long line]",
+        "a.py:2:whole",
+    ]
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
+async def test_a_match_in_a_long_line_shows_the_start_of_the_line(tmp_path: Path) -> None:
+    """Item 4329: a line over 300 characters was only said to be left out."""
+    (tmp_path / "long.csv").write_text("needle," + "x" * 400 + "\n", encoding="utf-8")
+    arguments: list[str] = files._search_rg_arguments(files.SearchFilesArgs(pattern="needle"), tmp_path)
+    searched: files.RgOutput = await files.run_rg(arguments, (), tmp_path, dict(os.environ))
+    assert ":1:needle,xxx" in searched.stdout
+
+
+@pytest.mark.parametrize(
+    "mark_and_codec", [(codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be")], ids=["le", "be"]
+)
+def test_a_utf16_text_file_with_its_byte_order_mark_is_read_as_text(
+    tmp_path: Path, mark_and_codec: tuple[bytes, str]
+) -> None:
+    """Item 4329: Excel's "Unicode Text" was called a binary file."""
+    mark, codec = mark_and_codec
+    sheet: Path = tmp_path / "sheet.txt"
+    sheet.write_bytes(mark + "Name\tTotal\r\nÖzge\t12\r\n".encode(codec))
+    read: ToolResult = _read_blocking(sheet, 1, 100, 10_000, 1568, 80)
+    assert read.text == "     1\tName\tTotal\n     2\tÖzge\t12\n[lines 1-2; end of file]"
+
+
+@pytest.mark.parametrize("data", [b"\0\0\1\0" * 4, bytes(range(256))], ids=["nul_character", "no_utf16"])
+def test_a_binary_file_that_starts_like_a_byte_order_mark_stays_binary(tmp_path: Path, data: bytes) -> None:
+    blob: Path = tmp_path / "blob.bin"
+    blob.write_bytes(codecs.BOM_UTF16_LE + data)
+    read: ToolResult = _read_blocking(blob, 1, 100, 10_000, 1568, 80)
+    assert read.text.startswith("Binary file (")
 
 
 @pytest.mark.macos
@@ -172,13 +215,14 @@ def test_search_files_pure_helpers_build_args_format_matches_and_classify_errors
         "never",
         "--max-columns",
         "300",
+        "--max-columns-preview",
         "-e",
         "needle",
         "--",
         str(target),
     ]
     filtered: files.SearchFilesArgs = files.SearchFilesArgs(pattern="needle", glob="*.py", ignore_case=True)
-    assert files._search_rg_arguments(filtered, target)[5:9] == ["300", "-i", "-g", "*.py"]
+    assert files._search_rg_arguments(filtered, target)[6:10] == ["--max-columns-preview", "-i", "-g", "*.py"]
     assert files._search_matches_text(["a.py:1:needle"], capped=False, unread=None) == "a.py:1:needle"
     capped_text: str = files._search_matches_text(["a.py:1:needle"], capped=True, unread=None)
     assert capped_text == "a.py:1:needle" + files._cut_note("matches")
