@@ -636,8 +636,8 @@ the bot's header.
    in its words opens from the task too, even if the parent chat names a different file with the same name (item 4191).
    **Show in chat** reads earlier pages up to the file's message; when a page cannot be read it says so, and the same
    tap works once the Mac is reachable.
-   Settings › **Saved** opens the collection. A page Dot shows in a chat carries a bookmark on its
-   card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
+   Settings › **Saved** opens the collection. A page Dot shows in a chat carries a bookmark at the
+   top once it is open: a tap saves it to **Saved** and fills the bookmark, and
    a second tap on the filled bookmark removes it from **Saved** again. In the Saved list, swipe left or hold a
    row, choose **Remove from Saved**, then confirm. Swiping alone never removes anything. Its saved revisions
    are removed with it; the original page or file, its chat and other saved items stay.

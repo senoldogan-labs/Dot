@@ -7,8 +7,8 @@ import SwiftUI
 /// is a document from the paired Mac: it reads these through its own `#dot-theme` style, so it is drawn as Dot Next is: the theme chosen on the phone, light or dark, at the phone's
 /// text size, on the app's spacing rhythm and corners.
 ///
-/// Nothing else of the page changes. Only variables are written, as values: the page's address, its sandbox, its policy,
-/// its opaque origin and the one height it reports are as they were (item 2028).
+/// Only variables are written here, as values: the page's address, its sandbox, its policy and its opaque origin are as
+/// they were (item 2028). The viewer alone may add a margin at the sides (item 4346).
 enum ShownPageStyle {
     /// The page's variables for the look on screen, in the app's own tokens: the theme's palette and chart palette, then
     /// the nine type sizes with their leadings, the weights and tracking, the spacing rhythm and the corners.

@@ -69,7 +69,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testAProductsRowOpensItsSheetAndAsksAboutAProduct",
         "testARoutinesMessageIsOneCompactRowThatUnfoldsItsWords",
         "testASentMessagePutsTheKeyboardAway",
-        "testAShownPageFitsTheConversationAndOpensFullScreen",
+        "testAShownPageStandsAsACardAndOpensFullScreen",
         "testChooseRunSwitchesThePictureAndFitsItAgain",
         "testAWorkingRunIsStoppedByTheComposersButton",
         "testRemoveTakesAQueuedMessageOutAtOnce",

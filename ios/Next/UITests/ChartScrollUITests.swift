@@ -34,7 +34,7 @@ final class ChartScrollUITests: XCTestCase {
         }
         if !extra.isEmpty {
             let page: XCUIElement = app.buttons["shownPage.open"]
-            XCTAssertTrue(page.waitForExistence(timeout: 20), "\(label): the 3D page loaded")
+            XCTAssertTrue(page.waitForExistence(timeout: 20), "\(label): the page's card stands")
         }
         usleep(2_000_000)
         for _ in 1...6 {

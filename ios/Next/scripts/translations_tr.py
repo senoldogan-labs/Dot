@@ -1654,7 +1654,6 @@ EN_PLURALS: dict[str, tuple[str, str]] = {
 # Helper S1 (items 1770-1774): Scheduled tasks, Rules, Memory and Agents, native (PLAN §26).
 TR.update(
     {
-        "Full screen": "Tam ekran",
         "Table": "Tablo",
         "Show all %lld rows": "%lld satırın tümünü göster",
         "The table stops at row %lld here; open it on the Mac for the rest.": "Tablo burada %lld. satırda bitiyor; geri kalanı için Mac'te aç.",

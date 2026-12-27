@@ -1,6 +1,7 @@
 """Showing the user a page of HTML in the conversation (``show_page``): a chart, a table, a diagram, a 3D view or a
 mockup that the run writes, or a page it made in its workspace, by its path (item 598). The store keeps the page under
-an id nobody can guess, the run's ``page_shown`` event names it, and the phone shows it in the chat."""
+an id nobody can guess, the run's ``page_shown`` event names it, and the phone shows it in the chat as a card that
+opens it (item 4346)."""
 
 import asyncio
 from pathlib import Path
@@ -35,10 +36,10 @@ _PAGE_MAX_BYTES: int = PAGE_MAX_CHARS * 4
 
 # What the tool says of a page; since item 521 it asks for one that lives: animated, with values on hover.
 _DESCRIPTION: str = (
-    "Show an interactive HTML page inline in the conversation (chart, table, diagram, 3D view, mockup, document): "
-    "one page per question. It renders frameless: html, body and root get no "
-    "background, border or side padding; inner boxes 16px padding and var(--radius); keep the top-right 72x40px "
-    "free. Pass a full document, a body fragment or a workspace file path instead of html; relative workspace "
+    "Show an interactive HTML page (chart, table, diagram, 3D view, mockup, document): one page per question. The "
+    "conversation holds a card with its title; a tap opens it full screen. Keep body's own padding; "
+    "html, body and root get no background or border; inner boxes 16px padding and var(--radius). "
+    "Pass a full document, a body fragment or a workspace file path instead of html; relative workspace "
     "assets are inlined. No external "
     f"media, frames, embeds or script fetches except pinned libraries from {', '.join(LIBRARY_HOSTS)}. Size "
     "charts and 3D in px, not vh. Theme vars: "
