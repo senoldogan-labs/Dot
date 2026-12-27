@@ -46,7 +46,7 @@ from dotagent.policy.elements import looks_like_key
 from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.secrets import optional_secret
-from dotagent.server import UI_SOURCE
+from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.tools.base import (
     ALL_MODES,
     CallTraits,
@@ -768,7 +768,7 @@ async def _offer_free_exa(ctx: ToolContext) -> None:
     keys: SearchKeys = ctx.runtime.search_keys
     if "exa" in keys.answering or await ctx.runtime.store.kv_get(_EXA_OFFERED) is not None:
         return
-    if (await ctx.runtime.store.get_run(ctx.run_id)).source != UI_SOURCE:
+    if (await ctx.runtime.store.get_run(ctx.run_id)).source not in (UI_SOURCE, VOICE_SOURCE):
         return
     await ctx.runtime.store.kv_set(_EXA_OFFERED, ctx.run_id)
     await emit_cards((TurnOn(kind="action", action="turn_on", target="exa_free"),), ctx)

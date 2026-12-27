@@ -229,7 +229,11 @@ private struct FreeSearchCard: View {
     }
 
     private func read() async {
-        if case .loaded(let view) = await model.read({ api throws(DaemonRequestError) in try await api.webSearch() }) { on = view.exaFree }
+        switch await model.read({ api throws(DaemonRequestError) in try await api.webSearch() }) {
+        case .loaded(let view): (on, problem) = (view.exaFree, nil)
+        case .failed(let failure): problem = failure
+        case .loading: break
+        }
     }
 
     private func turnOn() async {

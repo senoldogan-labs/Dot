@@ -28,6 +28,8 @@ _BLOCK: re.Pattern[str] = re.compile(
     r"(?:Published: (?P<date>.*)\n)?(?:Author: .*\n)?(?:Highlights:\n)?",
     re.MULTILINE,
 )
+# What it says of a query that matches nothing.
+_NOTHING_FOUND: re.Pattern[str] = re.compile(r"\bno (?:search )?results\b", re.IGNORECASE)
 _SPACES: re.Pattern[str] = re.compile(r"\s+")
 
 
@@ -110,4 +112,8 @@ async def search_exa_free(client: WebClient, query: str, max_results: int) -> tu
         raise WebThrottledError("Exa's free searches are used up for now", {"query": query})
     if result.is_error:
         raise WebError("Exa's free search refused the query", {"query": query, "body": text[:_ERROR_CHARS]})
-    return free_hits(text, max_results)
+    hits: tuple[SearchHit, ...] = free_hits(text, max_results)
+    if not hits and _NOTHING_FOUND.search(text) is None:
+        # Words of another shape are no empty result: the next engine is asked.
+        raise WebError("Exa's free search answered in a shape Dot does not know", {"query": query, "body": text[:300]})
+    return hits

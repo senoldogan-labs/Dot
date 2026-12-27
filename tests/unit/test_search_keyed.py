@@ -305,6 +305,14 @@ async def test_exa_without_a_key_sits_out_once_its_free_searches_are_used_up() -
     assert not isinstance(told.value, WebThrottledError)
 
 
+async def test_words_of_exas_dot_does_not_know_are_no_empty_result() -> None:
+    changed: _Api = _Api(_told({"content": [{"type": "text", "text": "1. Central Library (https://example.com)"}]}))
+    with pytest.raises(WebError):
+        await search_exa_free(changed, "opening hours", 5)  # type: ignore[arg-type]
+    nothing: _Api = _Api(_told({"content": [{"type": "text", "text": "No search results found."}]}))
+    assert await search_exa_free(nothing, "opening hours", 5) == ()  # type: ignore[arg-type]
+
+
 def test_exa_is_asked_without_a_key_only_once_the_owner_turned_it_on() -> None:
     keys: SearchKeys = SearchKeys(ollama=False, anthropic=False)
     assert "exa" not in keys.answering
@@ -331,7 +339,7 @@ async def test_the_card_of_the_free_search_is_shown_once_in_a_chat_of_the_owners
     try:
         await _offer_free_exa(await context("schedule"))
         assert shown == [], "nobody watches a schedule"
-        chat: ToolContext = await context("ui")
+        chat: ToolContext = await context("voice")
         await _offer_free_exa(chat)
         await _offer_free_exa(await context("ui"))
     finally:
