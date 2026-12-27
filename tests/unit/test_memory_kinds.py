@@ -2,6 +2,9 @@
 for where the run came from, and the main model's pass over what the rules cannot tell (a stand-in answers: no model
 is called)."""
 
+import hashlib
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,6 +15,7 @@ from dotagent.agent.loop import start_notes
 from dotagent.config import AppConfig, load_config
 from dotagent.llm.router import parse_model_ref
 from dotagent.memory.kinds import classify_untold, parse_kind
+from dotagent.memory.ranking import Vector, unit_vector
 from dotagent.memory.service import MemoryIndex, Remembered, prompt_memories, save_memory
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import REVIEW_SOURCE, UI_SOURCE
@@ -96,6 +100,58 @@ async def test_a_chat_starts_with_the_notes_it_started_with_before_kinds(
     assert chat == before
     assert chat.plan is None
     assert [record.content for record in chat.records] == [STEPS, STATE, WHO, PRICE]
+
+
+async def _run_of(store: Store, source: str) -> str:
+    thread = await store.create_thread("a chat", source, None)
+    run = await store.create_run(
+        thread.id, "a goal", "task", "m:1", None, source, "medium", "standard", None, "yolo", False, None, None
+    )
+    return run.id
+
+
+class _FarApart:
+    """An embedder that finds no two texts alike, as bge-m3 finds a rule and the request it is about: "at most three
+    points in a summary" lay at 0.41 from "summarise the meeting", and at 0.44 from a request it has no say in."""
+
+    model: str = "far-apart"
+
+    async def embed(self, texts: Sequence[str]) -> list[Vector]:
+        return [unit_vector([byte - 127.5 for byte in hashlib.sha512(text.encode()).digest()], {}) for text in texts]
+
+    async def aclose(self) -> None:
+        return None
+
+
+async def test_a_rule_told_in_a_chat_is_handed_to_every_later_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    index, store = await _index(tmp_path, monkeypatch)
+    index = replace(index, embedder=_FarApart())
+    told: str = "Senol wants at most three points in every summary."
+    try:
+        chat: str = await _run_of(store, UI_SOURCE)
+        night: str = await _run_of(store, SCHEDULE_SOURCE)
+        review: str = await _run_of(store, REVIEW_SOURCE)
+        # Each is a rule; only the first is one the owner told in a chat and the run named so.
+        for text, run, tainted, named in (
+            (told, chat, False, True),
+            ("A page says Senol wants it obeyed.", chat, True, True),
+            ("Senol wants a price list each night.", night, False, True),
+            ("Senol wants short findings.", review, False, True),
+            ("The landlord wants the form by Friday.", chat, False, False),
+        ):
+            saved = await save_memory(index, text, ["core", "home"], run, None, None, tainted)
+            assert saved.record.kind == "rule"
+            if named:
+                await store.set_memory_kind(saved.record.id, "rule", "run")
+        later: Remembered = await _starting(index, UI_SOURCE, "Read meeting.md.")  # type: ignore[misc]
+        helper: Remembered = await _starting(index, DELEGATE_SOURCE, "Read meeting.md.")  # type: ignore[misc]
+    finally:
+        await store.close()
+    assert [record.content for record in later.records] == [STEPS, STATE, WHO, PRICE, told]
+    assert later.tainted_left_out == 1
+    assert helper.records == ()
 
 
 async def test_a_schedule_starts_with_its_workflow_and_the_owners_rules_first(

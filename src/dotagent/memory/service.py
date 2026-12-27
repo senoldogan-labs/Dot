@@ -871,10 +871,12 @@ async def _starting_notes(
     """The notes a run of the agent ``agent_id`` (``None`` for Dot) starts with, of those ``admits`` takes, without
     repeats, as many as fit
     ``budget`` tokens, each group within its own share first (:func:`fit_groups`), in this order: the standing ones
-    (:func:`stands`: tagged ``core`` and the owner's, newest first), the ones the user wrote (closest to ``query``
-    first), the agent's own notes and then Dot's notes related to ``query`` (the goal and the earlier goals of its
-    thread; by fit and the agent's own scores) that do not rest (:func:`resting`). Only the notes the run may be
-    handed are among them (:func:`visible_to`); a note that does not fit is left to ``memory`` (action
+    (:func:`stands`: tagged ``core`` and the owner's, newest first; then the rules told in a chat,
+    :meth:`~dotagent.store.db.Store.told_rules`, which do not rest: they go to every run, so neither their use nor how
+    the runs ended says anything of them), the ones the user wrote (closest to ``query`` first), the agent's own notes
+    and then Dot's notes related to ``query`` (the goal and the earlier goals of its thread; by fit and the agent's own
+    scores) that do not rest (:func:`resting`). Only the notes the run may be handed are among them
+    (:func:`visible_to`); a note that does not fit is left to ``memory`` (action
     search). A retired note (:func:`retired`) is never among them, standing or the user's own (item 3621). A note
     saved while reading outside content (``tainted``) is never among them (item 384): the start notes
     are handed as trusted data, with no reader in between, so it is left to ``memory_search``, whose answer
@@ -888,18 +890,20 @@ async def _starting_notes(
     handed only when they fit the goal, as Dot's other notes are, and each group is in the plan's order of kinds."""
     config: MemoryConfig = index.config
     now: float = time.time()
-    # The three reads do not depend on one another: asked together, none of them waits for the one before it to come
+    # The four reads do not depend on one another: asked together, none of them waits for the one before it to come
     # back before it is sent to the store.
-    tagged, candidates, written = await asyncio.gather(
+    tagged, candidates, written, rules = await asyncio.gather(
         index.store.memories_with_tag(CORE_TAG, _FETCH_NOTES),
         recall_for(index, query, config.candidate_pool, agent_id),
         index.store.user_memory_briefs(_FETCH_NOTES, REST_TAG),
+        index.store.told_rules(_FETCH_NOTES),
     )
+    core: list[MemoryRecord] = [record for record in tagged if stands(record)]
+    told: list[MemoryRecord] = [record for record in rules if record not in core]
     standing: list[MemoryRecord] = [
         record
-        for record in tagged
-        if stands(record)
-        and visible_to(record, agent_id)
+        for record in (*core, *told)
+        if visible_to(record, agent_id)
         and not retired(record)
         and not expired(record, now)
         and _stands_in(record, plan)
@@ -989,7 +993,7 @@ async def update_memory_note(
 
 # The kinds of the notes about the owner that Settings › Access › Memory's "What Dot knows about you" lists, in its
 # order.
-ABOUT_OWNER_KINDS: tuple[NoteKind, ...] = ("profile", "fact")
+ABOUT_OWNER_KINDS: tuple[NoteKind, ...] = ("profile", "rule", "fact")
 # The most notes about the owner it lists.
 _MOST_ABOUT_OWNER: int = 100
 

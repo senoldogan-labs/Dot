@@ -68,7 +68,12 @@ dotx memory reindex      # embed every note again, for example after changing [m
 - A run starts with the standing notes (newest first): tagged `core` and yours, a note you wrote or one you pinned. A
   run may tag a note `core` to ask that it stand; it stands once you pin it, and until then it is handed when it fits
   the goal, rests and may be proposed to be forgotten as any of a run's (item 613: notes runs had marked core, of a
-  thesis and a job search, went to every run of a week). Then the notes you wrote yourself (the ones
+  thesis and a job search, went to every run of a week). After them stand the rules you told Dot in a chat (item 4347):
+  a note a run of a chat saved and itself named a `rule`, tagged `core` or not, whatever the goal, since a rule is not
+  close in meaning to what it governs. It goes to every run, so it does not rest as the bot's other notes do (below).
+  Left out are a note only the store's words call a rule, one a code review saved, and one saved while its run read
+  outside content, until you say it is right.
+  Then the notes you wrote yourself (the ones
   closest to the goal first), then the bot's notes close enough to the goal and the earlier goals of the conversation
   (`inject_min_similarity`; by fit and score), as many as fit a budget of tokens, `inject_tokens` (1500). Each of
   these groups first gets its own share, a quarter of the budget, and what is left then goes to them in the same order,
@@ -278,7 +283,7 @@ dotx memory reindex      # embed every note again, for example after changing [m
   wake that note when it rests or a newer note replaced it, or change how long it holds (item 2375). Your own rewrite of a note, on the Memory page, takes
   the mark off: you vouch for its text. So does **Right** under **Notes about you** (item 2297): What Dot knows about
   you, on the phone's Memory page, lists after its lines the notes about you (kind
-  `profile`, then `fact`, each the one changed last first; at most 100; `GET /api/memories/about-you`), each with
+  `profile`, `rule`, then `fact`, each the one changed last first; at most 100; `GET /api/memories/about-you`), each with
   **Edit** and **Forget**, and one saved while reading outside content says "Saved from a page Dot read — is it
   right?" with **Right**, which does in one tap what saving it unchanged does (`POST /api/memories/{id}/vouch`): the
   mark comes off, the note is your correction, changed now, so runs are handed it again at their start and while they

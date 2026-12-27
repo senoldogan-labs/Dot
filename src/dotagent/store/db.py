@@ -8560,6 +8560,21 @@ class Store:
         )
         return [_memory(row) for row in rows]
 
+    async def told_rules(self, limit: int) -> list[MemoryRecord]:
+        """The rules the owner told Dot in a chat (item 4347), the one changed last first: notes a run of a chat saved,
+        named a rule by that run or by the owner (one only the store's word match calls so may be any note with "wants"
+        in it). A rule is not close in meaning to the requests it governs ("at most three points in a summary" lies at
+        0.41 from "summarise the meeting", under the 0.55 a run's note has to reach), so these are handed whatever the
+        goal. One of a code review is not among them: its chat is not the owner's."""
+        rows = await self._all(
+            "SELECT memories.* FROM memories LEFT JOIN runs ON runs.id = memories.source_run"
+            " WHERE memories.kind = 'rule' AND memories.kind_by IN ('run', 'owner') AND memories.origin = 'chat'"
+            " AND memories.merged_into IS NULL AND memories.replaced_by IS NULL"
+            " AND runs.source IS NOT ? ORDER BY memories.updated_at DESC LIMIT ?",
+            (REVIEW_RUN, limit),
+        )
+        return [_memory(row) for row in rows]
+
     async def count_tainted_of_kinds(self, kinds: Sequence[MemoryKind]) -> int:
         """How many of the notes :meth:`memories_of_kinds` lists were saved while reading outside content."""
         marks: str = ",".join("?" * len(kinds))

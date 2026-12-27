@@ -21813,6 +21813,17 @@
         }
       }
     },
+    "Rule": {
+      "comment": "Memory: a note of how the owner wants things done (kind rule)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kural"
+          }
+        }
+      }
+    },
     "Rules": {
       "comment": "Settings row: what Dot may do without asking",
       "localizations": {

@@ -259,9 +259,11 @@ async def test_a_note_about_the_owner_the_owner_says_is_right_is_handed_to_runs_
             "The user's thesis is due in May.", ("user",), "run_2", None, None, False
         )
         await index.store.set_memory_kind(clean.id, "fact", "run")
+        rule: MemoryRecord = await index.store.add_memory("Drafts go out in Turkish.", (), "run_1", None, None, True)
+        await index.store.set_memory_kind(rule.id, "rule", "run")
         listed: AboutOwner = await about_owner(index.store)
-        assert [note.id for note in listed.notes] == [profile.id, clean.id, fact.id]
-        assert listed.to_check == 2
+        assert [note.id for note in listed.notes] == [profile.id, rule.id, clean.id, fact.id]
+        assert listed.to_check == 3
         before: Remembered = await prompt_memories(index, "user studies oulu engineering", 4000, None)
         assert profile.id not in {note.id for note in before.records} and before.tainted_left_out >= 1
 
@@ -278,4 +280,4 @@ async def test_a_note_about_the_owner_the_owner_says_is_right_is_handed_to_runs_
         changed: list[MemoryRecord] = await index.store.memories_changed_since(shown.updated_at, "run_other")
         live: LiveNotes = await live_memories(index, changed, 4000, None)
         assert profile.id in {note.id for note in live.records}
-        assert (await about_owner(index.store)).to_check == 1
+        assert (await about_owner(index.store)).to_check == 2

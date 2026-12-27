@@ -469,7 +469,7 @@ struct MemoryNoteSheet: View {
 
     private var changed: String {
         let date: String = Date(timeIntervalSince1970: note.updatedAt).formatted(.relative(presentation: .named).locale(locale))
-        return [note.kind == "profile" || note.kind == "fact" ? aboutKindWord(note.kind) : nil, date].compactMap { $0 }.joined(separator: " · ")
+        return [["profile", "rule", "fact"].contains(note.kind) ? aboutKindWord(note.kind) : nil, date].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func run(_ change: NoteChange) async {

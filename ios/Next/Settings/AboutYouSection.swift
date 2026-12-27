@@ -5,13 +5,14 @@ import SwiftUI
 func aboutKindWord(_ kind: String?) -> String {
     switch kind {
     case "profile": String(localized: "About you", comment: "Memory: a note about who the owner is (kind profile)")
+    case "rule": String(localized: "Rule", comment: "Memory: a note of how the owner wants things done (kind rule)")
     case "fact": String(localized: "Fact", comment: "Memory: a note of what is so for the owner (kind fact)")
     default: kind ?? ""
     }
 }
 
 /// Memory's notes about you (item 2297), under the owner's lines, the phone's side of the web's Memory › What Dot knows
-/// about you: the notes of kind `profile`, then `fact`, each the one changed last first. A note a task saved while
+/// about you: the notes of kind `profile`, `rule`, then `fact`, each the one changed last first. A note a task saved while
 /// reading a page is handed to no task until the owner says it is right, so it stands whole: **Right** says so in one
 /// tap (`POST /api/memories/{id}/vouch`), **Edit** opens the note's editor and **Forget** sends it to the trash. Any
 /// other note is a short row that opens (item 4132).
