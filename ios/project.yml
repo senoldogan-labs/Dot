@@ -57,6 +57,7 @@ targets:
           - "scripts/**"
           - "README.md"
       - path: Shared/DotFleetAttributes.swift
+      - path: Shared/LiveCard.swift
       - path: Shared/PrivateTaskPreview.swift
     settings:
       base:
@@ -189,6 +190,7 @@ targets:
     sources:
       - path: NextLiveActivity
       - path: Shared/DotFleetAttributes.swift
+      - path: Shared/LiveCard.swift
       - path: Next/Resources/Localizable.xcstrings
         buildPhase: resources
     dependencies:

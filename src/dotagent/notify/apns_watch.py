@@ -208,10 +208,11 @@ class _Row(FrozenModel):
 
 
 def fleet_state(rows: Mapping[str, _Row]) -> FleetState:
-    """The activity's state of ``rows``: the runs at work, the newest first, then those that ended, the last to end
-    first, at most :data:`FLEET_ROWS`."""
+    """The activity's state of ``rows``: the runs at work, those that wait for the owner before the others (item 4336)
+    and the newest first, then those that ended, the last to end first, at most :data:`FLEET_ROWS`."""
     working: list[_Row] = sorted(
-        (row for row in rows.values() if row.ended_at is None), key=lambda row: -row.state.startedAt
+        (row for row in rows.values() if row.ended_at is None),
+        key=lambda row: (row.state.status != "waiting", -row.state.startedAt),
     )
     ended: list[_Row] = sorted(
         (row for row in rows.values() if row.ended_at is not None), key=lambda row: -(row.ended_at or 0.0)

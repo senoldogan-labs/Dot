@@ -1283,6 +1283,18 @@
         }
       }
     },
+    "%lld more at work": {
+      "comment": "Live Activity: tasks at work that have no line of their own",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld iş daha çalışıyor"
+          }
+        }
+      }
+    },
     "%lld notes": {
       "comment": "Access state: how many notes Dot keeps\nMemory: the number of notes\nMemory: the number of search hits",
       "localizations": {
@@ -1665,6 +1677,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld görev (%lld bitti, %lld başarısız) · %lld/%lld hatalı araç çağrısı · logda %lld hata"
+          }
+        }
+      }
+    },
+    "%lld tasks at work": {
+      "comment": "Live Activity: VoiceOver, the number in the Dynamic Island",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld iş çalışıyor"
           }
         }
       }
@@ -4233,6 +4257,18 @@
         }
       }
     },
+    "Asking another model": {
+      "comment": "Live Activity: the task asks another AI model for its view",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir modele soruyor"
+          }
+        }
+      }
+    },
     "Asking for the camera…": {
       "comment": "QR scan: the camera permission is being asked",
       "localizations": {
@@ -4768,6 +4804,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tarayıcıda geziniyor"
+          }
+        }
+      }
+    },
+    "Browsing the web": {
+      "comment": "Live Activity: the task reads web pages",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web'de geziniyor"
           }
         }
       }
@@ -5557,6 +5605,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'indeki kurulum denetleniyor…"
+          }
+        }
+      }
+    },
+    "Checking the calendar": {
+      "comment": "Live Activity: the task reads the calendar",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takvime bakıyor"
           }
         }
       }
@@ -10148,6 +10208,18 @@
         }
       }
     },
+    "Ended": {
+      "comment": "Live Activity: the task is over, and the Mac does not say how",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sona erdi"
+          }
+        }
+      }
+    },
     "Engineering": {
       "comment": "Template category: software engineering",
       "localizations": {
@@ -13926,6 +13998,18 @@
         }
       }
     },
+    "Live Activity": {
+      "comment": "Component gallery (debug builds): a heading or sample text",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canlı Etkinlik"
+          }
+        }
+      }
+    },
     "Live picture": {
       "comment": "VoiceOver: the live picture of the Mac's screen or Dot's browser",
       "localizations": {
@@ -14254,6 +14338,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Az veri"
+          }
+        }
+      }
+    },
+    "Making an agent": {
+      "comment": "Live Activity: the task sets up a new agent",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajan oluşturuyor"
           }
         }
       }
@@ -20470,6 +20566,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sesli okuma"
+          }
+        }
+      }
+    },
+    "Reading files": {
+      "comment": "Live Activity: the task reads files",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya okuyor"
+          }
+        }
+      }
+    },
+    "Reading mail": {
+      "comment": "Live Activity: the task reads mail",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postalara bakıyor"
           }
         }
       }
@@ -29365,6 +29485,30 @@
         }
       }
     },
+    "Using %@": {
+      "comment": "Live Activity: the task uses a connected app; the argument is its name",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ kullanıyor"
+          }
+        }
+      }
+    },
+    "Using its memory": {
+      "comment": "Live Activity: the task searches Dot's memory or writes to it",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hafızasını kullanıyor"
+          }
+        }
+      }
+    },
     "Using the Mac": {
       "comment": "VoiceOver, the mascot's state: Dot works on the Mac's screen",
       "localizations": {
@@ -29372,6 +29516,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'i kullanıyor"
+          }
+        }
+      }
+    },
+    "Using your Mac": {
+      "comment": "Live Activity: the task uses the Mac's apps",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'ini kullanıyor"
           }
         }
       }
@@ -30857,6 +31013,18 @@
         }
       }
     },
+    "Working with helpers": {
+      "comment": "Live Activity: the task gave parts to helpers",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yardımcılarla çalışıyor"
+          }
+        }
+      }
+    },
     "Would have matched %lld of %lld steps.": {
       "comment": "Rules preview: number of matching steps and total steps checked",
       "localizations": {
@@ -31040,6 +31208,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yazıya dökülüyor…"
+          }
+        }
+      }
+    },
+    "Writing the answer": {
+      "comment": "Live Activity: the task writes its answer",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cevabı yazıyor"
           }
         }
       }
