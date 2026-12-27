@@ -1,6 +1,7 @@
 """Text helpers: truncation, secret redaction and blob stripping for logs and errors, the fences around text that is
 data, and times of day."""
 
+import codecs
 import re
 import unicodedata
 from bisect import bisect_left
@@ -267,6 +268,15 @@ _BLOB_THRESHOLD: int = 400
 _WINDOW_SLACK: float = 0.8  # a window ends at a line or word break found in its last fifth
 # A cheap overestimate of how many characters one token holds, for budgets estimated before a provider counts.
 CHARS_PER_TOKEN: float = 3.2
+
+
+def bom_encoding(head: bytes) -> str:
+    """The encoding of a text by its byte order mark, else UTF-8."""
+    if head.startswith(codecs.BOM_UTF8):
+        return "utf-8-sig"
+    if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return "utf-16"
+    return "utf-8"
 
 
 def fold_search(text: str) -> str:

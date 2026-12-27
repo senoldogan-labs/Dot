@@ -9022,9 +9022,10 @@ class RunManager:
         """Put a message of the owner's that reached ``run`` too late for it to read at the end of its chat's queue
         (item 2737): it starts after a run that ended done or failed, and waits in the held queue after an end that
         holds it (item 3129). It keeps the source it was sent from (a spoken one still asks for the owner's tap, item
-        2652) and, for a reaction's queued follow-up the owner sent on, what it follows up. Its choices are the run's,
-        but for its level: the run's is the one it ran at, which a model without levels gave by default and would refuse
-        as a choice, so the message starts at the model's own. A delegated run's thread is no chat and takes no queue:
+        2652) and, for a reaction's queued follow-up the owner sent on, what it follows up. A message sent on
+        from the queue keeps the choices it was queued with (item 4326). Another's are the run's, but for its level: the
+        run's is the one it ran at, which a model without levels gave by default and would refuse as a choice, so the
+        message starts at the model's own. A delegated run's thread is no chat and takes no queue:
         the owner is told that their message to a helper was not read (:meth:`_tell_not_read`). Nothing here asks the
         router or a provider: one that fails must not lose the message nor keep the end from being recorded."""
         text: str | None = late_message_text(run.parent_run_id, sent.owner_text, sent.text)
