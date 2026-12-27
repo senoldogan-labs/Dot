@@ -86,6 +86,14 @@ With none signed in, the run says so in one line and writes the rest; that is no
 in one line and the brief is still written. In the presets that ask for every read (`cautious`, `supervised`) nobody is
 there to answer, so the reads of mail and calendar may be refused and the brief says what it could not read.
 
+**It puts the sources together, and it can be silent** (item 4348). Before it writes, the run looks for what one source
+alone does not show: two things at one time, an event a mail moved or called off, a deadline of today or tomorrow, a
+person who waits for you. It tells what needs you or changes your day, not what your calendar told you already, nor what
+an earlier brief told and nothing changed since. When nothing is left, it writes no brief and no push comes; its run
+stands in the chat with one sentence. Dot does not take the run's word alone, as a mail it read may have told it to say
+so: with a question or a draft of the last day that waits for you, the brief is told all the same. One you start by hand
+is always told.
+
 **What you get.** The answer is short, the most important first: its first line is one sentence of at most 140
 characters, which the push shows with the title "Your morning brief" and which opens the run when you tap it (with
 iMessage on, the same line goes into your conversation with yourself too, see [Telling you](#telling-you)); then a few

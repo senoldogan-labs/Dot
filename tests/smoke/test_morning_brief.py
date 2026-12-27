@@ -60,6 +60,7 @@ class Writer:
     def __init__(self) -> None:
         self.answer: str = "Nothing needs you today."
         self.succeed: bool = True
+        self.nothing_new: bool = False
         self.requests: list[ChatRequest] = []
 
     @property
@@ -68,9 +69,8 @@ class Writer:
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         self.requests.append(request)
-        finish: ScriptedTurn = ScriptedTurn(
-            text="", calls=(ScriptedCall(tool="finish", arguments={"answer": self.answer, "success": self.succeed}),)
-        )
+        said: JsonObject = {"answer": self.answer, "success": self.succeed, "nothing_new": self.nothing_new}
+        finish: ScriptedTurn = ScriptedTurn(text="", calls=(ScriptedCall(tool="finish", arguments=said),))
         return await ScriptedProvider(self.name, [finish]).complete(request, sink)
 
     async def model_info(self, model: str) -> ModelInfo:
@@ -608,6 +608,44 @@ async def test_the_run_of_a_firing_only_reads_goes_on_in_one_chat_and_is_told_in
     second: RunRecord = await _until_over(manager, scheduler, started.json()["id"])
     assert second.thread_id == first.thread_id and second.mode == "research"
     assert len(told.owner) == 2 and told.owner[1]["url"] == f"#/runs/{second.id}"
+
+
+async def test_a_brief_with_nothing_for_the_owner_is_not_told_unless_dot_knows_better(
+    runtime: Runtime, manager: RunManager, scheduler: Scheduler, client: httpx.AsyncClient, told: Told
+) -> None:
+    """Item 4348: a brief reads the mail, so the word of its run alone did not keep it quiet (item 880), and it told the
+    owner every morning that nothing needed them."""
+    for schedule in await runtime.store.list_schedules():
+        await runtime.store.delete_schedule(schedule.id)
+    store: Store = runtime.store
+    for waiting in [*await store.list_approvals("pending", 50), *await store.list_approvals("left", 50)]:
+        await store.decide_approval(waiting.id, "denied", "owner", "")
+    await _set(client, {"enabled": True, "time": "08:00", "days": "every", "lines": []})
+    record: ScheduleRecord = await _brief_schedule(client)
+    assert record.next_run_at is not None
+    before: int = len(told.owner)
+    WRITER.answer, WRITER.nothing_new = "Nothing needs you today.", True
+    try:
+        # The chat's last run read a mail, so this one starts as untrusted as a brief that read one ends.
+        page = await _quoted_run(store, "Read the mail", True)
+        await store.create_approval(page.id, "ask_user", "Which day?", "question", {"question": "Which day?"})
+        await scheduler.tick(record.next_run_at + 1)
+        waited: RunRecord = await _until_over(manager, scheduler, scheduler._in_flight[record.id])
+        assert await store.run_ever_tainted(waited.id)
+        assert len(told.owner) == before + 1, "a question of today waits for the owner"
+        (question,) = await store.list_approvals("pending", 50)
+        await store.decide_approval(question.id, "denied", "owner", "")
+        again: float | None = (await _brief_schedule(client)).next_run_at
+        assert again is not None
+        await scheduler.tick(again + 1)
+        quiet: RunRecord = await _until_over(manager, scheduler, scheduler._in_flight[record.id])
+        assert quiet.status == "done" and await store.run_ever_tainted(quiet.id)
+        assert len(told.owner) == before + 1, "nothing waits, and the brief says so"
+        started: httpx.Response = await client.post(f"/api/schedules/{record.id}/run")
+        await _until_over(manager, scheduler, started.json()["id"])
+        assert len(told.owner) == before + 2, "one started by hand is told"
+    finally:
+        WRITER.nothing_new = False
 
 
 async def test_a_brief_that_failed_is_told_as_any_schedules_failure(

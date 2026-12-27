@@ -44,7 +44,7 @@ from dotagent.plugins.scout_types import ScoutState
 from dotagent.policy.types import ApprovalMode
 from dotagent.pr_review.daemon import daemon_pass
 from dotagent.pr_review.job import PassReport
-from dotagent.proactive.brief import BriefFiring, is_brief, prepare, tell_brief
+from dotagent.proactive.brief import BriefFiring, is_brief, nothing_to_tell, prepare, tell_brief
 from dotagent.proactive.checkin import is_checkin, prepare_checkin, tell_checkin
 from dotagent.proactive.initiative import Initiative
 from dotagent.repair.look import PROCESS_STARTED_AT, look
@@ -2376,13 +2376,18 @@ class Scheduler:
         ended: EventRecord | None = await self._runtime.store.last_event(finished.id, "run_finished")
         needs: object = None if ended is None else ended.data.get("needs")
         # A run started by hand is told whatever it found: the owner asked for it (item 880).
-        quiet: bool = not by_hand and await said_nothing_new(self._runtime.store, finished.id)
+        brief: bool = finished.status == "done" and await is_brief(self._runtime.store, schedule_id)
+        quiet: bool = not by_hand and (
+            await nothing_to_tell(self._runtime.store, finished, time.time())
+            if brief
+            else await said_nothing_new(self._runtime.store, finished.id)
+        )
         ending: str = classify_ending(finished.status, finished.result, finished.end_reason)
         status: EndStatus = "partial" if ending == PARTIAL else finished.status
         if not tells(level, status, needs if isinstance(needs, str) else "", failed_in_row, quiet):
             log.info("schedule_end_not_told", schedule_id=schedule_id, run_id=finished.id, nothing_new=quiet)
             return
-        if finished.status == "done" and await is_brief(self._runtime.store, schedule_id):
+        if brief:
             # The brief is told in its own words, its first line, and opens in its chat (item 570).
             await tell_brief(self._runtime.bus, finished)
             return
