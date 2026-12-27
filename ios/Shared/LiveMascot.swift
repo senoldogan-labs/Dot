@@ -94,44 +94,34 @@ struct LiveIcon: View {
     let row: DotFleetAttributes.Row
     let size: CGFloat
 
-    enum Glyph: Equatable {
-        /// An icon of `Icons.xcassets`.
-        case own(String)
-        case system(String)
-    }
-
-    static func glyph(_ row: DotFleetAttributes.Row) -> Glyph {
+    /// The name of an icon of `Icons.xcassets`.
+    static func glyph(_ row: DotFleetAttributes.Row) -> String {
         switch row.status {
-        case "waiting": return .own("message-square-warning")
-        case "done": return .own("square-check")
+        case "waiting": return "message-circle-warning"
+        case "done": return "square-check"
         case "working": break
-        default: return .own("circle-alert")
+        default: return "circle-alert"
         }
         return switch row.kind {
-        case "thinking": .own("lightbulb")
-        case "answering": .own("message-circle")
-        case "browsing": .own("globe")
-        case "searching": .own("search")
-        case "command": .system("terminal.fill")
-        case "reading": .own("file-text")
-        case "writing": .own("pencil")
-        case "mac": .own("monitor")
-        case "mail": .system("envelope.fill")
-        case "calendar": .own("calendar")
-        case "memory": .system("brain.fill")
-        case "helpers": .own("users")
-        case "app": .own("plug")
-        default: .own("zap")
+        case "thinking": "lightbulb"
+        case "answering": "message-circle"
+        case "browsing": "globe"
+        case "searching": "search"
+        case "command": "square-terminal"
+        case "reading": "file-text"
+        case "writing": "pencil"
+        case "mac": "monitor"
+        case "mail": "mail"
+        case "calendar": "calendar"
+        case "memory": "brain"
+        case "helpers": "users-round"
+        case "app": "plug"
+        default: "zap"
         }
     }
 
     var body: some View {
-        Group {
-            switch Self.glyph(row) {
-            case .own(let name): Image(name).renderingMode(.template).resizable().scaledToFit()
-            case .system(let name): Image(systemName: name).resizable().scaledToFit().padding(size * 0.08)
-            }
-        }
+        Image(Self.glyph(row)).resizable().scaledToFit()
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }

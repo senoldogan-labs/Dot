@@ -20,7 +20,7 @@ struct LoadEarlierPill: View {
                 if state == .loading {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: state == .failed ? "arrow.clockwise" : "chevron.up").imageScale(.small)
+                    Image(pen: state == .failed ? "arrow.clockwise" : "chevron.up").imageScale(.small)
                 }
                 Text(words).textRole(.footnote)
             }

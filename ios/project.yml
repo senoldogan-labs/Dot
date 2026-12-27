@@ -61,7 +61,11 @@ targets:
       - path: Shared/LiveMascot.swift
       - path: Shared/NoticeFace.swift
       - path: Shared/PrivateTaskPreview.swift
-      - path: Shared/DotNotice.png
+      - path: Shared/DotNotice-mascot.png
+        buildPhase: resources
+      - path: Shared/DotNotice-minimal.png
+        buildPhase: resources
+      - path: Shared/DotNotice-plush.png
         buildPhase: resources
       # What the Live Activity draws with, for the gallery of a debug build alone (item 4343).
       - path: NextLiveActivity/Mascot.xcassets
@@ -81,8 +85,8 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # The second icon Settings › Appearance › App icon offers (item 2970), compiled as an alternate icon.
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIcon-Plush
+        # The other icons Settings › Appearance › App icon offers (items 2970 and 4361), compiled as alternate icons.
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Mascot AppIcon-Plush"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     info:
       path: Next/Info.plist
@@ -171,7 +175,11 @@ targets:
       - path: NextNotificationService
       - path: Shared/NoticeFace.swift
       - path: Shared/PrivateTaskPreview.swift
-      - path: Shared/DotNotice.png
+      - path: Shared/DotNotice-mascot.png
+        buildPhase: resources
+      - path: Shared/DotNotice-minimal.png
+        buildPhase: resources
+      - path: Shared/DotNotice-plush.png
         buildPhase: resources
       - path: Next/Resources/Localizable.xcstrings
         buildPhase: resources
@@ -199,6 +207,8 @@ targets:
     entitlements:
       path: NextNotificationService/DotNextNotificationService.entitlements
       properties:
+        com.apple.security.application-groups:
+          - group.dev.dotagent.phone.next
         keychain-access-groups:
           - $(AppIdentifierPrefix)dev.dotagent.phone.previews
 
@@ -249,6 +259,7 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: NextShare
+      - path: DotLook/Sources/DotLook/Resources/Icons.xcassets
       - path: Next/Data/ImageSizing.swift
       - path: Next/Data/SharedPicture.swift
       - path: Next/Design/Palette.swift

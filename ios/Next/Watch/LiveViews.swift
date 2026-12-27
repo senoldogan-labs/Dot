@@ -77,7 +77,7 @@ struct ActionCaption: View {
     var body: some View {
         if let words = call.map({ toolLine(captionEntry($0)) }) ?? fallback {
             HStack(spacing: compact ? 5 : Space.xs) {
-                Image(systemName: call.map { toolSymbol(captionEntry($0).kind) } ?? "brain")
+                Image(pen: call.map { toolSymbol(captionEntry($0).kind) } ?? "brain")
                     .font(compact ? .system(.caption2, weight: .semibold) : .system(.footnote, weight: .medium))
                     .symbolRenderingMode(.monochrome)
                     .contentTransition(.symbolEffect(.replace))
@@ -108,7 +108,7 @@ struct ChromeButton: View {
 
     var body: some View {
         Button(action: action) {
-            AppGlyph(name: systemImage, size: 20, font: .system(.body, weight: .medium))
+            AppGlyph(name: systemImage, size: 20)
                 .foregroundStyle(Tone.text)
                 .frame(width: Metric.hit, height: Metric.hit)
                 .interactiveGlass(in: Circle())
@@ -240,7 +240,7 @@ struct LiveViewer<Foot: View>: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Image(pen: "ellipsis")
                         .font(.system(.body, weight: .medium))
                         .foregroundStyle(Tone.text)
                         .frame(width: Metric.hit, height: Metric.hit)
@@ -289,7 +289,7 @@ struct FeedPlaceholder: View {
             .accessibilityElement(children: .combine)
         case .stopped(let reason):
             VStack(spacing: Space.l) {
-                Image(systemName: "exclamationmark.triangle").font(.system(.title2, weight: .medium)).foregroundStyle(.white).accessibilityHidden(true)
+                Image(pen: "exclamationmark.triangle").font(.system(.title2, weight: .medium)).foregroundStyle(.white).accessibilityHidden(true)
                 Text(String(localized: "The screen could not be shown", comment: "Live picture: the daemon refused the stream (web watch.failed)"))
                     .textRole(.headline).foregroundStyle(.white)
                 Text(reason).textRole(.footnote).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
@@ -300,7 +300,7 @@ struct FeedPlaceholder: View {
             .accessibilityElement(children: .contain)
         case .noPage:
             VStack(spacing: Space.m) {
-                Image(systemName: "globe").font(.system(.title2, weight: .medium)).foregroundStyle(.white).accessibilityHidden(true)
+                Image(pen: "globe").font(.system(.title2, weight: .medium)).foregroundStyle(.white).accessibilityHidden(true)
                 Text(feedLine(state, connecting: connecting, fps: 0, quality: nil))
                     .textRole(.headline).foregroundStyle(.white)
             }
@@ -308,7 +308,7 @@ struct FeedPlaceholder: View {
             .accessibilityElement(children: .combine)
         case .ended:
             VStack(spacing: Space.m) {
-                Image(systemName: "clock").font(.system(.title2, weight: .medium)).foregroundStyle(.white).accessibilityHidden(true)
+                Image(pen: "clock").font(.system(.title2, weight: .medium)).foregroundStyle(.white).accessibilityHidden(true)
                 Text(String(localized: "Task ended.", comment: "Live picture: the run is over, so there is no page to show"))
                     .textRole(.headline).foregroundStyle(.white)
             }

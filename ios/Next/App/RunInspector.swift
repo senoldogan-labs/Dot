@@ -124,7 +124,7 @@ struct RunInspector: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if let selection, inspectorOffersRunPicker(history, selection: selection) {
-                    Button(inspectorHistoryTitle, systemImage: "clock.arrow.circlepath") { choosingRun = true }
+                    Button(inspectorHistoryTitle, pen: "clock.arrow.circlepath") { choosingRun = true }
                         .accessibilityValue(inspectorRunLabel(selection, locale: locale))
                         .accessibilityIdentifier("inspector.runPicker")
                 }
@@ -692,7 +692,7 @@ struct InspectorSectionsSheet: View {
                         change(withShown(choices, id: choice.id, shown: !choice.shown))
                     } label: {
                         HStack(spacing: Space.s) {
-                            Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Tone.text).opacity(choice.shown ? 1 : 0)
+                            Image(pen: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Tone.text).opacity(choice.shown ? 1 : 0)
                                 .accessibilityHidden(true)
                             Text(part?.title ?? choice.id).textRole(.body).foregroundStyle(Tone.text)
                             Spacer(minLength: 0)

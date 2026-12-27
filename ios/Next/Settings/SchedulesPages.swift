@@ -475,7 +475,7 @@ struct SchedulesPage: View {
                 Button { history = schedule } label: { AppMenuLabel(String(localized: "History", comment: "Schedule: its last runs"), systemImage: "clock.arrow.circlepath") }
                 Button(role: .destructive) { deleting = schedule } label: { AppMenuLabel(String(localized: "Delete", comment: "Schedule menu: delete"), systemImage: "trash") }
             } label: {
-                Image(systemName: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
+                Image(pen: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
             }
             .accessibilityLabel(String(localized: "Actions", comment: "VoiceOver: a row's menu of actions"))
         }

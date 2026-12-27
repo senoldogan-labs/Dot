@@ -244,7 +244,7 @@ struct RadioRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "checkmark").font(.system(.callout, weight: .semibold))
+                Image(pen: "checkmark").font(.system(.callout, weight: .semibold))
                     .foregroundStyle(Tone.text)
                     .opacity(isSelected ? 1 : 0)
                     .accessibilityHidden(true)

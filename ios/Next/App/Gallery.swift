@@ -118,7 +118,7 @@ private struct TokensGallery: View {
                 Text(String(localized: "Waiting on you", comment: "Component gallery (debug builds): a heading or sample text")).textRole(.body).foregroundStyle(Tone.warn)
                 Text(String(localized: "Failed", comment: "Component gallery (debug builds): a heading or sample text")).textRole(.body).foregroundStyle(Tone.failure)
                 HStack(spacing: Space.xs) {
-                    Image(systemName: "chevron.right").foregroundStyle(Tone.glyph)
+                    Image(pen: "chevron.right").foregroundStyle(Tone.glyph)
                     Text(String(localized: "glyph (3:1)", comment: "Component gallery (debug builds): a heading or sample text")).textRole(.caption).foregroundStyle(Tone.tertiary)
                 }
             }
@@ -305,7 +305,7 @@ private struct ChoiceGallery: View {
                 reply: endedOnMac ? .tooLate : tapped ? .attempted : nil, waiting: nil,
                 decide: { _, _, _ in tapped = true })
             if tapped && !endedOnMac {
-                Button(action: { endedOnMac = true }) { Image(systemName: "chevron.right") }
+                Button(action: { endedOnMac = true }) { Image(pen: "chevron.right") }
                     .accessibilityLabel(String(localized: "Next", comment: "Moves to the next step"))
                     .accessibilityIdentifier("choiceGallery.macEnded")
             }

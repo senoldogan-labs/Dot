@@ -1,18 +1,20 @@
 import SwiftUI
 import UIKit
 
-/// The app icons this iPhone can wear (item 2970), chosen in Settings › Appearance › App icon: the
-/// default, a cream hexagon face on graphite (`AppIcon`), and the plush face on brown (`AppIcon-Plush`, an alternate
-/// icon of the asset catalogue). `scripts/render_icons.py` draws the pictures shown here from the same two
-/// masters.
+/// The app icons this iPhone can wear (item 2970), chosen in Settings › Appearance › App icon: the default, a cream hexagon
+/// face on graphite (`AppIcon`), and two alternate icons of the asset catalogue, Dot's mascot on cream (`AppIcon-Mascot`,
+/// item 4361) and the plush face on brown (`AppIcon-Plush`). Dot's notices wear the same face (`NoticeFace`).
+/// `scripts/render_icons.py` draws the pictures shown here and theirs from the same masters.
 enum AppIconChoice: String, CaseIterable {
     case minimal
+    case mascot
     case plush
 
     /// The alternate icon's name in the asset catalogue; nil is the app's own icon.
     var alternateName: String? {
         switch self {
         case .minimal: nil
+        case .mascot: "AppIcon-Mascot"
         case .plush: "AppIcon-Plush"
         }
     }
@@ -21,6 +23,7 @@ enum AppIconChoice: String, CaseIterable {
     var preview: String {
         switch self {
         case .minimal: "AppIconPreview-Minimal"
+        case .mascot: "AppIconPreview-Mascot"
         case .plush: "AppIconPreview-Plush"
         }
     }
@@ -28,6 +31,7 @@ enum AppIconChoice: String, CaseIterable {
     var title: String {
         switch self {
         case .minimal: String(localized: "appIcon.minimal", defaultValue: "Minimal", comment: "App icon choice: the default icon, a cream hexagon face on dark grey")
+        case .mascot: String(localized: "Mascot", comment: "App icon choice: Dot's mascot, a small plush figure in a blue hood")
         case .plush: String(localized: "Plush", comment: "App icon choice: a soft, furry cream face on brown")
         }
     }
@@ -47,7 +51,7 @@ struct AppIconSection: View {
     var body: some View {
         GroupedSection(
             header: String(localized: "App icon", comment: "Appearance section: which icon Dot Next wears on the Home Screen"),
-            footer: failure ?? String(localized: "The icon of Dot Next on this iPhone's Home Screen.", comment: "Appearance: footer of the app icon choice")
+            footer: failure ?? String(localized: "On this iPhone's Home Screen, and the face on Dot's notifications.", comment: "Appearance: footer of the app icon choice")
         ) {
             HStack(spacing: Space.s) {
                 ForEach(AppIconChoice.allCases, id: \.self) { choice in card(choice) }
@@ -89,6 +93,7 @@ struct AppIconSection: View {
         do {
             try await UIApplication.shared.setAlternateIconName(choice.alternateName)
             chosen = choice
+            NoticeFace.wear(choice.rawValue)
             failure = nil
         } catch {
             failure = String(

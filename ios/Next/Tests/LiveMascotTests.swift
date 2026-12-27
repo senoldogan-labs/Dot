@@ -29,10 +29,8 @@ final class LiveMascotTests: XCTestCase {
             }
         }
         for (status, kind) in [("waiting", ""), ("done", ""), ("failed", "")] + ["thinking", "answering", "browsing", "searching", "command", "reading", "writing", "mac", "mail", "calendar", "memory", "helpers", "app", "working"].map({ ("working", $0) }) {
-            switch LiveIcon.glyph(card(status, kind).lead!) {
-            case .own(let name): XCTAssertNotNil(UIImage(named: name), name)
-            case .system(let name): XCTAssertNotNil(UIImage(systemName: name), name)
-            }
+            let name: String = LiveIcon.glyph(card(status, kind).lead!)
+            XCTAssertNotNil(UIImage(named: name), name)
         }
     }
 

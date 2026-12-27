@@ -848,7 +848,8 @@ one for the pinned packages from the last check (it asks no registry); `dotx upd
 ## The app icon
 
 The app icon (item 2970) is a picture, a cream hexagon face on graphite, whose 1024 px master is the iPhone app's
-(`ios/Next/Resources/Assets.xcassets/AppIcon.appiconset`), beside a second one, the plush face on brown
-(`AppIcon-Plush.appiconset`). Settings › Appearance › App icon in Dot Next chooses the one on the Home Screen. `uv run
-python scripts/render_icons.py` scales the masters with `sips` to the tab icon of a sign-in's page and to the two
-pictures the iPhone's Settings shows, and cuts each to a palette so it stays small.
+(`ios/Next/Resources/Assets.xcassets/AppIcon.appiconset`), beside two others, the mascot on cream
+(`AppIcon-Mascot.appiconset`) and the plush face on brown (`AppIcon-Plush.appiconset`). Settings › Appearance › App icon in Dot
+Next chooses the one on the Home Screen. `uv run python scripts/render_icons.py` scales the masters with `sips` to the
+tab icon of a sign-in's page, to the pictures the iPhone's Settings shows and to the faces of Dot's notifications, and
+cuts each to a palette so it stays small.

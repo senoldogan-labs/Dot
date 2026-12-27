@@ -50,7 +50,7 @@ struct AgentAvatar: View {
     var body: some View {
         ZStack {
             Circle().fill(Tone.nested)
-            Image(systemName: "person.crop.circle")
+            Image(pen: "person.crop.circle")
                 .font(.system(size: size * 0.5, weight: .regular))
                 .foregroundStyle(Tone.secondary)
         }

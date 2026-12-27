@@ -28,7 +28,7 @@ struct ShowDotView: View {
     private var top: some View {
         HStack(alignment: .top) {
             Button { showDot.stop(.closed) } label: {
-                Image(systemName: "xmark")
+                Image(pen: "xmark")
                     .font(.system(.title3, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)

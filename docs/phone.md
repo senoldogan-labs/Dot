@@ -665,13 +665,12 @@ the bot's header.
    into the stream; Reduce Motion shows it at once (item 4127). Opening a chat and Load earlier do not animate the
    rows already held. The time follows the chat's text size and face using the system's scalable caption style.
 
-   **Icons** (items 3269, 3341 and 3500): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
-   `ios/DotLook/Sources/DotLook/Resources/Icons.xcassets` as template images that preserve their vectors; `DotIcon`
-   names every icon. Each is a 24 pt `currentColor` template taking the ink of its control: most are solid shapes
-   with rounded corners and at most one lighter tone; simple glyphs (the chevrons, check, plus, x, search, share and a
-   few more) are 2.4 pt strokes, all redrawn as Dot's own shapes (item 3500), so no earlier outline set's licence ships
-   in DotLook's bundle. Gallery › Symbols shows the whole set; SF Symbols stay only where the set has no
-   match.
+   **Icons** (item 4361): every icon is drawn with one bold round pen and stands a step larger than the words beside it.
+   They are Lucide's shapes (ISC licence, named in Open source licences), drawn by `ios/DotLook/scripts/icons.py` into
+   `Icons.xcassets` as symbols that take the font and colour of where they stand, in a menu too; `DotIcon` names them.
+   The app calls an icon by the name of the system symbol it stands for, and `AppSymbol.table` says which drawing that
+   is. A filled one is a thing that is on: a saved page, a pinned chat, a favourite. Gallery › Symbols shows the whole
+   set.
 
    **Its look** (items 2282, 2283 and 3338): the phone starts in Obsidian, near black with a warm pearl action in dark
    appearance and a porcelain ground with a darker warm action in light. It follows the system unless you chose Light or Dark.
@@ -1399,7 +1398,8 @@ When the app is open and its live list shows no task at work, it ends a card non
 minute itself, so a lost end cannot leave the card saying "Working". A long task on the Mac can start a card by push, with
 the silent announcement Apple requires for remote starts.
 
-A notification wears Dot's face where iOS shows who writes, with the app's icon small beside it (item 4344): the notification
+A notification wears the face of the app icon you chose where iOS shows who writes, with the icon itself small beside it
+(items 4344 and 4361; Settings › Appearance › App icon: the hexagon, the mascot or the plush one): the notification
 service extension, which `mutable-content` in the payload wakes, makes it a message of Dot's (`ios/Shared/NoticeFace.swift`),
 its words unchanged. The app needs the Communication Notifications capability for it. Where iOS does not take it so, or the
 extension runs out of time, the notification shows as it came.

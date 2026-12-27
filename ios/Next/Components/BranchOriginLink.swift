@@ -10,7 +10,7 @@ struct BranchOriginLink: View {
     var body: some View {
         Button { open(origin) } label: {
             HStack(spacing: Space.xxs) {
-                Image(systemName: "arrow.triangle.branch").imageScale(.small).accessibilityHidden(true)
+                Image(pen: "arrow.triangle.branch").imageScale(.small).accessibilityHidden(true)
                 Text(String(localized: "From \(origin.title)", comment: "Top of a chat that was started from an answer of another: the line that opens that chat; the argument is its name"))
                     .textRole(.footnote).lineLimit(1)
             }

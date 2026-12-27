@@ -119,7 +119,7 @@ struct ProductPhoto: View {
             } else {
                 Tone.nested
                 if missing || name == nil {
-                    Image(systemName: "photo").font(.title3).foregroundStyle(Tone.glyph)
+                    Image(pen: "photo").font(.title3).foregroundStyle(Tone.glyph)
                 }
             }
         }

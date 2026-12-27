@@ -70,7 +70,7 @@ struct ChatGallery: View {
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 } icon: {
-                                    Image(systemName: item.kind == "video" ? "film" : "doc").foregroundStyle(Tone.secondary)
+                                    Image(pen: item.kind == "video" ? "film" : "doc").foregroundStyle(Tone.secondary)
                                 }
                                 .frame(minHeight: Metric.hit).contentShape(Rectangle())
                                 .padding(.trailing, Metric.hit + Space.s)
@@ -249,7 +249,7 @@ struct GalleryPicture: View {
             if thumb {
                 Color.clear.aspectRatio(1, contentMode: .fit).overlay {
                     if let picture { Image(uiImage: picture).resizable().scaledToFill() }
-                    else { Tone.nested.overlay { Image(systemName: "photo").foregroundStyle(Tone.secondary) } }
+                    else { Tone.nested.overlay { Image(pen: "photo").foregroundStyle(Tone.secondary) } }
                 }
                 .clipShape(rounded(Radius.inner))
             } else if let picture {
@@ -323,7 +323,7 @@ struct GalleryFileActions: View {
                 Button(action: show) { AppMenuLabel(String(localized: "Show in chat", comment: "Gallery: jumps to the message with this file"), systemImage: "bubble.left") }
             }
         } label: {
-            Image(systemName: saved ? "bookmark.fill" : "ellipsis").frame(width: Metric.hit, height: Metric.hit)
+            Image(pen: saved ? "bookmark.fill" : "ellipsis").frame(width: Metric.hit, height: Metric.hit)
         }
         .accessibilityLabel(name)
         .disabled(copying || saving)

@@ -68,7 +68,7 @@ struct ReportSheet: View {
                     }
                     if !draft.isFull {
                         PhotosPicker(selection: $picked, maxSelectionCount: maxReportPictures - draft.pictures.count, matching: .screenshots) {
-                            Image(systemName: "plus")
+                            Image(pen: "plus")
                                 .font(.title2)
                                 .foregroundStyle(Tone.secondary)
                                 .frame(width: 84, height: 150)
@@ -93,7 +93,7 @@ struct ReportSheet: View {
                 Button {
                     draft.remove(picture.id)
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    Image(pen: "xmark.circle.fill")
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, .black.opacity(0.6))
                         .font(.title3)
@@ -171,7 +171,7 @@ struct ReportSentView: View {
 
     var body: some View {
         VStack(spacing: Space.s) {
-            Image(systemName: "checkmark.circle.fill")
+            Image(pen: "checkmark.circle.fill")
                 .font(.system(size: check))
                 .foregroundStyle(Tone.live)
                 .symbolEffect(.bounce, options: .speed(2), value: bounces)

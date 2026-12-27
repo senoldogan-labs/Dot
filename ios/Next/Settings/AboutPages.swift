@@ -245,7 +245,7 @@ func dailyChangeWords(_ line: DailyLine, _ change: DailyChange) -> (text: String
 
 /// Settings › Maintenance › Open source licences (item 2214), the phone's side of the web's page: the tools Dot uses on
 /// the Mac and the Python packages beside the daemon, each with its licence, and what makes Dot's voices on this iPhone
-/// (item 4311); a row opens its page. Read only, read once.
+/// (item 4311) and its icons (item 4361); a row opens its page. Read only, read once.
 struct LicencesPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.openURL) private var openURL: OpenURLAction
@@ -267,6 +267,9 @@ struct LicencesPage: View {
                     row("Pocket TTS, Kyutai", detail: "CC BY 4.0", description: nil, url: "https://huggingface.co/kyutai/pocket-tts")
                     row("EMA Lightning", detail: "Apache-2.0", description: "Ema", url: "https://huggingface.co/canberkkkkkk/ema-lightning")
                     row("xn-ptts, Gradium", detail: "MIT, Apache-2.0", description: nil, url: "https://github.com/gradium-ai/xn-ptts")
+                }
+                GroupedSection(header: String(localized: "Icons on this iPhone", comment: "Licences section: whose work the app's icons are drawn from"), footer: nil) {
+                    row("Lucide", detail: "ISC", description: nil, url: "https://lucide.dev/license")
                 }
             }
         }

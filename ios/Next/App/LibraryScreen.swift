@@ -273,7 +273,7 @@ private struct LibraryRow: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if row.pinned {
-                        Image(systemName: "bookmark.fill").font(.footnote).foregroundStyle(Tone.secondary)
+                        Image(pen: "bookmark.fill").font(.footnote).foregroundStyle(Tone.secondary)
                     }
                 }
                 .padding(.leading, Space.groupedGutter)

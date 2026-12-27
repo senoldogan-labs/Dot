@@ -200,7 +200,7 @@ struct MessageFocusView<Preview: View>: View {
             Button {
                 meanings.toggle()
             } label: {
-                Image(systemName: "ellipsis").font(.system(.body, weight: .semibold))
+                Image(pen: "ellipsis").font(.system(.body, weight: .semibold))
                     .foregroundStyle(meanings ? Tone.text : Tone.secondary)
                     .frame(width: Metric.hit, height: Metric.hit)
                     .background(Tone.nested, in: Circle())
@@ -248,7 +248,7 @@ struct MessageFocusView<Preview: View>: View {
                     if let note { Text(note).textRole(.label).foregroundStyle(Tone.tertiary) }
                 }
                 Spacer(minLength: 0)
-                if selected { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Tone.secondary) }
+                if selected { Image(pen: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Tone.secondary) }
             }
             .padding(.horizontal, Space.l)
             .padding(.vertical, Space.xs)

@@ -41,7 +41,7 @@ struct ComposerButton: View {
 
     var body: some View {
         Button { perform(buttons.primary) } label: {
-            Image(systemName: glyph(buttons.primary))
+            Image(pen: glyph(buttons.primary))
                 .font(.system(.callout, weight: .semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(buttons.enabled ? Tone.onAction : Tone.tertiary)
@@ -134,7 +134,7 @@ private struct ComposerNotice: View {
                 .padding(.vertical, Space.s)
                 .accessibilityIdentifier(identifier)
             Button(action: dismiss) {
-                Image(systemName: "xmark").font(.system(.footnote, weight: .semibold))
+                Image(pen: "xmark").font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(Tone.glyph)
                     .frame(width: Metric.hit, height: Metric.hit)
                     .contentShape(Rectangle())

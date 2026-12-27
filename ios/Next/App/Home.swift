@@ -731,7 +731,7 @@ struct WriteButton: View {
             if let pressedAt, Date().timeIntervalSince(pressedAt) < 1 { return }
             openPicker()
         } label: {
-            Image(systemName: "square.and.pencil")
+            Image(pen: "square.and.pencil")
                 // The bar's icons' own size and weight (items 3948 and 4312); as theirs, it does not grow with the text.
                 .font(.system(size: Self.icon, weight: .medium))
                 .foregroundStyle(Tone.text)
@@ -749,7 +749,7 @@ struct WriteButton: View {
                 openDot()
             })
         .accessibilityLabel(newChatWords)
-        .accessibilityShowsLargeContentViewer { Label(newChatWords, systemImage: "square.and.pencil") }
+        .accessibilityShowsLargeContentViewer { Label(newChatWords, pen: "square.and.pencil") }
         .accessibilityAction(named: Text(String(localized: "Write to \(dotName ?? "Dot")", comment: "Home: the write button, opens Dot as its row does; the argument is Dot's name"))) {
             openDot()
         }
@@ -1337,7 +1337,7 @@ struct HomeList: View {
     /// focus as it appears, since a field that is not on the screen yet cannot be focused.
     private var searchBar: some View {
         HStack(spacing: Space.xs) {
-            Image(systemName: "magnifyingglass").font(.system(.body, weight: .medium)).foregroundStyle(Tone.secondary)
+            Image(pen: "magnifyingglass").font(.system(.body, weight: .medium)).foregroundStyle(Tone.secondary)
             TextField(String(localized: "Search", comment: "Home: the search of bots, chats and messages"), text: $query)
                 .textRole(.body)
                 .focused($searchFocused)
@@ -1659,7 +1659,7 @@ private struct MakeTile: View {
             .padding(Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .topTrailing) {
-                AppGlyph(name: "plus", size: 20, font: .system(.body, weight: .medium)).foregroundStyle(Tone.secondary)
+                AppGlyph(name: "plus", size: 20).foregroundStyle(Tone.secondary)
                     .padding(Space.m)
             }
             .contentShape(Rectangle())
@@ -1701,11 +1701,11 @@ struct BotRowView: View {
                         .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                         .layoutPriority(dynamicTypeSize.isAccessibilitySize ? 1 : 0)
                         .accessibilityIdentifier("home.botRowTitle")
-                    if pinned { Image(systemName: "pin.fill").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
-                    if muted { Image(systemName: "bell.slash").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
+                    if pinned { Image(pen: "pin.fill").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
+                    if muted { Image(pen: "bell.slash").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
                     // A bot that carries too much (item 2067), quietly: its reasons are on its profile.
                     if bot.overloaded {
-                        Image(systemName: "gauge.with.dots.needle.100percent").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary)
+                        Image(pen: "gauge.with.dots.needle.100percent").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary)
                             .accessibilityIdentifier("home.bot.overloaded")
                     }
                     Spacer(minLength: Space.xs)
@@ -2176,7 +2176,7 @@ struct NewBotSheet: View {
                             .accessibilityIdentifier("newBot.instructions")
                             Button { write() } label: {
                                 HStack(spacing: Space.xs) {
-                                    if writing { ProgressView() } else { Image(systemName: "sparkles") }
+                                    if writing { ProgressView() } else { Image(pen: "sparkles") }
                                     Text(
                                         instructionsEmpty
                                             ? String(localized: "Write instructions", comment: "New bot: has the Mac write the instructions")
@@ -2303,8 +2303,8 @@ struct TeamRowView: View {
                         .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                         .layoutPriority(dynamicTypeSize.isAccessibilitySize ? 1 : 0)
                         .accessibilityIdentifier("home.teamRowTitle")
-                    if pinned { Image(systemName: "pin.fill").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
-                    if muted { Image(systemName: "bell.slash").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
+                    if pinned { Image(pen: "pin.fill").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
+                    if muted { Image(pen: "bell.slash").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
                     Spacer(minLength: Space.xs)
                     if !dynamicTypeSize.isAccessibilitySize, let shown = stand.chat.row {
                         RowTrailing(time: rowTime(shown.summary.updatedAt, now: now))

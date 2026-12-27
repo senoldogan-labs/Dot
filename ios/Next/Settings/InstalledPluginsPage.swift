@@ -128,7 +128,7 @@ struct InstalledPluginsPage: View {
     }
     private var searchField: some View {
         HStack(spacing: Space.xs) {
-            Image(systemName: "magnifyingglass").font(.system(.body, weight: .medium)).foregroundStyle(Tone.glyph)
+            Image(pen: "magnifyingglass").font(.system(.body, weight: .medium)).foregroundStyle(Tone.glyph)
             TextField(String(localized: "Search plugins", comment: "Plugins: the search button and the search field of the gallery"), text: $query)
                 .textRole(.body).focused($searchFocused).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .accessibilityIdentifier("plugins.search.field")
@@ -190,7 +190,7 @@ struct InstalledPluginsPage: View {
     }
     private func actionsMenu<Items: View>(name: String, identifier: String, @ViewBuilder items: () -> Items) -> some View {
         Menu(content: items) {
-            Image(systemName: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Tone.secondary).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+            Image(pen: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Tone.secondary).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
         }
         .accessibilityLabel(String(localized: "Actions for \(name)", comment: "VoiceOver: the menu of a plugin's row; the argument is the plugin's name")).accessibilityIdentifier(identifier)
     }

@@ -181,16 +181,17 @@ struct SavedPage: View {
     }
 
     private func row(_ output: SavedOutput) -> some View {
-        NavigationLink(value: SettingsPage.savedOutput(output.id)) {
+        let pinned: String = String(localized: "This page is pinned", comment: "Saved: VoiceOver on the pin of a pinned saved page")
+        return NavigationLink(value: SettingsPage.savedOutput(output.id)) {
             HStack(spacing: Space.s) {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(verbatim: output.title).textRole(.body).foregroundStyle(Tone.text).multilineTextAlignment(.leading)
+                        .accessibilityLabel(Text(verbatim: output.pinned ? "\(output.title), \(pinned)" : output.title))
                     Text(verbatim: savedMeta(output, locale: locale)).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if output.pinned {
-                    Image(systemName: "pin.fill").font(.footnote).foregroundStyle(Tone.secondary)
-                        .accessibilityLabel(String(localized: "This page is pinned", comment: "Saved: VoiceOver on the pin of a pinned saved page"))
+                    Image(pen: "pin.fill").font(.footnote).foregroundStyle(Tone.secondary)
                 }
             }
             .frame(minHeight: Metric.rowWithDescription)
@@ -322,7 +323,7 @@ struct SavedViewerPage: View {
                     } label: {
                         HStack(spacing: Space.xs) {
                             Text(verbatim: savedRevisionWords(shown, current: current, locale: locale)).textRole(.footnote).lineLimit(2).multilineTextAlignment(.leading)
-                            Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                            Image(pen: "chevron.up.chevron.down").font(.caption2)
                         }
                         .frame(minHeight: Metric.hit)
                     }

@@ -1,28 +1,29 @@
+"""Dot's icon set (item 4361), told before a merge: the app's own tests of it run on a Mac."""
+
 import json
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-ICONS = ROOT / "ios/DotLook/Sources/DotLook/Resources/Icons.xcassets"
-DOT_ICON = ROOT / "ios/DotLook/Sources/DotLook/DotIcon.swift"
+ROOT: Path = Path(__file__).resolve().parents[2]
+LOOK: Path = ROOT / "ios/DotLook/Sources/DotLook"
 
 
-def test_icon_set() -> None:
-    cases = re.findall(r'^\s*case (\w+)(?: = "([^"]+)")?', DOT_ICON.read_text(), re.M)
-    names = {raw or camel for camel, raw in cases}
-    sets = {p.name[:-9]: p for p in ICONS.iterdir() if p.name.endswith(".imageset")}
-    assert len(names) == 69 and names == set(sets) and {"plane", "bill", "calendar", "gift", "morning-brief"} <= names
-    for name in names:
-        data = json.loads((sets[name] / "Contents.json").read_text())
-        assert data["properties"] == {"preserves-vector-representation": True, "template-rendering-intent": "template"}
-        assert data["images"] == [{"filename": f"{name}.svg", "idiom": "universal"}]
-        root = ET.fromstring(text := (sets[name] / f"{name}.svg").read_text())
-        assert (root.get("width"), root.get("height"), root.get("viewBox")) == ("24", "24", "0 0 24 24")
-        assert "currentColor" in text and "lucide" not in text.lower() and "var(--" not in text
-        assert not re.search(r'(?:fill|stroke)="#[0-9a-fA-F]{3,8}"', text)
-    # The iPhone's duplicate catalogue is gone, and the stroke glyphs are Dot's own (item 3500), so the earlier
-    # outline set's licence is gone from both places too.
+def test_every_icon_is_a_symbol_of_the_set_and_the_licence_ships() -> None:
+    cases: list[tuple[str, str]] = re.findall(
+        r'^\s*case `?(\w+)`?(?: = "([^"]+)")?$', (LOOK / "DotIcon.swift").read_text(encoding="utf-8"), re.MULTILINE
+    )
+    names: set[str] = {raw or case for case, raw in cases}
+    sets: dict[str, Path] = {path.stem: path for path in (LOOK / "Resources/Icons.xcassets").glob("*.*set")}
+    assert len(names) > 150 and names == set(sets)
+    for name, folder in sets.items():
+        assert folder.suffix == ".symbolset", name
+        contents: str = (folder / "Contents.json").read_text(encoding="utf-8")
+        assert json.loads(contents)["symbols"] == [{"filename": f"{name}.svg", "idiom": "universal"}]
+        drawing: ET.Element = ET.fromstring((folder / f"{name}.svg").read_text(encoding="utf-8"))
+        # Without a glyph of this name the app does not build.
+        assert drawing.find(".//*[@id='Regular-M']/*") is not None, name
+    # One catalogue and one copy of its licence, both of DotLook's.
     assert not (ROOT / "ios/Next/Design/DotIcon.swift").exists()
     assert not (ROOT / "ios/Next/Resources/LICENSE-lucide.txt").exists()
-    assert not (ROOT / "ios/DotLook/Sources/DotLook/Resources/LICENSE-lucide.txt").exists()
+    assert "ISC License" in (LOOK / "Resources/LICENSE-lucide.txt").read_text(encoding="utf-8")

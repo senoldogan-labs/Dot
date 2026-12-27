@@ -133,7 +133,7 @@ struct SpokenVoiceRows: View {
 
     private func sign(_ name: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Image(systemName: name).font(.system(.title3, weight: .regular)).foregroundStyle(Tone.text)
+            Image(pen: name).font(.system(.title3, weight: .regular)).foregroundStyle(Tone.text)
                 .frame(minWidth: Metric.hit, minHeight: Metric.hit)
                 .contentShape(Rectangle())
         }

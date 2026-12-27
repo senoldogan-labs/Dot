@@ -98,7 +98,7 @@ struct NeedBox: View {
                 .onChange(of: need) { _, typed in if typed.count > needChars { need = String(typed.prefix(needChars)) } }
                 Button { Task { await find() } } label: {
                     HStack(spacing: Space.xs) {
-                        if looking { ProgressView() } else { Image(systemName: "sparkles") }
+                        if looking { ProgressView() } else { Image(pen: "sparkles") }
                         Text(looking ? lookingWords : findWords)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -131,7 +131,7 @@ struct NeedBox: View {
         }
         Button { makeOne(found) } label: {
             HStack(spacing: Space.xs) {
-                Image(systemName: "plus")
+                Image(pen: "plus")
                 Text(String(localized: "Make a bot for just this", comment: "Templates: opens the new bot's form filled from the sentence (item 2688)"))
             }
             .frame(maxWidth: .infinity)

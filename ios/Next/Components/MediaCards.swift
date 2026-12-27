@@ -255,7 +255,7 @@ private struct MediaCardView: View {
                     ProgressView()
                 }
                 if ready && card.kind == .video {
-                    Image(systemName: "play.fill")
+                    Image(pen: "play.fill")
                         .font(.system(.title3, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: Metric.hit, height: Metric.hit)
                         .background(.black.opacity(0.5), in: Circle())
@@ -410,7 +410,7 @@ private struct MediaCardButtons: View {
                 ) {}
             }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(pen: "ellipsis")
                 .frame(width: Metric.hit, height: Metric.hit)
                 .contentShape(Rectangle())
         }

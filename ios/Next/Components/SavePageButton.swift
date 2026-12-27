@@ -46,7 +46,7 @@ struct SavePageButton: View {
         Button {
             Task { await toggle() }
         } label: {
-            Image(systemName: save == .saved || save == .removing ? "bookmark.fill" : "bookmark")
+            Image(pen: save == .saved || save == .removing ? "bookmark.fill" : "bookmark")
                 .font(.body)
                 .frame(width: Metric.hit, height: Metric.hit)
                 .contentShape(Circle())

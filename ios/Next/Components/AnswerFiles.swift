@@ -374,7 +374,7 @@ struct FilePreviewSheet: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(pen: "ellipsis.circle")
         }
         .accessibilityLabel(String(localized: "File actions", comment: "VoiceOver: the menu of a file preview's actions"))
         .accessibilityIdentifier("file.more")

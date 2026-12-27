@@ -96,9 +96,9 @@ struct LiveSign: View {
 
     var body: some View {
         switch card.mood {
-        case .waiting: mark("exclamationmark.bubble.fill", tone.warn)
-        case .done: mark("checkmark.circle.fill", .primary)
-        case .failed: mark("xmark.circle.fill", tone.failure)
+        case .waiting: mark("message-circle-warning", tone.warn)
+        case .done: mark("circle-check", .primary)
+        case .failed: mark("circle-x", tone.failure)
         case .starting: EmptyView()
         case .working:
             // A clock that runs on says that the task does, which nobody has heard for hours.
@@ -111,7 +111,7 @@ struct LiveSign: View {
     }
 
     private func mark(_ name: String, _ color: Color) -> some View {
-        Image(systemName: name).foregroundStyle(color).accessibilityLabel(card.lead.map(liveWords) ?? "")
+        Image(name).foregroundStyle(color).accessibilityLabel(card.lead.map(liveWords) ?? "")
     }
 }
 

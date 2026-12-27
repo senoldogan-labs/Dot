@@ -29,7 +29,7 @@ struct EmptyStateWords: View {
     /// Appearance's text size and Dynamic Type as every other line does; the glyph is still, sized with the title.
     var body: some View {
         VStack(spacing: Space.s) {
-            AppGlyph(name: systemImage, size: glyph, font: .system(size: glyph, weight: .regular))
+            AppGlyph(name: systemImage, size: glyph)
                 .foregroundStyle(Tone.tertiary)
                 .padding(.bottom, Space.xxs)
             Text(title).textRole(.headline).foregroundStyle(Tone.text)
@@ -126,7 +126,7 @@ struct Notice: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let dismiss {
                 Button(action: dismiss) {
-                    Image(systemName: "xmark").font(.system(.footnote, weight: .semibold))
+                    Image(pen: "xmark").font(.system(.footnote, weight: .semibold))
                         .foregroundStyle(Tone.glyph)
                         .frame(width: Metric.hit, height: Metric.hit)
                         .contentShape(Rectangle())

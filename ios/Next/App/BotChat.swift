@@ -724,7 +724,7 @@ private struct HeaderControls<Lines: View>: View {
     }
 
     private func glyph(_ name: String) -> some View {
-        Image(systemName: name)
+        Image(pen: name)
             .foregroundStyle(Tone.text)
             .frame(width: Metric.hit, height: Metric.hit)
             .contentShape(Rectangle())
@@ -902,7 +902,7 @@ struct FindBar: View {
         HStack(spacing: Space.xs) {
             HStack(spacing: Space.xs) {
                 // The words, how many hold them and the cross share a narrow field: the glass leaves for them.
-                if words.isEmpty { Image(systemName: "magnifyingglass").foregroundStyle(Tone.secondary) }
+                if words.isEmpty { Image(pen: "magnifyingglass").foregroundStyle(Tone.secondary) }
                 TextField(String(localized: "Find in chat", comment: "Bot chat menu: searches the open chat"), text: $words)
                     .textRole(.body)
                     .focused($focused)
@@ -916,7 +916,7 @@ struct FindBar: View {
                         words = ""
                         focused = true
                     } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Tone.tertiary).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle())
+                        Image(pen: "xmark.circle.fill").foregroundStyle(Tone.tertiary).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle())
                     }
                     .accessibilityLabel(String(localized: "Clear the search", comment: "VoiceOver: empties the model search"))
                     .accessibilityIdentifier("find.clear")

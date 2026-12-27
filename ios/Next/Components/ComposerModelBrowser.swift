@@ -45,7 +45,7 @@ struct ComposerModelBrowser<Row: View>: View {
                         .favourites, active, String(localized: "Favourites", comment: "Chat settings filter: the starred models"),
                         "modelCatalog.favourites", active == .favourites ? Tone.text : Tone.secondary
                     ) {
-                        Image(systemName: active == .favourites ? "star.fill" : "star")
+                        Image(pen: active == .favourites ? "star.fill" : "star")
                     }
                     ForEach(available) { group in
                         railButton(.provider(group.id), active, providerTitle(group.id), "modelCatalog.provider", Tone.providerMark(group.id)) {
@@ -87,7 +87,7 @@ struct ComposerModelBrowser<Row: View>: View {
         HStack(spacing: Space.xs) {
             switch active {
             case .favourites:
-                Image(systemName: "star.fill").font(.system(size: 13)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
+                Image(pen: "star.fill").font(.system(size: 13)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
             case .provider(let provider):
                 Image(providerMarkAsset(provider)).resizable().renderingMode(.template).scaledToFit()
                     .frame(width: 15, height: 15).foregroundStyle(Tone.providerMark(provider)).accessibilityHidden(true)

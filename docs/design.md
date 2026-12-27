@@ -43,10 +43,11 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
 
 ## Symbols
 
-- Draw a glyph with `Symbol(name:context:)`, whose context sets its size and weight, or with `AppGlyph` where a size
-  is chosen (`Symbols.swift`).
-- Dot's own icons are monochrome: solid shapes with at most one lighter tone, simple glyphs as 2.4 pt strokes. A system
-  symbol stays where `AppSymbol.table` keeps it. Every symbol name is in that table (`SymbolMappingTests`).
+- Draw a glyph with `Symbol(name:context:)`, whose context sets its size, with `AppGlyph` where a size is chosen, or
+  with `Image(pen:)` at the font of the words beside it (`Symbols.swift`).
+- One pen draws every icon, bold and round, a step larger than the words beside it (the owner, 2026-12-28, item 4361).
+  Filled is for a thing that is on, never for a look. Draw no system symbol: every name is in `AppSymbol.table`
+  (`SymbolMappingTests`), and a new one gets a drawing of the set (`ios/DotLook/scripts/icons.py`).
 
 ## Words and access
 

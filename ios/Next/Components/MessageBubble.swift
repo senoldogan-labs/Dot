@@ -154,7 +154,7 @@ struct BubbleStamp: View {
     @ViewBuilder private func mark(_ ticks: MessageTicks) -> some View {
         switch ticks {
         case .waiting:
-            Image(systemName: "clock").resizable().scaledToFit()
+            Image(pen: "clock").resizable().scaledToFit()
         case .taken, .handed, .seen:
             TicksShape(double: ticks != .taken)
                 .stroke(style: StrokeStyle(lineWidth: 1.4 * scale, lineCap: .round, lineJoin: .round))

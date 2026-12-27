@@ -183,7 +183,7 @@ private struct ChatPictureThumb: View {
                 if let picture {
                     Image(uiImage: picture).resizable().scaledToFill()
                 } else {
-                    AppGlyph(name: "photo", size: 24, font: .system(.title3, weight: .regular)).foregroundStyle(Tone.secondary)
+                    AppGlyph(name: "photo", size: 24).foregroundStyle(Tone.secondary)
                 }
             }
             .clipShape(rounded(Radius.inner))

@@ -67,7 +67,7 @@ struct SwipeToQuote: ViewModifier {
     func body(content: Content) -> some View {
         // The arrow stands behind the row and adds nothing to its height, so one side's bubbles can stand close together.
         content.offset(x: pull).background(alignment: .leading) {
-            Image(systemName: "arrowshape.turn.up.left")
+            Image(pen: "arrowshape.turn.up.left")
                 .font(.system(.body, weight: .medium))
                 .foregroundStyle(passed ? Tone.text : Tone.secondary)
                 .frame(width: Metric.hit, height: Metric.hit)

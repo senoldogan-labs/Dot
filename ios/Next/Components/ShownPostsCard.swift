@@ -131,7 +131,7 @@ private struct PostCard: View {
             UIPasteboard.general.string = post.text
             copied()
         } label: {
-            Image(systemName: "doc.on.doc").font(.body).foregroundStyle(Tone.glyph)
+            Image(pen: "doc.on.doc").font(.body).foregroundStyle(Tone.glyph)
                 .frame(width: Metric.hit, height: Metric.hit)
                 .contentShape(Rectangle())
         }
@@ -147,7 +147,7 @@ private struct PostCard: View {
             } label: { AppMenuLabel(String(localized: "Use this draft", comment: "Post card menu: puts the draft's words in the composer"), systemImage: "pencil") }
             .accessibilityIdentifier("postUse")
         } label: {
-            Image(systemName: "ellipsis").font(.body).foregroundStyle(Tone.glyph)
+            Image(pen: "ellipsis").font(.body).foregroundStyle(Tone.glyph)
                 .frame(width: Metric.hit, height: Metric.hit)
                 .contentShape(Rectangle())
         }
@@ -193,12 +193,14 @@ private struct RepliedName: View {
     let author: ShownPosts.Author
 
     var body: some View {
+        let name: String = author.name ?? author.handleText
+        let verified: String = String(localized: "Verified", comment: "VoiceOver: the verified mark beside an account's name on a post card")
         HStack(spacing: Space.xxs) {
-            Text(author.name ?? author.handleText).textRole(.body).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
+            Text(name).textRole(.body).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
                 .layoutPriority(1)
+                .accessibilityLabel(author.verified ? "\(name), \(verified)" : name)
             if author.verified {
-                Image(systemName: "checkmark.seal.fill").font(.footnote).foregroundStyle(Color(uiColor: .systemBlue))
-                    .accessibilityLabel(String(localized: "Verified", comment: "VoiceOver: the verified mark beside an account's name on a post card"))
+                Image(pen: "checkmark.seal.fill").font(.footnote).foregroundStyle(Color(uiColor: .systemBlue))
             }
             if author.name != nil {
                 Text(author.handleText).textRole(.label).foregroundStyle(Tone.secondary).lineLimit(1)
