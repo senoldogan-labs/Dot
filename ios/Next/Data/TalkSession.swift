@@ -15,7 +15,7 @@ import os
 /// heard and what it says, Mute and End; its gear opens the screen's own settings (item 2767): the voice, how fast it
 /// speaks and the background (`TalkSettings`, `CallSettingsSheet`). The voice and the speed go with the session's start,
 /// in the socket's address (`?voice=Kore:fast`); a change during the call opens a second socket in the new voice, with a
-/// ticket that may join the call, and the first one closes once the second is up.
+/// ticket that may join the call, and the first one closes once the second's session stands.
 ///
 /// The audio session is a voice chat's (`.playAndRecord`, `.voiceChat`: the system's echo cancellation keeps the voice
 /// out of the microphone), on the speaker unless a headset is in. A call or Siri (an interruption), the app leaving the
@@ -63,6 +63,8 @@ final class TalkSession {
     /// Counts the call's sockets: the loop that reads an older one lets go when a newer one takes its place.
     @ObservationIgnored private var socketTurn: Int = 0
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
+    /// The second socket of a change of voice until its session stands; the end of the call closes it.
+    @ObservationIgnored private var joining: URLSessionWebSocketTask?
     @ObservationIgnored private var audio: TalkAudio?
     @ObservationIgnored private var receiving: Task<Void, Never>?
     @ObservationIgnored private var reporting: Task<Void, Never>?
@@ -363,12 +365,18 @@ final class TalkSession {
         receiving = Task { await receive(socket, mine: mine, turn: turn) }
         observe()
         awaitingProvider = Task {
-            // A cold Mac may first fetch its turn detector (60 s) and then await provider setup.
-            try? await Task.sleep(for: .seconds(90))
+            try? await Task.sleep(for: Self.confirmationWait)
             guard !Task.isCancelled, go == mine, phase == .starting else { return }
             fail(Self.unconfirmedWords, mine: mine)
         }
     }
+
+    /// How long a socket's session may take to stand: a cold Mac may first fetch its turn detector (60 s) and then
+    /// await provider setup.
+    private static let confirmationWait: Duration = .seconds(90)
+
+    /// Whether the Mac's state says that the session stands.
+    private static func stands(_ state: String) -> Bool { state == "listening" || state == "thinking" || state == "speaking" }
 
     /// The socket's hello comes *before* provider setup. Only a confirmed provider state opens the mic sender,
     /// the clock and the audio watchdog. This first confirmation is consumed once, not on every change of turn.
@@ -452,7 +460,7 @@ final class TalkSession {
         case .state(let name):
             state = name
             // A greeting can start with Dot thinking or speaking before the owner has a turn.
-            if name == "listening" || name == "thinking" || name == "speaking" { providerAccepted() }
+            if Self.stands(name) { providerAccepted() }
         case .caption(.user, let text, _): heard = text
         case .caption(.agent, let text, _): said = text
         case .speech(true, let id): speechId = id
@@ -484,10 +492,16 @@ final class TalkSession {
             do {
                 let ticket: TalkTicket = try await api.openTalk(thread: thread, switching: true)
                 guard go == mine, let second = try await api.talkSocket(voice: next) else { throw TalkChangeError.noSocket }
+                // The call may have ended while the socket was made.
+                guard go == mine else { return }
                 second.resume()
+                joining = second
+                // The call goes on over the first socket until the second's session stands (item 4331).
+                let told: [TalkMessage]
                 do {
                     try await second.send(.string(ticket.ticket))
                     try await second.send(.string(talkHello))
+                    told = try await confirmation(of: second)
                 } catch {
                     second.cancel(with: .normalClosure, reason: nil)
                     throw error
@@ -496,7 +510,9 @@ final class TalkSession {
                     second.cancel(with: .normalClosure, reason: nil)
                     return
                 }
+                joining = nil
                 replaceSocket(with: second)
+                for message in told { take(message) }
                 spoken = next
                 voiceNotice = nil
             } catch {
@@ -510,7 +526,47 @@ final class TalkSession {
         if go == mine { switching = false }
     }
 
-    private enum TalkChangeError: Error { case noSocket }
+    private enum TalkChangeError: Error, CustomStringConvertible {
+        case noSocket
+        case unconfirmed(String)
+
+        var description: String {
+            switch self {
+            case .noSocket: "noSocket"
+            case .unconfirmed(let why): why
+            }
+        }
+    }
+
+    /// Reads `second` until its session stands, waiting as long as for the first one (`confirmationWait`), and returns
+    /// what it said until then, to be taken once the call goes on over it. Throws why when the Mac ends it (in its last
+    /// caption's words), closes it, or confirms nothing in time.
+    private func confirmation(of second: URLSessionWebSocketTask) async throws -> [TalkMessage] {
+        let late: Task<Void, Never> = Task {
+            do { try await Task.sleep(for: Self.confirmationWait) } catch { return }
+            second.cancel(with: .normalClosure, reason: nil)
+        }
+        defer { late.cancel() }
+        var told: [TalkMessage] = []
+        var why: String = Self.unconfirmedWords
+        while true {
+            let message: URLSessionWebSocketTask.Message
+            do {
+                message = try await second.receive()
+            } catch {
+                logger.info("talk second socket closed error=\(String(describing: error), privacy: .public)")
+                throw TalkChangeError.unconfirmed(why)
+            }
+            guard case .string(let text) = message, let read: TalkMessage = readTalkMessage(text) else { continue }
+            told.append(read)
+            switch read {
+            case .state("ended"): throw TalkChangeError.unconfirmed(why)
+            case .state(let name) where Self.stands(name): return told
+            case .caption(.agent, let words, _) where !words.isEmpty: why = words
+            default: break
+            }
+        }
+    }
 
     /// The call goes on over `second`: what the first one had queued is dropped (the voice was cut, as the web's `setVoice`
     /// does), the microphone sends to the new socket, and the first closes; its reader lets go without ending the call.
@@ -655,6 +711,8 @@ final class TalkSession {
         observers = []
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
+        joining?.cancel(with: .normalClosure, reason: nil)
+        joining = nil
         audio?.close()
         audio = nil
         if sessionOpen {

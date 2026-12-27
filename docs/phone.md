@@ -235,7 +235,8 @@ nothing while the line is not settled), so the chat under the call screen is who
 female or male), the speaking speed (Slow to Very fast, told to the voice model, no audio sped up) and the background
 (Plain, Aurora, Polar night, Midnight sun, Nebula, Sea, Dark), kept on the phone (`Data/TalkSettings.swift`). The
 voice and the speed go to the Mac in the socket's address (`?voice=Kore:fast`); a change during the call opens a second
-socket in the new voice, with a ticket that joins the call, and the first closes once it is up. The living backgrounds
+socket in the new voice, with a ticket that joins the call, and the first closes once the new one's session stands; one
+the Mac refuses or does not confirm in 90 seconds leaves the call as it was (item 4331). The living backgrounds
 are drawn with `MeshGradient` and a `TimelineView` (`Components/CallBackdrop.swift`), pause when the app leaves the
 screen and stand still under Reduce Motion; over any but Plain the screen is dark and its words use the call's own light
 inks, with the state ring in the same ink. **Show Dot** (item 2844) is the third button of the call screen, a camera labelled *Show Dot* between Mute and End
