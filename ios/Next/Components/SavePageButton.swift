@@ -29,9 +29,9 @@ enum SaveState: Equatable {
     }
 }
 
-/// Saves the page shown in the chat to Saved (item 2870): a bookmark on the card, filled once the page is saved,
-/// and a second tap removes it from Saved again. It asks the Mac whether the page is saved when it appears, so the
-/// card of a page saved before shows it so. A page Dot shows again under a saved title becomes that page's next
+/// Saves the page shown in the chat to Saved (item 2870): a bookmark at the top of the opened page, filled once
+/// the page is saved, and a second tap removes it from Saved again. It asks the Mac whether the page is saved when it
+/// appears, so a page saved before shows it so. A page Dot shows again under a saved title becomes that page's next
 /// revision without any tap.
 struct SavePageButton: View {
     let page: ShownPage

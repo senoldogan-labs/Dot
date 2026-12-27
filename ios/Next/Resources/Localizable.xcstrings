@@ -11555,17 +11555,6 @@
         }
       }
     },
-    "Full screen": {
-      "comment": "Opens a page shown in the chat full screen",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tam ekran"
-          }
-        }
-      }
-    },
     "Gallery": {
       "comment": "Chat menu and sheet: photos and files from this chat\nComponent gallery (debug builds): a heading or sample text\nPlugins: the gallery's pinned commit\nSettings row of debug builds: the component gallery",
       "localizations": {

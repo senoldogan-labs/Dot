@@ -1449,7 +1449,7 @@ the revisions, the newest first, each with a `page_id` that opens at `/pages/<pa
 any shown page. `POST /api/saved/{id}/restore` with `{"revision": n, "expected_revision": m}` publishes revision `n` as a
 new current revision, a copy under a page id of its own, and removes none, so a restore can be restored in turn;
 `expected_revision` is the revision the caller saw as current, and another change since answers 409 and writes nothing.
-In Dot Next the bookmark on a page's card and at the top of its full screen saves it (item 2867), and a second tap on
+In Dot Next the bookmark at the top of the opened page saves it (item 2867), and a second tap on
 the filled bookmark removes it. Settings › **Saved** lists the outputs, pins and removes them, searches the titles and
 opens one with a picker of its revisions and **Restore**. A restore that another change got in front of restores
 nothing and says so.

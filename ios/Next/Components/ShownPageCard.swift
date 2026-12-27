@@ -190,14 +190,17 @@ private struct PageWebView: UIViewRepresentable {
 
     /// Keeps a page's words off the screen's edges (item 4346): a page written for the chat's own column has no margin of
     /// its own. Where its words begin is read from the layout, so a row that slides in is not taken for one at the edge,
-    /// and a page with a margin is left as it is. Read again once the page's scripts have drawn.
+    /// and a page with a margin is left as it is. Words placed by hand (`absolute`, `fixed`: a hover's box, a chart's
+    /// label) would not move with the margin and do not count. Read again once the page's scripts have drawn.
     private static let sides: String = """
         (() => {
             const edge = \(Int(Space.gutter));
             const start = (element) => {
-                const own = getComputedStyle(element);
-                let left = parseFloat(own.paddingLeft) + element.clientLeft;
-                for (let at = element; at instanceof HTMLElement; at = at.offsetParent) left += at.offsetLeft;
+                let left = parseFloat(getComputedStyle(element).paddingLeft) + element.clientLeft;
+                for (let at = element; at instanceof HTMLElement; at = at.offsetParent) {
+                    if (/absolute|fixed/.test(getComputedStyle(at).position)) return edge;
+                    left += at.offsetLeft;
+                }
                 return left;
             };
             const keep = () => {
