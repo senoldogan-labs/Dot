@@ -151,7 +151,8 @@
         /// A chat with several tasks (item 2013): the capsule's "N tasks" and the tasks sheet.
         case tasks = "n2-tasks"
         /// A `delegate` Dot's rule sent to the team (item 2452: no red ✕) and a work order that came back to the run (item
-        /// 2451: one folded row, the agent's words under it), from the owner's run of 2026-12-02, trimmed.
+        /// 2451: one folded row, the agent's words under it), from the owner's run of 2026-12-02, trimmed; then what two
+        /// agents of a group told the run (item 4342), a folded row each.
         case workReport = "n2-work-report"
         /// The working chat before Dot said anything of its own (item 2573): its newest step only thought, so Dot's first
         /// words stand alone under the owner's message, the one bubble the run's words later take the place of.
@@ -941,6 +942,8 @@
                     #"{"id":31,"run_id":"run_b","ts":\#(b + 46),"kind":"tool_call","data":{"call_id":"b5","tool":"delegate","args":{"goal":"You are a narrow benchmark helper. Work in the repository cadence-voice.","wait":false}}}"#,
                     #"{"id":32,"run_id":"run_b","ts":\#(b + 47),"kind":"tool_result","data":{"call_id":"b5","tool":"delegate","ok":false,"refused":false,"steered":true,"text":"the team may have an agent for this: send the part to the agent whose role fits it with message_agent (or assign_work), not to delegate.","images":[],"seconds":0.01}}"#,
                     #"{"id":33,"run_id":"run_b","ts":\#(b + 48),"kind":"steer","data":{"text":"[Note from Dot: work order wo_mx6bz5kt_f648ad (\"How a local voice session can be a Dot chat, and how Dot's SVG character is driven\"), attempt 1 by Research Desk, ended as done and waits for your review. Judge its answer against what done means with review_work.]\n<agent_reply nonce=\"791ac87582117c69\">\nThe research file is at `docs/research/local-voice/dot-integration.md`. It is 113 lines.\n</agent_reply nonce=\"791ac87582117c69\">","files":[],"vouches":false,"tainted":true,"reaction":"note","of_dot":true,"source":"work_report","order_id":"wo_mx6bz5kt_f648ad","order_title":"How a local voice session can be a Dot chat, and how Dot's SVG character is driven","agent":"Research Desk","agent_id":"agent_research","ended_as":"done","report":"The research file is at `docs/research/local-voice/dot-integration.md`. It is 113 lines (under the 160 limit).\n\n- **A1 (chat and auth):** `POST /api/runs` starts or continues a chat."}}"#,
+                    #"{"id":34,"run_id":"run_b","ts":\#(b + 49),"kind":"steer","data":{"text":"[group chat] X Radar finished its part and said this in the group.\n<peer_message nonce=\"b7\" from=\"X Radar\">\n**8 aday** hazır, en iyi ikisi:\n1. [@not_sacke](https://x.com): iki ajana aynı hata\n2. [@0xfflock](https://x.com): körlemesine prompt\n</peer_message nonce=\"b7\">\nUse it.","files":[],"vouches":false,"reaction":"quiet","of_dot":true,"of_peer":true}}"#,
+                    #"{"id":35,"run_id":"run_b","ts":\#(b + 50),"kind":"steer","data":{"text":"[group chat] X Editor, an agent of the team, wrote to you in the group while you work.\n<peer_message nonce=\"b8\" from=\"X Editor\">\nİlk taslak 08:45'ten önce gitmeli.\n</peer_message nonce=\"b8\">\nGo on.","files":[],"vouches":false,"reaction":"quiet","of_dot":true,"of_peer":true}}"#,
                 ])
             case .helpersWait:
                 events.append(contentsOf: [

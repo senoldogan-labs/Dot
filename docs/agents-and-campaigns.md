@@ -288,9 +288,11 @@ goal, which its row shows, is the part alone. The bots talk while they work (ite
 write before each of its steps, as a run reads a message of yours: another bot's message, and the answer of a bot that
 ended, reach it as notes headed `[group chat]`, fenced as a bot's words (neither yours nor Dot's; what they quote from
 a page or a mail asks nothing of the reader), and they mark it as content from outside when the writer had read some,
-as a note between runs always does. To write to another bot of the group it calls `message_agent` with its name: the
-message goes to that bot's run at once if it works and starts nothing, and a bot that does not work is told so, so the
-writer puts it in its answer, which the lead reads. A note never cuts a model call short, so two bots writing to each
+as a note between runs always does. In Dot Next such a note is one folded row, "X Radar finished its part" or "X Radar
+wrote", which opens to the bot's own words (item 4342). To write to another bot of the group it calls `message_agent`
+with its name: the message goes to that bot's run at once if it works and starts nothing, and a bot that does not work
+is told so, so the writer puts it in its answer, which the lead reads. A note never cuts a model call short, so two
+bots writing to each
 other do not stop each other's calls, and a run about to end reads the notes it holds first. The limits against a loop:
 a run sends four messages in all and two to the same bot, takes in twelve notes (messages and answers together), and a
 message that only says ok, ready or thanks (in English, or `tamam`, `hazırım` and `teşekkürler`) is refused; a word

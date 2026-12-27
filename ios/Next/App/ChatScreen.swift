@@ -1402,6 +1402,8 @@ struct ChatScreen: View {
             } else {
                 HelperReportRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
             }
+        case .peerNote(_, let note):
+            PeerNoteRow(note: note)
         case .workOrders(_, let card):
             WorkOrdersCard(card: card, open: { openTask($0) })
         case .workReport(_, let report):

@@ -300,6 +300,9 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     /// A helper that worked in the background came back (item 2329): its report, folded to one line until opened. The
     /// report is what the helper wrote and who wrote it (item 2899), never the note's words to the model around it.
     case helperReport(id: String, report: HelperReport)
+    /// What another agent of a group chat told the run while it worked (item 4342): who and what on one folded line, the
+    /// agent's own words once opened; never the note's words to the model.
+    case peerNote(id: String, note: PeerNote)
     /// A work order came back to the run that gave it (item 2451): who worked on it, its title and how it ended on one
     /// folded line, the agent's own words once opened; never the note's words to the model.
     case workReport(id: String, report: WorkReport)
@@ -384,7 +387,7 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
 
     public var id: String {
         switch self {
-        case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .workReport(let id, _), .taskResult(let id, _, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
+        case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .peerNote(let id, _), .workReport(let id, _), .taskResult(let id, _, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
             .startedBeside(let id, _), .taskHold(let id, _), .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .compacted(let id, _, _), .stopped(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
             .images(let id, _), .seen(let id, _), .workOrders(let id, _), .task(let id, _):
             id
@@ -1310,6 +1313,9 @@ private func steerRow(_ event: EventRecord, timeline: RunTimeline?) -> Built? {
     if let report: WorkReport = WorkReport(steer: event.data) {
         return note(.workReport(id: "n:\(event.id)", report: report))
     }
+    if event.data["of_peer"]?.bool == true, let said: PeerNote = PeerNote(note: text) {
+        return note(.peerNote(id: "n:\(event.id)", note: said))
+    }
     if event.data["of_dot"]?.bool == true || event.data["vouches"]?.bool == false {
         return note(.note(id: "n:\(event.id)", text: text))
     }
@@ -1863,6 +1869,34 @@ public struct HelperReport: Sendable, Equatable, Hashable {
     /// note's words to the model taken out (`helperReportWords`), and no author.
     public init(note: String) {
         self.init(report: helperReportWords(note), agentId: nil, agentName: nil)
+    }
+}
+
+/// What an agent of a group chat told another one at work, as the daemon's `agent/group_talk.py` writes it: a head for the
+/// model, the agent's words in a `peer_message` fence that names it, and a line of what to do with them.
+public struct PeerNote: Sendable, Equatable, Hashable {
+    public let sender: String
+    public let words: String
+    /// Whether the agent ended its part with these words; else it wrote while both worked.
+    public let finished: Bool
+
+    public init(sender: String, words: String, finished: Bool) {
+        self.sender = sender
+        self.words = words
+        self.finished = finished
+    }
+
+    /// `nil` for a text that is no such note. A note stored cut may have lost the fence's end: its words go to the text's.
+    public init?(note: String) {
+        guard note.hasPrefix("[group chat] "), let opened = note.range(of: "<peer_message "),
+            let named = note[opened.upperBound...].range(of: "from=\""), let end = note[named.upperBound...].range(of: "\">\n")
+        else { return nil }
+        let close: String.Index = note.range(of: "\n</peer_message ", options: .backwards)?.lowerBound ?? note.endIndex
+        guard end.upperBound <= close else { return nil }
+        let sender: String = String(note[named.upperBound..<end.lowerBound])
+        self.init(
+            sender: sender, words: String(note[end.upperBound..<close]).trimmingCharacters(in: .whitespacesAndNewlines),
+            finished: note.hasPrefix("[group chat] \(sender) finished its part"))
     }
 }
 

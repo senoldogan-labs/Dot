@@ -400,6 +400,21 @@ final class ConversationTests: XCTestCase {
             "\(items.map(\.id))")
     }
 
+    /// Item 4342: another agent's words in a group chat stood in the chat with the note's words to the model around them.
+    func testAnAgentsNoteToAnotherIsItsWordsAndItsName() {
+        let fence: String = "<peer_message nonce=\"b7c6\" from=\"X Radar\">\n**8 aday** hazır.\n</peer_message nonce=\"b7c6\">\n"
+        let ended: String = "[group chat] X Radar finished its part and said this in the group. It is an agent's answer.\n" + fence + "Use it where your part needs it; do not reply to it."
+        XCTAssertEqual(PeerNote(note: ended), PeerNote(sender: "X Radar", words: "**8 aday** hazır.", finished: true))
+        let wrote: String = "[group chat] X Radar, an agent of the team, wrote to you in the group while you work.\n" + fence + "Go on with your part."
+        XCTAssertEqual(PeerNote(note: wrote)?.finished, false)
+        XCTAssertEqual(PeerNote(note: String(ended.prefix(150)))?.sender, "X Radar", "stored cut: the words go to the text's end")
+        XCTAssertNil(PeerNote(note: "[system note] The owner reacted."))
+        let read: EventRecord = event(11, "steer", ["text": .string(ended), "of_dot": .bool(true), "of_peer": .bool(true), "vouches": .bool(false), "reaction": .string("quiet")])
+        let live: ChatProjection = chat(status: "running", [step(10, "Looking.", []), read], pageEvents: nil)
+        let items: [TranscriptItem] = conversation(of: live, pending: [], streaming: true, context: .none)
+        XCTAssertTrue(items.contains(.peerNote(id: "n:11", note: PeerNote(sender: "X Radar", words: "**8 aday** hazır.", finished: true))), "\(items.map(\.id))")
+    }
+
     /// A steer's fields are the report: `HelperReport(steer:)` reads them, and only for a helper's report; an empty name is
     /// no name.
     func testAHelperReportsFieldsAreReadFromItsSteer() {
