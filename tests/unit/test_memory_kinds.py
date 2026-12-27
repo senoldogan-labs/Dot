@@ -150,6 +150,7 @@ async def test_a_rule_told_in_a_chat_is_handed_to_every_later_chat(
     finally:
         await store.close()
     assert [record.content for record in later.records] == [STEPS, STATE, WHO, PRICE, told]
+    assert later.tainted_left_out == 1
     assert helper.records == ()
 
 

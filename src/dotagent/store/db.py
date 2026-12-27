@@ -8565,12 +8565,11 @@ class Store:
         named a rule by that run or by the owner (one only the store's word match calls so may be any note with "wants"
         in it). A rule is not close in meaning to the requests it governs ("at most three points in a summary" lies at
         0.41 from "summarise the meeting", under the 0.55 a run's note has to reach), so these are handed whatever the
-        goal. Not among them: one saved while outside content was read, and one of a code review, whose chat is not
-        the owner's."""
+        goal. One of a code review is not among them: its chat is not the owner's."""
         rows = await self._all(
             "SELECT memories.* FROM memories LEFT JOIN runs ON runs.id = memories.source_run"
             " WHERE memories.kind = 'rule' AND memories.kind_by IN ('run', 'owner') AND memories.origin = 'chat'"
-            " AND memories.tainted = 0 AND memories.merged_into IS NULL AND memories.replaced_by IS NULL"
+            " AND memories.merged_into IS NULL AND memories.replaced_by IS NULL"
             " AND runs.source IS NOT ? ORDER BY memories.updated_at DESC LIMIT ?",
             (REVIEW_RUN, limit),
         )

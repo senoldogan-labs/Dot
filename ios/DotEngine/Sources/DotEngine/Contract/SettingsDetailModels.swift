@@ -100,7 +100,7 @@ public struct MemoryList: Codable, Sendable, Hashable {
     }
 }
 
-/// `GET /api/memories/about-you` (item 2297): the notes about the owner (kind `profile`, then `fact`, each the one
+/// `GET /api/memories/about-you` (item 2297): the notes about the owner (kind `profile`, `rule`, then `fact`, each the one
 /// changed last first) and how many of them were saved from a page Dot read and wait for the owner to say they are right.
 public struct AboutYouNotes: Codable, Sendable, Hashable {
     public let notes: [MemoryNote]
