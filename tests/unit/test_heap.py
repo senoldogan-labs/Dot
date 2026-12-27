@@ -116,6 +116,8 @@ async def test_the_loop_goes_on_while_the_kinds_are_counted(monkeypatch: pytest.
 
     monkeypatch.setattr(memory_watch, "commonest_kinds", counting)
     monkeypatch.setattr(memory_watch, "footprint_mb", lambda: 2 * memory_watch.STEP_MB)
+    # macOS's own numbers, which the Linux of the gate has none of.
+    monkeypatch.setattr(memory_watch, "held_now", lambda _pid: memory_watch.Held(total_mb=0, largest={}))
     watch: asyncio.Task[None] = asyncio.create_task(memory_watch.watch_memory())
     try:
         assert await counted
