@@ -748,6 +748,12 @@ async def test_an_unused_server_is_ended_and_the_next_call_starts_it_again(
         first: int = await pid(True)
         assert not await connection.rest(frozenset({"run_a"})), "run_a may count on what the server holds"
         assert await pid(True) == first
+        slow = asyncio.create_task(connection.list_tools(UNSANDBOXED))
+        await asyncio.sleep(0)
+        while not slow.done():
+            assert not await connection.rest(frozenset()), "a request is out"
+            await asyncio.sleep(0)
+        assert await slow
         assert not await connection.rest(frozenset({"run_a"}))
         assert await connection.rest(frozenset({"run_b"})), "run_b began after its last use"
         with pytest.raises(ProcessLookupError):

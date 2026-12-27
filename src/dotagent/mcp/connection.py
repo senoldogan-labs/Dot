@@ -397,6 +397,8 @@ class McpConnection:
         # The calls out to the server now, by a number of their own (item 2330): what a request for input is about.
         self._out: dict[int, _Out] = {}
         self._out_count: int = 0
+        # How many requests other than calls are out (a prompt, a list).
+        self._asking: int = 0
         # For :meth:`rest` (item 4350): when it was last used, whether it was asked to act since it started, and the
         # runs that were at work at the look after its last use, any of which may count on what the server holds.
         self._used_at: float = time.monotonic()
@@ -647,6 +649,7 @@ class McpConnection:
 
     async def _request[R](self, live: _Live, method: str, timeout_s: float, request: Awaitable[R]) -> R:
         """Run an MCP catalogue request on the existing transport, with the same session bookkeeping as tool calls."""
+        self._asking += 1
         try:
             async with asyncio.timeout(timeout_s):
                 result: R = await request
@@ -668,7 +671,10 @@ class McpConnection:
                 "the MCP request could not be completed",
                 {**self._context(), "method": method, "error": truncate_middle(words, _SHOWN_CAUSE_CHARS)},
             ) from exc
-        live.answered_at = self._used_at = time.monotonic()
+        finally:
+            self._asking -= 1
+            self._used_at = time.monotonic()
+        live.answered_at = time.monotonic()
         return result
 
     async def _list[P: _Page, T](
@@ -815,12 +821,13 @@ class McpConnection:
         if self._config.command is None or now - self._used_at < quiet_s or self._may_need_it & at_work:
             return False
         async with self._lock:
-            if self._out or not self._lives or time.monotonic() - self._used_at < quiet_s:
+            if self._out or self._asking or not self._lives or time.monotonic() - self._used_at < quiet_s:
                 return False
             resting: list[_Live] = list(self._lives.values())
             self._lives.clear()
             self._acted = False
-        await asyncio.gather(*(_release(live, self._config) for live in resting))
+            # Under the lock, as a restart is: a call that comes now starts the next one once this one is gone.
+            await asyncio.gather(*(_release(live, self._config) for live in resting))
         log.info("mcp_server_rests", server=self.name, unused_s=round(now - self._used_at))
         return True
 
