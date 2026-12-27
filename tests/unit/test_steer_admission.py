@@ -37,6 +37,7 @@ async def scene(tmp_path: Path) -> AsyncIterator[Scene]:
             thread.id, "Draft", "chat", "x", None, "ui", "off", "standard", None, "ask", False, None, None
         )
         manager = object.__new__(RunManager)
+        manager._said_on_calls = set()
         manager._runtime = cast(
             Runtime, SimpleNamespace(store=store, bus=SimpleNamespace(emit=AsyncMock()), workspace=tmp_path)
         )
