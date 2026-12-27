@@ -81,15 +81,6 @@ struct LiveTone {
     var failure: Color { dark ? Color(red: 0.933, green: 0.518, blue: 0.502) : Color(red: 0.706, green: 0.137, blue: 0.094) }
 }
 
-/// Dot's round portrait, the one that stands in the chats.
-struct LivePortrait: View {
-    let size: CGFloat
-
-    var body: some View {
-        Image("DotPortrait44").resizable().scaledToFit().frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
-    }
-}
-
 /// The largest text of the card, as iOS gives it a fixed room, and of the closed Island, whose room holds the usual size.
 let liveTextMost: DynamicTypeSize = .xxxLarge
 let liveCompactMost: DynamicTypeSize = .large
@@ -124,34 +115,48 @@ struct LiveSign: View {
     }
 }
 
-/// The right side of the closed Island: that a task waits for the owner before anything else, then how many work.
+/// The right side of the closed Island: the icon of what the lead task does, coloured when it waits for the owner or
+/// failed, and how many work when more than one does.
 struct LiveCompact: View {
     let card: LiveCard
-    let stale: Bool
 
     var body: some View {
-        Group {
+        let tone: LiveTone = LiveTone(dark: true)
+        HStack(spacing: 4) {
+            if let lead = card.lead {
+                LiveIcon(row: lead, size: 20)
+                    .foregroundStyle(card.mood == .waiting ? tone.warn : card.mood == .failed ? tone.failure : .white)
+            }
             if card.mood == .working, card.more > 0 {
-                Text(card.more + 1, format: .number).fontWeight(.semibold).monospacedDigit()
-                    .accessibilityLabel(String(localized: "\(card.more + 1) tasks at work", comment: "Live Activity: VoiceOver, the number in the Dynamic Island"))
-            } else {
-                LiveSign(card: card, stale: stale, tone: LiveTone(dark: true), clock: 46)
+                Text(card.more + 1, format: .number).fontWeight(.semibold).monospacedDigit().foregroundStyle(.white)
             }
         }
         .dynamicTypeSize(...liveCompactMost)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words)
+    }
+
+    private var words: String {
+        guard card.mood == .working, card.more > 0 else { return card.lead.map(liveWords) ?? "" }
+        return String(localized: "\(card.more + 1) tasks at work", comment: "Live Activity: VoiceOver, the number in the Dynamic Island")
     }
 }
 
-/// The lead task's title over what it does now.
+/// The lead task's title over what it does now, with that step's icon.
 struct LiveLead: View {
     let card: LiveCard
     let stale: Bool
     let tone: LiveTone
+    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = 17
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: card.lead?.title ?? "Dot").font(.headline)
-            Text(words).font(.subheadline).foregroundStyle(ink)
+            HStack(spacing: 5) {
+                if let lead = card.lead, !stale { LiveIcon(row: lead, size: icon) }
+                Text(words)
+            }
+            .font(.subheadline).foregroundStyle(ink)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.85)
@@ -217,7 +222,7 @@ struct LiveLockCard: View {
         let tone: LiveTone = LiveTone(dark: scheme == .dark)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                LivePortrait(size: 40)
+                LiveMascot(card: card, stale: stale, size: 48)
                 LiveLead(card: card, stale: stale, tone: tone)
                 LiveSign(card: card, stale: stale, tone: tone, clock: 64).font(.title3.weight(.medium)).foregroundStyle(.secondary)
                     .dynamicTypeSize(...liveTextMost)
