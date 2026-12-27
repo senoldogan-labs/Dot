@@ -1369,10 +1369,10 @@ shows you a page the run writes in HTML, in the chat: a chart, a table, a diagra
 ranked list (item 2458), a short one too (item 2575): the run's reply is then a line or two that names it, and the page
 is a document, an h1 title, a summary of two lines, the line that matters in `<aside class="callout">` (a blue box) and
 the steps in `<ol class="steps">` (numbered on a thin line, each a bold title over its detail and links), which the
-page's default style draws. Since item 651 it is part of the answer: no title over it and no box round it, on the
-conversation's own ground, as wide as the conversation and as tall as the page (80 to 2,000 points; a longer one
-scrolls inside it). Dot Next shows the page where its event was recorded in the chat, also after a cold reopen, with a
-full-screen viewer (item 2028; the page loads from the paired Mac in a sandboxed web view with no key and no bridge).
+page's default style draws. In the chat it stands as a file does (item 4346): a card with its title where its event was
+recorded, also after a cold reopen, and a tap opens the page full screen (item 2028; it loads from the paired Mac, only
+then, in a sandboxed web view with no key and no bridge). Its words keep 16 points from the screen's sides: a page whose
+own words begin nearer the left edge, as those written before item 4346 do, is given the margin as it opens.
 It is painted in Dot Next's colours (item 2681): the theme chosen on the phone and the scheme on screen, the chart
 palette included, sent as CSS variables (`--background`, `--foreground`, `--accent`, `--text-*`, `--space-*`,
 `--radius*`, Dot's chart palette and others), and it takes the new ones when the theme or the system's scheme changes.

@@ -136,7 +136,7 @@ struct GalleryFileSheet: View {
 
     var body: some View {
         if item.source == .page, let page = ShownPage(id: item.sourceRef, title: item.name), let host = model.pageHost {
-            PageSurface(url: page.url(on: host), fittedHeight: nil, answer: nil) { EmptyView() }
+            PageSurface(url: page.url(on: host), answer: nil)
                 .inspectorSheet(title: item.name, close: close)
         } else if opensInQuickLook(item.name) {
             GalleryFilePreview(item: item, close: close)

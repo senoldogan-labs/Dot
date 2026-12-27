@@ -3,49 +3,48 @@ import SwiftUI
 import WebKit
 import os
 
+/// A page Dot made, as a file in the chat (item 4346): its mark and its name, and a tap opens it full size.
 struct ShownPageCard: View {
     let page: ShownPage
     /// Writes the words of a choice the owner tapped on the page (item 658) into the message box; nothing is sent.
     let answer: (String) -> Void
     @Environment(AppModel.self) private var model: AppModel
-    @State private var fullScreen: Bool = false
-    @State private var height: CGFloat = 160
+    @State private var open: Bool = false
 
     var body: some View {
         if let host: DaemonHost = model.pageHost {
-            let url: URL = page.url(on: host)
-            PageSurface(url: url, fittedHeight: $height, answer: nil) {
-                ZStack {
-                    Button {
-                        fullScreen = true
-                    } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.body)
-                            .frame(width: Metric.hit, height: Metric.hit)
-                            .background(Tone.card, in: rounded(Radius.inner))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                            .contentShape(Rectangle())
+            Button { open = true } label: {
+                HStack(spacing: Space.s) {
+                    Image(systemName: "doc.richtext")
+                        .font(.title3)
+                        .foregroundStyle(Tone.text)
+                        .frame(width: Metric.hit, height: Metric.hit)
+                        .background(Tone.card, in: rounded(Radius.inner))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: page.title).textRole(.body).foregroundStyle(Tone.text).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(String(localized: "Page", comment: "Library: VoiceOver names a row's kind"))
+                            .textRole(.label).foregroundStyle(Tone.secondary)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Tone.text)
-                    .accessibilityLabel(
-                        String(localized: "Full screen", comment: "Opens a page shown in the chat full screen")
-                    )
-                    .accessibilityHint(page.title)
-                    .accessibilityIdentifier("shownPage.open")
-                    // Beside the full-screen mark (item 2870): the page is put on the Saved list from here.
-                    SavePageButton(page: page)
-                        .padding(.trailing, Metric.hit + Space.xs)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Tone.secondary).accessibilityHidden(true)
                 }
+                .padding(Space.s)
+                .frame(maxWidth: 320, alignment: .leading)
+                .background(Tone.nested, in: rounded(Radius.bubble))
+                .contentShape(rounded(Radius.bubble))
             }
-            .fullScreenCover(isPresented: $fullScreen) {
-                FullScreenPage(page: page, url: url) { words in
-                    fullScreen = false
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("shownPage.open")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fullScreenCover(isPresented: $open) {
+                FullScreenPage(page: page, url: page.url(on: host)) { words in
+                    open = false
                     answer(words)
                 }
             }
-            .id(url)
         }
     }
 }
@@ -58,7 +57,7 @@ private struct FullScreenPage: View {
 
     var body: some View {
         NavigationStack {
-            PageSurface(url: url, fittedHeight: nil, answer: answer) { EmptyView() }
+            PageSurface(url: url, answer: answer)
                 .navigationTitle(page.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -81,14 +80,12 @@ private enum PageLoad: Equatable {
     case failed
 }
 
-/// The sandboxed page viewer: the chat's card and full screen use it, and so does a saved page's (item 2870). Full size
-/// (no fitted height) a link of the page opens in Safari's in-app view, as an answer's does, and a choice of the page
-/// goes to `answer`; where no chat stands behind the page there is none, and a tap on a choice does nothing.
-struct PageSurface<Overlay: View>: View {
+/// The sandboxed page viewer, full size: a page of the chat, a saved one (item 2870) and one of the gallery. A link of the
+/// page opens in Safari's in-app view, as an answer's does, and a choice of the page goes to `answer`; where no chat
+/// stands behind the page there is none, and a tap on a choice does nothing.
+struct PageSurface: View {
     let url: URL
-    let fittedHeight: Binding<CGFloat>?
     let answer: ((String) -> Void)?
-    @ViewBuilder let overlay: () -> Overlay
     @State private var load: PageLoad = .loading
     @State private var attempt: Int = 0
     @State private var openedLink: OpenedLink?
@@ -96,16 +93,6 @@ struct PageSurface<Overlay: View>: View {
     @Environment(\.appTheme) private var theme: AppTheme
     @Environment(\.colorSchemeContrast) private var contrast: ColorSchemeContrast
     @Environment(\.dynamicTypeSize) private var type: DynamicTypeSize
-
-    init(
-        url: URL, fittedHeight: Binding<CGFloat>?, answer: ((String) -> Void)?,
-        @ViewBuilder overlay: @escaping () -> Overlay
-    ) {
-        self.url = url
-        self.fittedHeight = fittedHeight
-        self.answer = answer
-        self.overlay = overlay
-    }
 
     var body: some View {
         Group {
@@ -123,23 +110,14 @@ struct PageSurface<Overlay: View>: View {
                 .padding(Space.s)
             } else {
                 PageWebView(
-                    url: url, height: fittedHeight, load: $load,
+                    url: url, load: $load,
                     tokens: ShownPageStyle.rule(scheme: scheme, theme: theme, contrast: contrast, type: type), tapped: tapped
                 )
                 .id(attempt)
-                .allowsHitTesting(fittedHeight == nil)
-                .accessibilityHidden(fittedHeight != nil)
-                .frame(height: fittedHeight?.wrappedValue)
-                .overlay {
-                    if load == .loading {
-                        ProgressView()
-                    } else {
-                        overlay()
-                    }
-                }
+                .overlay { if load == .loading { ProgressView() } }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: fittedHeight == nil ? .infinity : nil)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Tone.ground)
         .sheet(item: $openedLink) { link in SafariSheet(url: link.url).ignoresSafeArea() }
     }
@@ -152,11 +130,9 @@ struct PageSurface<Overlay: View>: View {
     }
 }
 
-/// SwiftUI creates the web view only when the lazy transcript row is realised. Its stable identity lets WebKit keep
-/// its document through scrolls, transcript updates and theme changes; only an explicit retry creates it again.
+/// Its stable identity lets WebKit keep its document through theme changes; only an explicit retry creates it again.
 private struct PageWebView: UIViewRepresentable {
     let url: URL
-    let height: Binding<CGFloat>?
     @Binding var load: PageLoad
     /// The phone's look as the page's CSS variables (item 2681), painted into its own `#dot-theme` style.
     let tokens: String
@@ -164,7 +140,7 @@ private struct PageWebView: UIViewRepresentable {
     @Environment(\.colorScheme) private var scheme: ColorScheme
 
     func makeCoordinator() -> PageNavigation {
-        PageNavigation(url: url, height: height, load: $load, tokens: tokens, tapped: tapped)
+        PageNavigation(url: url, load: $load, tokens: tokens, tapped: tapped)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -180,29 +156,20 @@ private struct PageWebView: UIViewRepresentable {
                 source: ShownPageStyle.script(rule: tokens), injectionTime: .atDocumentEnd, forMainFrameOnly: true,
                 in: .defaultClient))
         let content: WKUserContentController = configuration.userContentController
-        if height == nil {
-            // Read in the same isolated world: a page's scripts can neither send a tap nor see that it is heard.
-            content.add(context.coordinator, contentWorld: .defaultClient, name: PageTap.handler)
+        // Read in the same isolated world: a page's scripts can neither send a tap nor see that it is heard.
+        content.add(context.coordinator, contentWorld: .defaultClient, name: PageTap.handler)
+        for source in [PageTap.script, Self.sides] {
             content.addUserScript(
-                WKUserScript(source: PageTap.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
-        } else {
-            content.add(context.coordinator, contentWorld: .defaultClient, name: "dotPageHeight")
-            content.addUserScript(
-                WKUserScript(
-                    source: Self.measurement, injectionTime: .atDocumentEnd, forMainFrameOnly: true,
-                    in: .defaultClient))
+                WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         }
         let web: WKWebView = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.isOpaque = false
         web.backgroundColor = .clear
-        web.scrollView.isScrollEnabled = height == nil
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
-        // The card's web view stays in the tree under the full-screen viewer, so both hold the page's links: the
-        // viewer's own is named for the tests that act inside it.
-        web.accessibilityIdentifier = height == nil ? "shownPage.viewer" : "shownPage.card"
+        web.accessibilityIdentifier = "shownPage.viewer"
         context.coordinator.open(in: web)
         return web
     }
@@ -217,33 +184,40 @@ private struct PageWebView: UIViewRepresentable {
     static func dismantleUIView(_ web: WKWebView, coordinator: PageNavigation) {
         web.navigationDelegate = nil
         web.uiDelegate = nil
-        for name in ["dotPageHeight", PageTap.handler] {
-            web.configuration.userContentController.removeScriptMessageHandler(forName: name, contentWorld: .defaultClient)
-        }
+        web.configuration.userContentController.removeScriptMessageHandler(forName: PageTap.handler, contentWorld: .defaultClient)
         web.stopLoading()
     }
 
-    // The page's inner height, within bounds. Coalesce layout notifications and stop sending once capped.
-    // This script and its numeric-only channel live in WebKit's isolated client world, out of reach of page scripts.
-    private static let measurement: String = """
+    /// Keeps a page's words off the screen's edges (item 4346): a page written for the chat's own column has no margin of
+    /// its own. Where its words begin is read from the layout, so a row that slides in is not taken for one at the edge,
+    /// and a page with a margin is left as it is. Read again once the page's scripts have drawn.
+    private static let sides: String = """
         (() => {
-            const root = document.documentElement;
-            let seen = 0;
-            let queued = false;
-            const observer = new ResizeObserver(() => {
-                if (queued) return;
-                queued = true;
-                requestAnimationFrame(() => {
-                    queued = false;
-                    const size = root.scrollHeight > root.clientHeight ? root.scrollHeight : root.getBoundingClientRect().height;
-                    const height = Math.min(2000, Math.max(80, Math.ceil(size)));
-                    if (height === seen) return;
-                    seen = height;
-                    window.webkit.messageHandlers.dotPageHeight.postMessage(height);
-                });
-            });
-            observer.observe(root);
-            if (document.body) observer.observe(document.body);
+            const edge = \(Int(Space.gutter));
+            const start = (element) => {
+                const own = getComputedStyle(element);
+                let left = parseFloat(own.paddingLeft) + element.clientLeft;
+                for (let at = element; at instanceof HTMLElement; at = at.offsetParent) left += at.offsetLeft;
+                return left;
+            };
+            const keep = () => {
+                const body = document.body;
+                const words = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+                let nearest = edge;
+                for (let looked = 0; looked < 500 && words.nextNode(); looked += 1) {
+                    const holder = words.currentNode.parentElement;
+                    if (words.currentNode.data.trim() === "" || !(holder instanceof HTMLElement) || holder.offsetWidth === 0) continue;
+                    const left = start(holder);
+                    if (left >= 0) nearest = Math.min(nearest, left);
+                }
+                if (nearest >= edge) return;
+                const own = getComputedStyle(body);
+                body.style.setProperty("box-sizing", "border-box", "important");
+                for (const [side, has] of [["padding-left", own.paddingLeft], ["padding-right", own.paddingRight]])
+                    body.style.setProperty(side, `${parseFloat(has) + edge - nearest}px`, "important");
+            };
+            keep();
+            window.addEventListener("load", keep);
         })();
         """
 }
@@ -257,7 +231,6 @@ private final class PageNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
     private static let logger: Logger = Logger(
         subsystem: "dev.dotagent.phone.next", category: "shown-page")
     private let url: URL
-    private let height: Binding<CGFloat>?
     private let load: Binding<PageLoad>
     private var tokens: String
     private let tapped: (PageTap) -> Void
@@ -267,9 +240,8 @@ private final class PageNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
     /// The accepted document finished loading, so its `#dot-theme` style exists to paint.
     private var finished: Bool = false
 
-    init(url: URL, height: Binding<CGFloat>?, load: Binding<PageLoad>, tokens: String, tapped: @escaping (PageTap) -> Void) {
+    init(url: URL, load: Binding<PageLoad>, tokens: String, tapped: @escaping (PageTap) -> Void) {
         self.url = url
-        self.height = height
         self.load = load
         self.tokens = tokens
         self.tapped = tapped
@@ -400,15 +372,7 @@ private final class PageNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
     func userContentController(
         _ controller: WKUserContentController, didReceive message: WKScriptMessage
     ) {
-        guard accepted, message.frameInfo.isMainFrame else { return }
-        if message.name == PageTap.handler {
-            if let tap: PageTap = PageTap.read(message.body) { tapped(tap) }
-            return
-        }
-        guard let measured: Double = message.body as? Double, measured.isFinite,
-            let height: Binding<CGFloat> = height
-        else { return }
-        let fitted: CGFloat = min(2000, max(80, measured.rounded(.up)))
-        if fitted != height.wrappedValue { height.wrappedValue = fitted }
+        guard accepted, message.frameInfo.isMainFrame, let tap: PageTap = PageTap.read(message.body) else { return }
+        tapped(tap)
     }
 }

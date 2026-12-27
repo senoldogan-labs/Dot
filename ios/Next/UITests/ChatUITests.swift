@@ -628,10 +628,10 @@ final class ChatUITests: XCTestCase {
         }
     }
 
-    /// A stored page loads in place, fits its content and opens with the same sandbox full screen, where its choices and
-    /// links can be tapped.
+    /// A page stands in the chat as a card with its title and opens sandboxed, full screen, where its words keep off the
+    /// screen's edge and its choices and links can be tapped.
     @MainActor
-    func testAShownPageFitsTheConversationAndOpensFullScreen() throws {
+    func testAShownPageStandsAsACardAndOpensFullScreen() throws {
         let listener: NWListener = try shownPageFixture()
         defer { listener.cancel() }
         let port: NWEndpoint.Port = try XCTUnwrap(listener.port)
@@ -644,10 +644,8 @@ final class ChatUITests: XCTestCase {
         app.launch()
         let card: XCUIElement = app.buttons["shownPage.open"]
         XCTAssertTrue(card.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertEqual(card.label, "Tam ekran")
-        // The initial 160 pt placeholder fits to 184 pt after the page has laid itself out.
-        let fitted: NSPredicate = NSPredicate { _, _ in abs(card.frame.height - 184) <= 1 }
-        wait(for: [expectation(for: fitted, evaluatedWith: nil)], timeout: 10)
+        XCTAssertTrue(card.label.contains("Sales by month") && card.label.contains("Sayfa"), card.label)
+        XCTAssertFalse(app.webViews.firstMatch.exists, "the page is not drawn in the chat")
         card.tap()
 
         let close: XCUIElement = app.buttons["shownPage.close"]
@@ -656,13 +654,17 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Sales by month"].exists)
         let content: XCUIElement = app.webViews.staticTexts["Chart ready in the dark sandbox"]
         XCTAssertTrue(content.waitForExistence(timeout: 15), app.debugDescription)
-        // The card's own web view stays under the full-screen viewer with the same content: the taps are the viewer's.
+        // The fixture's page has no margin of its own, as the pages Dot wrote for the chat's column have none.
+        XCTAssertGreaterThanOrEqual(content.frame.minX, 16)
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "shown-page-open"
+        shot.lifetime = .keepAlways
+        add(shot)
         // A choice writes its words into the message box and sends nothing (items 658 and 3923).
         let viewer: XCUIElement = app.webViews["shownPage.viewer"].firstMatch
         viewer.buttons["Choose B"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertTrue(close.waitForNonExistence(timeout: 5), "the viewer closes")
-        XCTAssertEqual(card.frame.height, 184, accuracy: 1)
         let field: XCUIElement = app.descendants(matching: .any)["composer.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Option B")
@@ -689,7 +691,7 @@ final class ChatUITests: XCTestCase {
             <script>
               let isolated = false;
               try { localStorage.getItem("fixture"); } catch { isolated = true; }
-              const bridge = window.webkit?.messageHandlers?.dotPageHeight ?? window.webkit?.messageHandlers?.dotPageTap;
+              const bridge = window.webkit?.messageHandlers?.dotPageTap;
               const dark = matchMedia("(prefers-color-scheme: dark)").matches;
               document.getElementById("chart").textContent =
                 isolated && !bridge && dark ? "Chart ready in the dark sandbox" : "Chart check failed";
