@@ -31,6 +31,7 @@ from dotagent.config import AppConfig, McpServerConfig, load_config
 from dotagent.core.errors import McpError
 from dotagent.core.paths import ensure_layout, workspace_dir
 from dotagent.core.types import JsonObject
+from dotagent.mcp import connection as mcp_connection
 from dotagent.mcp import hub as mcp_hub
 from dotagent.mcp.connection import McpConnection
 from dotagent.mcp.hub import McpHub, ServerReport, inspect_servers, open_hub
@@ -728,6 +729,35 @@ async def test_a_missing_working_directory_is_named_rather_than_the_command(
     assert raised.value.message == "the working directory of the MCP server does not exist"
     assert raised.value.context["cwd"] == str(missing)
     assert "searched_path" not in raised.value.context
+
+
+async def test_an_unused_server_is_ended_and_the_next_call_starts_it_again(
+    login_env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4350: the servers stood open for as long as Dot ran, 235 MB of the owner's Mac, used or not."""
+    monkeypatch.setattr(mcp_connection, "_REST_AFTER_READS_S", 0.0)
+    connection: McpConnection = McpConnection(
+        _fixture_server("resting"), dict(login_env), {}, None, tmp_path, tmp_path / "mcp-resting.log"
+    )
+
+    async def pid(read_only: bool) -> int:
+        answer = await connection.call_tool("process_id", {}, read_only, UNSANDBOXED)
+        return int(answer.result.content[0].text)  # type: ignore[union-attr]  # the fixture answers in text
+
+    try:
+        first: int = await pid(True)
+        assert not await connection.rest(frozenset({"run_a"})), "run_a may count on what the server holds"
+        assert await pid(True) == first
+        assert not await connection.rest(frozenset({"run_a"}))
+        assert await connection.rest(frozenset({"run_b"})), "run_b began after its last use"
+        with pytest.raises(ProcessLookupError):
+            os.kill(first, 0)
+        assert not await connection.rest(frozenset()), "there is nothing left to end"
+        second: int = await pid(False)
+        assert second != first
+        assert not await connection.rest(frozenset()), "it was asked to act, and may still work at it"
+    finally:
+        await connection.close()
 
 
 # ------------------------------------------------------------------------------------------------- the command line

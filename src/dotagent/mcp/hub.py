@@ -38,6 +38,8 @@ _SHOWN_TOOL_NAMES: int = 60
 # stops without the ones that hang (items 4291, 4309): a server gets its one ending at the start of it, early
 # enough for the client's own escalation (some 4 s) to finish inside it, and no second one.
 _CLOSE_S: float = 9.0
+# How often the daemon looks for servers no run needs (item 4350).
+_REST_LOOK_S: float = 60.0
 
 
 @dataclass(frozen=True)
@@ -409,6 +411,10 @@ class McpHub:
         if connection is not None:
             await connection.close()
 
+    async def rest(self, at_work: frozenset[str]) -> None:
+        """End the servers no run needs now, their tools still offered (:meth:`McpConnection.rest`, item 4350)."""
+        await asyncio.gather(*(one.rest(at_work) for one in list(self._connections.values())))
+
     async def close(self) -> None:
         """End every server by one deadline, the opening and the connected side by side; one that hangs is given
         up on at the deadline and named with the seconds, so that what closes after the servers still closes
@@ -427,6 +433,14 @@ class McpHub:
             # Which of them hangs is not known here.
             starting: list[str] = [name for name in self._configs if name not in self._connections]
             log.warning("mcp_close_given_up", starting=starting, seconds=_CLOSE_S)
+
+
+async def rest_unused(hub: McpHub, at_work: Callable[[], Sequence[str]]) -> None:
+    """End the servers no run needs, one look a minute until cancelled; ``at_work`` names the runs at work (item
+    4350)."""
+    while True:
+        await asyncio.sleep(_REST_LOOK_S)
+        await hub.rest(frozenset(at_work()))
 
 
 def _failure(config: McpServerConfig, error: Exception) -> McpFailure:

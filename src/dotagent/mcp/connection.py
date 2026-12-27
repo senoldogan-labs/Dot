@@ -101,6 +101,10 @@ _HTTP_READ_TIMEOUT_S: float = 300.0
 # the server or the network may have dropped it meanwhile, and the calls sent on it would all fail at once.
 _QUIET_CHECK_S: float = 60.0
 _PING_TIMEOUT_S: float = 10.0
+# How long a server Dot starts stands unused, no run that used it at work any more, before it is ended (item 4350): one
+# that was only read from, and one that was asked to act, which may still work at it (a crawl in the background).
+_REST_AFTER_READS_S: float = 300.0
+_REST_AFTER_ACTS_S: float = 3600.0
 # Where a rejected call's error carries the requests for input the server made before it (item 2330).
 ELICITATIONS_FIELD: str = "elicitations"
 
@@ -393,6 +397,12 @@ class McpConnection:
         # The calls out to the server now, by a number of their own (item 2330): what a request for input is about.
         self._out: dict[int, _Out] = {}
         self._out_count: int = 0
+        # For :meth:`rest` (item 4350): when it was last used, whether it was asked to act since it started, and the
+        # runs that were at work at the look after its last use, any of which may count on what the server holds.
+        self._used_at: float = time.monotonic()
+        self._acted: bool = False
+        self._looked_at: float = 0.0
+        self._may_need_it: frozenset[str] = frozenset()
 
     @property
     def name(self) -> str:
@@ -658,7 +668,7 @@ class McpConnection:
                 "the MCP request could not be completed",
                 {**self._context(), "method": method, "error": truncate_middle(words, _SHOWN_CAUSE_CHARS)},
             ) from exc
-        live.answered_at = time.monotonic()
+        live.answered_at = self._used_at = time.monotonic()
         return result
 
     async def _list[P: _Page, T](
@@ -758,6 +768,7 @@ class McpConnection:
         key: int = self._out_count
         out: _Out = _Out(tool=name, read_only=read_only, heard=[])
         self._out[key] = out
+        self._acted = self._acted or not read_only
         try:
             result: CallToolResult = await live.client.call_tool(
                 name, arguments, read_timeout_seconds=self._config.call_timeout_s
@@ -788,8 +799,30 @@ class McpConnection:
             ) from exc
         finally:
             del self._out[key]
+            self._used_at = time.monotonic()
         live.answered_at = time.monotonic()
         return McpAnswer(result=result, elicitations=tuple(out.heard))
+
+    async def rest(self, at_work: frozenset[str]) -> bool:
+        """End the server when it stood unused long enough and none of the runs that may have used it is among those
+        ``at_work`` (item 4350); the next call starts it again. Whether it was ended. Only a server Dot starts: one
+        reached at a URL takes no memory here."""
+        now: float = time.monotonic()
+        if self._used_at >= self._looked_at:
+            self._may_need_it = at_work
+        self._looked_at = now
+        quiet_s: float = _REST_AFTER_ACTS_S if self._acted else _REST_AFTER_READS_S
+        if self._config.command is None or now - self._used_at < quiet_s or self._may_need_it & at_work:
+            return False
+        async with self._lock:
+            if self._out or not self._lives or time.monotonic() - self._used_at < quiet_s:
+                return False
+            resting: list[_Live] = list(self._lives.values())
+            self._lives.clear()
+            self._acted = False
+        await asyncio.gather(*(_release(live, self._config) for live in resting))
+        log.info("mcp_server_rests", server=self.name, unused_s=round(now - self._used_at))
+        return True
 
     async def close(self) -> None:
         """Release every session, one per sandbox."""
