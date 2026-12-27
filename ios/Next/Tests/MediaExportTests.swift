@@ -22,7 +22,7 @@ final class MediaExportTests: XCTestCase {
         }
         let png = try XCTUnwrap(image.pngData())
         let facts = FilePageSize(width: 48, height: 3200)
-        let result = try await FileContent.originalPages([facts, facts], named: "receipt.pdf") { _ in png }
+        let result = try await FileContent.originalPages([facts, facts], named: "receipt.pdf", shown: { _ in }) { _ in png }
         let file = try XCTUnwrap(result?.exportURL)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let document = try XCTUnwrap(PDFDocument(url: file))
@@ -53,14 +53,34 @@ final class MediaExportTests: XCTestCase {
         let valid = try XCTUnwrap(photo.pngData())
         let facts = FilePageSize(width: 8, height: 8)
         do {
-            _ = try await FileContent.originalPages([facts, facts], named: "two.pdf") { $0 == 1 ? valid : Data() }
+            _ = try await FileContent.originalPages([facts, facts], named: "two.pdf", shown: { _ in }) { $0 == 1 ? valid : Data() }
             XCTFail("missing a page must not produce a shareable PDF")
         } catch {
             XCTAssertTrue(String(describing: error).contains("page 2"), "a broken page is told as broken, not as too large: \(error)")
         }
         let many = [FilePageSize](repeating: facts, count: phonePdfPages + 1)
-        let tooMany = try await FileContent.originalPages(many, named: "long.pdf") { _ in valid }
+        let tooMany = try await FileContent.originalPages(many, named: "long.pdf", shown: { _ in }) { _ in valid }
         XCTAssertNil(tooMany?.exportURL, "a PDF over the limit is told as too large")
+    }
+
+    /// Item 4356: page 1 stood unseen until the last page had come.
+    func testAPageIsShownBeforeTheOnesAfterItHaveCome() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8), format: format).image { context in
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        let valid = try XCTUnwrap(photo.pngData())
+        let facts = FilePageSize(width: 8, height: 8)
+        var shown: [Int] = []
+        do {
+            _ = try await FileContent.originalPages([facts, facts], named: "two.pdf", shown: { shown.append($0.pageCount) }) {
+                $0 == 1 ? valid : Data()
+            }
+            XCTFail("the second page is broken")
+        } catch {
+            XCTAssertEqual(shown, [1])
+        }
     }
 
     /// Item 3690: a few pages are on their way at once, and the document has them in their order whichever comes first.
@@ -76,7 +96,7 @@ final class MediaExportTests: XCTestCase {
         let sizes: [FilePageSize] = (1...6).map { FilePageSize(width: Double(8 * $0), height: Double(8 * $0)) }
         var now: Int = 0
         var most: Int = 0
-        let result = try await FileContent.originalPages(sizes, named: "six.pdf") { number in
+        let result = try await FileContent.originalPages(sizes, named: "six.pdf", shown: { _ in }) { number in
             now += 1
             most = max(most, now)
             // The odd ones come later than the page after them.
