@@ -717,6 +717,10 @@ search_order = []
 # "json"). Empty: no SearXNG rung. The usual case is a loopback instance such as http://127.0.0.1:8888; it is trusted
 # configuration, so allow_private_hosts does not apply to it.
 searxng_url = ""
+# Exa's free search (item 4349): no key, no account, a few searches at a time; the query goes to Exa. Off until you turn
+# it on, on the card Dot shows once under a search in a chat or in Settings › Web search. With EXA_API_KEY set, "exa" is
+# Exa's own API whatever this says.
+exa_free = false
 # The Anthropic rung (the API's own web search, relayed by [models] search; $10 per 1,000 searches plus the tokens,
 # documented 2026-10) joins the auto ladder when ANTHROPIC_API_KEY is set: "auto" puts it after Ollama's free search,
 # "first" before it, "off" leaves it out. A named search_backend = "anthropic" uses it alone.

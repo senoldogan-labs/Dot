@@ -11401,6 +11401,17 @@
         }
       }
     },
+    "Free Exa search": {
+      "comment": "Web search: Exa's search without an account or a key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ücretsiz Exa araması"
+          }
+        }
+      }
+    },
     "Free mode": {
       "comment": "Access state: free mode is on, no task asks anything but a payment",
       "localizations": {
@@ -15963,6 +15974,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inde oturum açılmış bir hesap yok."
+          }
+        }
+      }
+    },
+    "No account needed. What Dot searches for goes to Exa.": {
+      "comment": "Web search: what turning on Exa's free search means",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hesap gerekmez. Dot'un aradığı kelimeler Exa'ya gider."
           }
         }
       }

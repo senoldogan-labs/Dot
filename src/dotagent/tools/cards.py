@@ -268,7 +268,18 @@ class Products[Item](FrozenModel):
 
 # Literal kinds make the alternatives exclusive while keeping the exported tool schema on anyOf.
 type Card = Post[ImagePath, WorkspaceImage] | Chart | Products[Product] | Action
-type ShownCard = Post[str, StoredImage] | Chart | Products[ShownProduct] | Action
+
+
+class TurnOn(FrozenModel):
+    """Something Dot can do once the owner turns it on, as a card with one button (item 4349). Dot shows it, never the
+    model: it is no card of ``show_cards``, and the button calls the setting's own route with the phone's key."""
+
+    kind: Literal["action"]
+    action: Literal["turn_on"]
+    target: Literal["exa_free"]
+
+
+type ShownCard = Post[str, StoredImage] | Chart | Products[ShownProduct] | Action | TurnOn
 
 
 class ShowCardsArgs(ToolArgs):

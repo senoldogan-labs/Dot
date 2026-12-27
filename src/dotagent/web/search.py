@@ -28,6 +28,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.text import redact_secrets
 from dotagent.core.types import FrozenModel
 from dotagent.web.client import ACCEPT_ENCODING, WebClient, read_capped
+from dotagent.web.exa_free import search_exa_free
 from dotagent.web.keyed import (
     SEARCH_KEYS,
     WebResearchSearch,
@@ -573,6 +574,15 @@ def engine_attempts(
         **_keyed_attempts(client, keys),
         "web_research": _web_research_attempt(web_research),
     }
+
+
+def with_free_exa(client: WebClient, attempts: Mapping[SearchEngine, Attempt]) -> dict[SearchEngine, Attempt]:
+    """``attempts`` with Exa asked without a key (item 4349), for an owner who turned it on and saved no key."""
+
+    async def free(query: str, max_results: int) -> tuple[SearchHit, ...]:
+        return await search_exa_free(client, query, max_results)
+
+    return {**attempts, "exa": free}
 
 
 _KEYED: Mapping[SearchEngine, Callable[[WebClient, str, str, int], Awaitable[tuple[SearchHit, ...]]]] = {

@@ -49,7 +49,7 @@ from dotagent.mcp.types import McpTool, ToolHints
 from dotagent.policy import paths as policy_paths
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, SwitchedSandbox
 from dotagent.policy.types import Flag
-from dotagent.runtime import _tool_groups
+from dotagent.runtime import SearchKeys, _tool_groups
 from dotagent.scheduler.plans import UNSET_OPTIONS
 from dotagent.tools.base import PreparedCall, RegisteredTool
 from dotagent.tools.context import ToolContext
@@ -444,7 +444,7 @@ class World:
             ),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),
             schedule_zone=ZoneInfo("UTC"),
-            search_keys=SimpleNamespace(order=(), keyed={}),
+            search_keys=SearchKeys(ollama=False, anthropic=False),
             builtin_names=frozenset(),
             search_key_present=lambda *_args: True,
             anthropic_key_present=lambda *_args: True,

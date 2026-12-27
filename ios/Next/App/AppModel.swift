@@ -235,10 +235,10 @@ final class AppModel {
 
     var pageHost: DaemonHost? {
         #if DEBUG
-            if let address: String = UserDefaults.standard.string(forKey: "DotNextPageFixtureHost"),
-                fixtureMac != nil
-            {
-                return parseLoopbackDaemonHost(address)
+            // A scene with no server of its own still shows a page's card; only the opened page needs one.
+            if fixtureMac != nil {
+                return parseLoopbackDaemonHost(
+                    UserDefaults.standard.string(forKey: "DotNextPageFixtureHost") ?? "http://127.0.0.1:9")
             }
         #endif
         return host

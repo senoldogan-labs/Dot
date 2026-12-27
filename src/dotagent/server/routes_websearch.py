@@ -11,7 +11,7 @@ from fastapi import APIRouter
 from pydantic import ValidationError
 
 from dotagent.config import WebConfig
-from dotagent.config_edit import set_search_order
+from dotagent.config_edit import set_exa_free, set_search_order
 from dotagent.core.errors import InvalidValueError, NotFoundError, WebError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import config_path, env_file_path
@@ -24,7 +24,7 @@ from dotagent.server.views import KeyRequest
 from dotagent.tools.web import web_research_runs, web_research_search
 from dotagent.web.keyed import SEARCH_KEYS
 from dotagent.web.ladder import SEARCH_ENGINES, SearchEngine
-from dotagent.web.search import AnthropicSearch, engine_attempts, search_ladder
+from dotagent.web.search import AnthropicSearch, engine_attempts, search_ladder, with_free_exa
 from dotagent.web.types import SearchHit
 
 log = get_logger(__name__)
@@ -95,10 +95,16 @@ class WebSearchView(FrozenModel):
 
     saved: bool
     engines: tuple[SearchEngineView, ...]
+    # Whether Exa is asked without a key (item 4349), which the owner turns on.
+    exa_free: bool
 
 
 class SearchOrderRequest(FrozenModel):
     order: list[SearchEngine]
+
+
+class ExaFreeRequest(FrozenModel):
+    on: bool
 
 
 class SearchTryView(FrozenModel):
@@ -112,7 +118,7 @@ class SearchTryView(FrozenModel):
 def _needs(ctx: ServerContext, engine: SearchEngine) -> str | None:
     """What ``engine`` lacks to answer now, or ``None``."""
     config = ctx.runtime.config
-    if engine in SEARCH_KEYS and engine not in ctx.runtime.search_keys.keyed:
+    if engine in SEARCH_KEYS and engine not in ctx.runtime.search_keys.answering:
         return LACKS_KEY
     if engine == "ollama" and not ctx.runtime.search_key_present:
         return LACKS_OLLAMA_KEY.format(name=config.providers.ollama.api_key_env)
@@ -142,7 +148,7 @@ def _order_now(ctx: ServerContext) -> tuple[SearchEngine, ...]:
         ctx.runtime.browser.human_like,
         bool(config.web.searxng_url),
         (),
-        keys.keyed,
+        keys.answering,
         web_research_runs(ctx.runtime),
     )
 
@@ -175,6 +181,7 @@ def _view_now(ctx: ServerContext) -> WebSearchView:
             *(_view_of(ctx, engine, True) for engine in order),
             *(_view_of(ctx, engine, False) for engine in rest),
         ),
+        exa_free=ctx.runtime.search_keys.exa_free,
     )
 
 
@@ -190,6 +197,19 @@ async def _set_order(ctx: ServerContext, request: SearchOrderRequest) -> WebSear
     await asyncio.to_thread(set_search_order, config_path(), list(checked))
     ctx.runtime.search_keys.order = tuple(checked)
     log.info("search_order_set", order=list(checked))
+    return await asyncio.to_thread(_view_now, ctx)
+
+
+async def _set_exa_free(ctx: ServerContext, on: bool) -> WebSearchView:
+    keys = ctx.runtime.search_keys
+    await asyncio.to_thread(set_exa_free, config_path(), on)
+    keys.exa_free = on
+    # An order of the owner's that lacks Exa would leave it unasked, whatever the switch says.
+    if on and keys.order and "exa" not in keys.order:
+        order: tuple[SearchEngine, ...] = (*keys.order, "exa")
+        await asyncio.to_thread(set_search_order, config_path(), list(order))
+        keys.order = order
+    log.info("exa_free_set", on=on)
     return await asyncio.to_thread(_view_now, ctx)
 
 
@@ -254,6 +274,8 @@ async def _try_engine(ctx: ServerContext, engine: SearchEngine) -> SearchTryView
         # No run asks this try: the hub's own sandbox (item 3769).
         web_research_search(ctx.runtime, ctx.runtime.mcp.sandbox) if engine == "web_research" else None,
     )
+    if ctx.runtime.search_keys.exa_free and "exa" not in keys:
+        attempts = with_free_exa(ctx.runtime.web, attempts)
     started: float = time.monotonic()
     try:
         hits: tuple[SearchHit, ...] = await attempts[engine](_TRY_QUERY, _TRY_RESULTS)
@@ -289,6 +311,11 @@ def websearch_router(ctx: ServerContext) -> APIRouter:
     async def set_order(request: SearchOrderRequest) -> WebSearchView:
         """Keep ``order`` as the engines web_search asks, in turn; an empty order is refused."""
         return await _set_order(ctx, request)
+
+    @router.put("/web/search/exa-free")
+    async def switch_exa_free(request: ExaFreeRequest) -> WebSearchView:
+        """Ask Exa without a key, or stop: the owner's own switch, from the next search on (item 4349)."""
+        return await _set_exa_free(ctx, request.on)
 
     @router.post("/web/search/keys/{engine}")
     async def save_key(engine: SearchEngine, request: KeyRequest) -> WebSearchView:

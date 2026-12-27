@@ -1910,9 +1910,19 @@ async def test_the_search_engines_are_ordered_and_a_search_apis_key_is_saved_and
         assert "tavily" not in runtime.search_keys.keyed
         assert (await client.delete("/api/web/search/keys/tavily")).status_code == 404
         assert (await client.post("/api/web/search/keys/brave", json={"value": "none"})).status_code == 404
+
+        # Exa without a key (item 4349): off until the owner turns it on, which puts it in an order that lacks it.
+        assert ordered.json()["exa_free"] is False
+        free: httpx.Response = await client.put("/api/web/search/exa-free", json={"on": True})
+        assert free.status_code == 200 and free.json()["exa_free"] is True, free.text
+        assert [row["engine"] for row in free.json()["engines"] if row["on"]] == ["duckduckgo", "brave", "exa"]
+        assert next(row for row in free.json()["engines"] if row["engine"] == "exa")["ready"] is True
+        assert load_config(config).web.exa_free is True and runtime.search_keys.exa_free
+        assert (await client.put("/api/web/search/exa-free", json={"on": False})).json()["exa_free"] is False
     finally:
         await asyncio.to_thread(config.write_text, before, encoding="utf-8")
         runtime.search_keys.order = ()
+        runtime.search_keys.exa_free = False
 
 
 async def test_the_speed_and_daily_numbers_are_read_for_the_windows_they_offer(client: httpx.AsyncClient) -> None:

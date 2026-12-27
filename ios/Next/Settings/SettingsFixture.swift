@@ -469,6 +469,7 @@
                     #"{"addresses":["https://macbook-air.tail0a1b2.ts.net/"],"tailnet":{"installed":true,"running":true,"name":"macbook-air.tail0a1b2.ts.net","served":true,"reached":true,"written":true,"problem":null},"keep_awake":false}"#
                 )
             case ("GET", "/api/web/search"): return (200, webSearch(["web_research", "brave_api"]))
+            case ("PUT", "/api/web/search/exa-free"): return (200, webSearch(["web_research", "brave_api"]).replacingOccurrences(of: #""exa_free":false"#, with: #""exa_free":true"#))
             case ("PUT", "/api/web/search/order"): return (200, webSearch(["brave_api", "web_research"]))
             case ("POST", "/api/web/search/keys/brave_api"), ("DELETE", "/api/web/search/keys/brave_api"): return (200, webSearch(["web_research", "brave_api"]))
             case ("POST", let route) where route.hasPrefix("/api/web/search/try/"):
@@ -907,7 +908,7 @@
                 return #"{"engine":"\#(name)","label":"\#(label)","about":"\#(words)","on":\#(on),"ready":\#(name != "tavily"),"needs":\#(needs),"key_name":\#(keyName),"key_source":\#(set ? "\"env_file\"" : "null"),"key_saved":\#(set),"key_tail":"\#(set ? "8f2a" : "")"}"#
             }
             let rows: [String] = order.map { engine($0, true) } + ["web_research", "brave_api", "tavily"].filter { !order.contains($0) }.map { engine($0, false) }
-            return #"{"saved":true,"engines":[\#(rows.joined(separator: ","))]}"#
+            return #"{"saved":true,"engines":[\#(rows.joined(separator: ","))],"exa_free":false}"#
         }
 
         private var models: String {

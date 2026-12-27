@@ -190,6 +190,7 @@ class SearchKeys:
         anthropic: bool,
         keyed: frozenset[SearchEngine] = frozenset(),
         order: tuple[SearchEngine, ...] = (),
+        exa_free: bool = False,
     ) -> None:
         self.ollama: bool = ollama
         self.anthropic: bool = anthropic
@@ -198,6 +199,13 @@ class SearchKeys:
         # The order of web_search's engines that Settings › Web search keeps, as ``[web] search_order`` (empty: the
         # ladder of ``search_backend``); a new order holds from the next search, with no restart.
         self.order: tuple[SearchEngine, ...] = order
+        # Whether the owner turned on Exa's search without a key (``[web] exa_free``, item 4349).
+        self.exa_free: bool = exa_free
+
+    @property
+    def answering(self) -> frozenset[SearchEngine]:
+        """The search APIs that can be asked: those with a key, and Exa without one once the owner turned that on."""
+        return self.keyed | {"exa"} if self.exa_free else self.keyed
 
     async def read_keyed(self) -> None:
         """Read again which of the search APIs' keys are set."""
@@ -905,6 +913,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             anthropic=anthropic_key,
             keyed=await keyed_engines(),
             order=tuple(config.web.search_order),
+            exa_free=config.web.exa_free,
         )
         router.on_retire(partial(_refresh_search_key, config, search_keys))
         router.on_money_pause(MoneyTeller(bus))

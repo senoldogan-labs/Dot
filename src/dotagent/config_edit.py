@@ -75,7 +75,7 @@ type ReconSetting = Literal["runs_add_scopes"]
 type ReactionsSetting = Literal["follow_ups", "good", "love", "wrong", "again", "explain", "hold"]
 type ServerSetting = Literal["reach", "keep_awake"]
 type ShellSetting = Literal["sandbox"]
-type WebSetting = Literal["search_order"]
+type WebSetting = Literal["search_order", "exa_free"]
 type SettingKey = (
     AgentSetting
     | AssistantSetting
@@ -328,6 +328,12 @@ def set_search_order(path: Path, order: list[str]) -> None:
     """Write ``[web] search_order``, the engines web_search asks in turn (item 655), into the config file at ``path``
     (see :func:`set_setting`); an empty list leaves the ladder to ``search_backend``."""
     set_setting(path, "web", "search_order", order)
+
+
+def set_exa_free(path: Path, on: bool) -> None:
+    """Write ``[web] exa_free``, whether Exa is asked without a key (item 4349), into the config file at ``path`` (see
+    :func:`set_setting`)."""
+    set_setting(path, "web", "exa_free", on)
 
 
 def set_memory_setting(path: Path, key: MemorySetting, value: bool) -> None:

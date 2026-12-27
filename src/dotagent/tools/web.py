@@ -46,6 +46,7 @@ from dotagent.policy.elements import looks_like_key
 from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.secrets import optional_secret
+from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.tools.base import (
     ALL_MODES,
     CallTraits,
@@ -60,6 +61,7 @@ from dotagent.tools.base import (
     ok,
 )
 from dotagent.tools.browser import checked_url, masked_tool
+from dotagent.tools.cards import TurnOn, emit_cards
 from dotagent.tools.context import ToolContext, mcp_run_sandbox
 from dotagent.tools.files import read_flags, resolve_path
 from dotagent.tools.schema import tool_parameters_schema
@@ -82,16 +84,26 @@ from dotagent.web.extract import Extraction, FieldSpec, extract
 from dotagent.web.keyed import SEARCH_KEYS, WebResearchSearch
 from dotagent.web.ladder import SearchEngine, SearchOutcome
 from dotagent.web.pdf import pdf_to_text_cut, pdf_to_text_within
-from dotagent.web.search import AnthropicSearch, ReadPage, engine_attempts, search, search_ladder
+from dotagent.web.search import (
+    AnthropicSearch,
+    Attempt,
+    ReadPage,
+    engine_attempts,
+    search,
+    search_ladder,
+    with_free_exa,
+)
 from dotagent.web.text import DocumentKind, ReadablePage, decode_body, document_kind, html_to_text
 from dotagent.web.types import REFUSED_STATUS, FetchedDocument, SearchHit
 
 if TYPE_CHECKING:
-    from dotagent.runtime import Runtime
+    from dotagent.runtime import Runtime, SearchKeys
 
 log = get_logger(__name__)
 
 _NONCE_BYTES: int = 8
+# Holds the run whose search showed the card of Exa's free search: it is shown once (item 4349).
+_EXA_OFFERED: str = "web.exa_free_offered"
 _HEADROOM_CHARS: int = 1200  # room next to the text for the header, the fence lines and the hints
 _SUMMARY_CHARS: int = 240
 _SHOWN_URL_CHARS: int = 200
@@ -750,6 +762,18 @@ async def _search_keys(ladder: tuple[SearchEngine, ...]) -> dict[SearchEngine, s
     return keys
 
 
+async def _offer_free_exa(ctx: ToolContext) -> None:
+    """Under the first search of a chat of the owner's: the card that turns on Exa's search without a key (item 4349),
+    once ever. It holds nothing up, and nobody is asked again: Settings › Web search has the switch."""
+    keys: SearchKeys = ctx.runtime.search_keys
+    if "exa" in keys.answering or await ctx.runtime.store.kv_get(_EXA_OFFERED) is not None:
+        return
+    if (await ctx.runtime.store.get_run(ctx.run_id)).source not in (UI_SOURCE, VOICE_SOURCE):
+        return
+    await ctx.runtime.store.kv_set(_EXA_OFFERED, ctx.run_id)
+    await emit_cards((TurnOn(kind="action", action="turn_on", target="exa_free"),), ctx)
+
+
 def _search_tool() -> RegisteredTool:
     def rungs(ctx: ToolContext) -> tuple[SearchEngine, ...]:
         config: AppConfig = ctx.runtime.config
@@ -760,7 +784,7 @@ def _search_tool() -> RegisteredTool:
             ctx.browser.human_like,
             bool(config.web.searxng_url),
             ctx.runtime.search_keys.order,
-            ctx.runtime.search_keys.keyed,
+            ctx.runtime.search_keys.answering,
             web_research_runs(ctx.runtime),
         )
 
@@ -787,21 +811,20 @@ def _search_tool() -> RegisteredTool:
             else None
         )
         relay: AnthropicSearch | None = await anthropic_relay(config) if "anthropic" in ladder else None
-        outcome: SearchOutcome = await search(
+        keys: dict[SearchEngine, str] = await _search_keys(ladder)
+        attempts: dict[SearchEngine, Attempt] = engine_attempts(
             ctx.runtime.web,
-            ladder,
-            engine_attempts(
-                ctx.runtime.web,
-                key,
-                relay,
-                _page_reader(ctx),
-                config.web.searxng_url or None,
-                await _search_keys(ladder),
-                web_research_search(ctx.runtime, mcp_run_sandbox(ctx)),
-            ),
-            args.query,
-            wanted,
+            key,
+            relay,
+            _page_reader(ctx),
+            config.web.searxng_url or None,
+            keys,
+            web_research_search(ctx.runtime, mcp_run_sandbox(ctx)),
         )
+        if ctx.runtime.search_keys.exa_free and "exa" not in keys:
+            attempts = with_free_exa(ctx.runtime.web, attempts)
+        outcome: SearchOutcome = await search(ctx.runtime.web, ladder, attempts, args.query, wanted)
+        await _offer_free_exa(ctx)
         if not outcome.hits:
             return ok(
                 f"No results for {_clip(args.query, _SHOWN_URL_CHARS)!r} from {outcome.engine}{skipped_note(outcome)}. "

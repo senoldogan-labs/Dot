@@ -67,7 +67,7 @@ _FTS_SHADOWS: tuple[str, ...] = ("_data", "_idx", "_content", "_docsize", "_conf
 KV_KEEP: frozenset[str] = frozenset({
     "channels.imessage", "channels.language", "look:dot", "oauth.accounts", "oauth.pending_revokes",
     "proactive.brief", "proactive.checkin", "proactive.defaults", "proactive.initiative", "proactive.watchers",
-    "vault.saved_keys",
+    "vault.saved_keys", "web.exa_free_offered",
 })  # fmt: skip
 KV_KEEP_PREFIXES: tuple[str, ...] = (
     "automation:", "phone.address_order.", "phone.live-start.", "phone.post_order.", "phone.private_preview.",
