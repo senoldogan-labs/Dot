@@ -58,11 +58,20 @@ targets:
           - "README.md"
       - path: Shared/DotFleetAttributes.swift
       - path: Shared/LiveCard.swift
+      - path: Shared/LiveMascot.swift
       - path: Shared/NoticeFace.swift
+      - path: Shared/PrivateTaskPreview.swift
       - path: Shared/DotNotice.png
         buildPhase: resources
-      - path: Shared/PrivateTaskPreview.swift
+      # What the Live Activity draws with, for the gallery of a debug build alone (item 4343).
+      - path: NextLiveActivity/Mascot.xcassets
+      - path: DotLook/Sources/DotLook/Resources/Icons.xcassets
+      - path: NextLiveActivity/DotBlink.ttf
+        buildPhase: resources
     settings:
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: Mascot.xcassets Icons.xcassets DotBlink.ttf
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.dotagent.phone.next
         PRODUCT_NAME: DotNext
@@ -161,9 +170,9 @@ targets:
     sources:
       - path: NextNotificationService
       - path: Shared/NoticeFace.swift
+      - path: Shared/PrivateTaskPreview.swift
       - path: Shared/DotNotice.png
         buildPhase: resources
-      - path: Shared/PrivateTaskPreview.swift
       - path: Next/Resources/Localizable.xcstrings
         buildPhase: resources
     settings:
@@ -201,6 +210,8 @@ targets:
       - path: NextLiveActivity
       - path: Shared/DotFleetAttributes.swift
       - path: Shared/LiveCard.swift
+      - path: Shared/LiveMascot.swift
+      - path: DotLook/Sources/DotLook/Resources/Icons.xcassets
       - path: Next/Resources/Localizable.xcstrings
         buildPhase: resources
     dependencies:
@@ -219,6 +230,8 @@ targets:
         CFBundleDevelopmentRegion: en
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts:
+          - DotBlink.ttf
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     # The widget reads from the app group whether it may draw a card's words (item 3725).

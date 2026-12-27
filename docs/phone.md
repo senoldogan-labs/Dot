@@ -240,7 +240,7 @@ socket in the new voice, with a ticket that joins the call, and the first closes
 the Mac refuses or does not confirm in 90 seconds leaves the call as it was (item 4331). The living backgrounds
 are drawn with `MeshGradient` and a `TimelineView` (`Components/CallBackdrop.swift`), pause when the app leaves the
 screen and stand still under Reduce Motion; over any but Plain the screen is dark and its words use the call's own light
-inks, with the state ring in the same ink. **Show Dot** (item 2844) is the third button of the call screen, a camera labelled *Show Dot* between Mute and End
+inks. **Show Dot** (item 2844) is the third button of the call screen, a camera labelled *Show Dot* between Mute and End
 (`Components/ShowDotView.swift`, `Components/ShowDotCamera.swift`, `Data/ShowDot.swift`): it asks for the camera on the
 first tap only (`NSCameraUsageDescription` says that the photo goes to the Mac and to the AI model of the chat's run), opens a
 capture view on the rear camera, and one photo is taken at the shutter. The photo goes at the size of any photo of a
@@ -878,7 +878,8 @@ so that nothing scrolls behind the title and the clock (item 3700). In a truly e
 nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
 "Syncing…" over it once the chat has loaded (item 3645; the spinner stands only while it loads); in every other
 state it stands in the header, so a chat that holds a message never shows no mascot anywhere (item 3605). Tap the header to open Dot's
-profile. The profile and call screen also show the mascot (item 3067).
+profile. The profile and call screen also show the mascot (item 3067), and so do the Live Activity and Dot's notifications
+(items 4343 and 4344).
 Dot is one character everywhere (item 4108). Wherever it stands as someone else than in those clips — its row in the
 chats list and in search, the pill of a chat, the `@` list and a mention's tag, a helper's or hand-off's line, the
 pairing screen, and the profile and the call with **Show Dot in chats** off — it is the mascot's round portrait: its head
@@ -1374,10 +1375,18 @@ them, and the Turkish alerts, is not yet on record.
 
 DotNext registers APNs and Live Activity tokens using its paired key and the existing phone routes. Its lock-screen
 card is about one task at a time (item 4336, `ios/Shared/LiveCard.swift`): one that waits for you, else the newest at
-work, else how the last one ended. It shows Dot's face, the task's name, what it does now in the phone's language and its
-clock, or a mark that it waits, is done or failed; two other tasks have a line each below, and the rest are counted. The
-closed Dynamic Island shows the face, and beside it the mark, the clock of a single task or how many work. Tapping it
-opens that task's chat. The daemon
+work, else how the last one ended. It shows the mascot, the task's name, what it does now in the phone's language with
+that step's icon and its clock, or a mark that it waits, is done or failed; two other tasks have a line each below, and the
+rest are counted. The closed Dynamic Island shows the mascot, and beside it the step's icon, amber when the task waits for
+you, and how many work when more than one does. Tapping it opens that task's chat.
+
+The mascot moves there as the task does (item 4343, `ios/Shared/LiveMascot.swift`): it thinks, looks through a glass, writes,
+jumps, juggles, waves for you. iOS plays no video in a Live Activity and runs no animation of an app's in one, but lets a
+timer's digits run on. So the mascot is nine pictures of each act, shown there and back eight a second, each cut out by two
+timers set in the font `DotBlink`, whose even digits are full squares and whose odd ones are empty. It holds still while the
+screen is dimmed (Always-On), under Reduce Motion, and once the Mac has not been heard for hours.
+`ios/Next/scripts/island_frames.swift` cuts the pictures from the mascot's clips and `ios/Next/scripts/blink_font.py` writes
+the font. The daemon
 updates the card and ends it when the last run ends. An end that APNs did not take (out of reach, busy, or its own
 fault) goes again every 30 seconds until it does; an end APNs refuses for good, such as a gone token, is not sent again.
 When the app is open and its live list shows no task at work, it ends a card none of whose rows started in the last

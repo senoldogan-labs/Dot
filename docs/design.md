@@ -14,7 +14,7 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
 - One typing sign: the three dots (`TypingDots`). While a run works, the live line is one quiet row: the face and
   the current activity (item 4127).
 - Dot is one character. Where it stands as someone it is the mascot: its clips in the chat's head, the empty chat, the
-  profile and the call, else its round portrait (`DotFace`). The disc with two eyes is only its sign: the app icon, the
+  profile and the call, moving pictures of them in the Live Activity, else its round portrait (`DotFace`). The disc with two eyes is only its sign: the app icon, the
   mark of the chats list's head and the mark beside a tool's words (item 4108).
 - An answer's words show once they are whole. With **Response streaming** on, they appear as they are written. While a
   task writes with streaming off, the live line says **Writing**; a whole message arrives as a bubble.

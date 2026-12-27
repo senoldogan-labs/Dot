@@ -14,7 +14,7 @@ struct NextLiveActivity: Widget {
             let card: LiveCard = LiveCard(state)
             let tone: LiveTone = LiveTone(dark: true)
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { LivePortrait(size: 40).padding(.leading, 4) }
+                DynamicIslandExpandedRegion(.leading) { LiveMascot(card: card, stale: context.isStale, size: 48) }
                 DynamicIslandExpandedRegion(.center) { LiveLead(card: card, stale: context.isStale, tone: tone) }
                 DynamicIslandExpandedRegion(.trailing) {
                     LiveSign(card: card, stale: context.isStale, tone: tone, clock: 58)
@@ -23,14 +23,14 @@ struct NextLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) { LiveOthers(card: card, limit: 2, tone: tone).padding(.horizontal, 4) }
             } compactLeading: {
-                LivePortrait(size: 24)
+                LiveMascot(card: card, stale: context.isStale, size: LiveMascot.small)
             } compactTrailing: {
-                LiveCompact(card: card, stale: context.isStale)
+                LiveCompact(card: card)
             } minimal: {
                 if card.mood == .waiting {
                     LiveSign(card: card, stale: context.isStale, tone: tone, clock: 0).dynamicTypeSize(...liveCompactMost)
                 } else {
-                    LivePortrait(size: 24)
+                    LiveMascot(card: card, stale: context.isStale, size: LiveMascot.small)
                 }
             }
             .keylineTint(card.mood == .waiting ? tone.warn : nil)
