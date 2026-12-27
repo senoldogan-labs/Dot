@@ -20,7 +20,7 @@ from dotagent.opencode import run as opencode
 from dotagent.runtime import Runtime
 from dotagent.server.sending import send_once
 from dotagent.store.db import Store
-from dotagent.store.models import RunRecord, SentClaim
+from dotagent.store.models import NO_PICKS, FollowUpOf, ModeAudit, QueuedMessage, RunRecord, SentClaim
 
 WORDS = "Keep this draft"
 KEY = "fixture-item-3979"
@@ -37,10 +37,14 @@ async def scene(tmp_path: Path) -> AsyncIterator[Scene]:
             thread.id, "Draft", "chat", "x", None, "ui", "off", "standard", None, "ask", False, None, None
         )
         manager = object.__new__(RunManager)
-        manager._runtime = cast(Runtime, SimpleNamespace(store=store, bus=SimpleNamespace(emit=AsyncMock())))
+        manager._runtime = cast(
+            Runtime, SimpleNamespace(store=store, bus=SimpleNamespace(emit=AsyncMock()), workspace=tmp_path)
+        )
         inbox = RunInbox()
         manager._handles = {
-            run.id: cast(RunHandle, SimpleNamespace(inbox=inbox, thread_id=thread.id, parent_run_id=None))
+            run.id: cast(
+                RunHandle, SimpleNamespace(run_id=run.id, inbox=inbox, thread_id=thread.id, parent_run_id=None)
+            )
         }
         yield path, store, manager, run, inbox
     finally:
@@ -175,6 +179,71 @@ async def test_a_steer_refused_by_an_ending_run_moves_the_queue_on(scene: Scene,
     assert follow.await_count == followed
     assert [row.text for row in await store.list_queued(run.thread_id)] == [WORDS]
     assert await store.queue_hold_reason(run.thread_id) is None
+
+
+async def _queued_words(store: Store, run: RunRecord, follow_up: FollowUpOf | None) -> QueuedMessage:
+    """A message of the chat's queue with its own choices, none of them the run's."""
+    return await store.add_queued(
+        run.thread_id,
+        WORDS,
+        (),
+        "task",
+        "x",
+        None,
+        "standard",
+        None,
+        NO_PICKS,
+        "yolo",
+        False,
+        None,
+        "ui",
+        follow_up,
+        mode_audit=ModeAudit(mode_asked="auto", mode_reason="default_task"),
+    )
+
+
+@pytest.mark.parametrize(
+    "follow_up",
+    [None, FollowUpOf(run_id="run_1", message="answer", reaction="wrong", context="[context]")],
+    ids=["message", "follow_up"],
+)
+async def test_a_queued_message_sent_on_survives_loss_of_the_process_inbox(
+    scene: Scene, follow_up: FollowUpOf | None
+) -> None:
+    """Item 4326: the queue's "Add to task" deleted the row and kept the words only in the inbox, so a daemon that
+    died before the run read them lost them."""
+    path, store, manager, run, inbox = scene
+    message = await _queued_words(store, run, follow_up)
+    with (
+        patch.object(manager, "_queue_changed", new_callable=AsyncMock),
+        patch.object(manager, "_delivered_from_queue", new_callable=AsyncMock),
+    ):
+        await manager.steer_queued(message.id)
+    assert await store.list_queued(run.thread_id) == []
+    assert inbox.first().sent_as == ("" if follow_up else message.id)
+    restarted = await Store.open(path, path.parent / "shots")
+    try:
+        assert await restarted.mark_interrupted_runs([]) == 1
+        assert await restarted.list_queued(run.thread_id) == [message]
+        assert await restarted.queue_hold_reason(run.thread_id) == "owner"
+    finally:
+        await restarted.close()
+
+
+async def test_a_queued_message_a_shut_inbox_refuses_goes_back_to_its_place_once(scene: Scene) -> None:
+    _, store, manager, run, inbox = scene
+    first = await _queued_words(store, run, None)
+    second = await _queued_words(store, run, None)
+    inbox.shutdown()
+    with (
+        patch.object(manager, "_follow_queue", new_callable=AsyncMock),
+        pytest.raises(RunConflict, match="not active"),
+    ):
+        await manager.steer_queued(first.id)
+    assert await store.list_queued(run.thread_id) == [first, second]
+    # Nothing was left kept for the run, so a restart queues no second copy.
+    assert await store.mark_interrupted_runs([]) == 1
+    assert await store.list_queued(run.thread_id) == [first, second]
 
 
 async def test_live_owner_is_not_recovered_by_another_store(scene: Scene) -> None:

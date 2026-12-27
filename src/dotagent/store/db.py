@@ -5523,6 +5523,36 @@ class Store:
 
         return await self._unit(statements)
 
+    async def admit_queued_steer(self, message_id: str, run_id: str) -> tuple[str, QueuedMessage]:
+        """Move a queued message, whole, to the words kept for the run ``run_id`` until it reads them, in one commit
+        (item 4326). Refused as :meth:`take_queued` and :meth:`admit_steer` refuse; returns the key and the message."""
+
+        async def statements() -> tuple[str, QueuedMessage]:
+            run = await self.get_run(run_id)
+            if run.parent_run_id is not None or run.status not in OCCUPIED_STATUSES:
+                raise RunConflict("the chat run is not active", {"run_id": run_id})
+            taken = await self._remove_taken(message_id)
+            key = f"{_PENDING_STEER}{run_id}:{taken.id}"
+            kept: JsonObject = taken.model_dump(mode="json")
+            if taken.mode_audit is not None:
+                # Left out of the model's dump, which is also what a page is sent.
+                kept["mode_audit"] = taken.mode_audit.model_dump(mode="json")
+            await self._db.execute("INSERT INTO kv(key, value) VALUES(?, ?)", (key, dumps_compact(kept)))
+            return key, taken
+
+        return await self._unit(statements)
+
+    async def return_queued_steer(self, key: str) -> None:
+        """Put a message of :meth:`admit_queued_steer` that its run did not take back where it was in the queue. Words
+        a recovery has queued in between are left where they are."""
+
+        async def statements() -> None:
+            rows = await self._all("DELETE FROM kv WHERE key = ? RETURNING value", (key,))
+            for row in rows:
+                await self._insert_queued(QueuedMessage.model_validate_json(str(row["value"])))
+
+        await self._unit(statements)
+
     async def queue_refused_steer(self, key: str) -> None:
         """Queue the words a live run's shut inbox refused, whose receipt another connection may have seen already. No
         hold is put on the queue: the run's own end decides it, as for any message queued while a run ends. Words a
@@ -7971,20 +8001,23 @@ class Store:
     async def take_queued(self, message_id: str) -> QueuedMessage:
         """Take a message out of its chat's queue as it is now, in one write, to send it to the run at work; one
         starting as its chat's next run is refused (``RunConflict``)."""
+        taken: QueuedMessage = await self._remove_taken(message_id)
+        await self._db.commit()
+        return taken
+
+    async def _remove_taken(self, message_id: str) -> QueuedMessage:
+        """The statements of :meth:`take_queued`, for the caller's transaction."""
         async with self._db.execute(
             "DELETE FROM queued_messages WHERE id = ? AND id NOT IN (SELECT message_id FROM queue_claims) RETURNING *",
             (message_id,),
         ) as cursor:
             row: aiosqlite.Row | None = await cursor.fetchone()
-        mode_audit: aiosqlite.Row | None = None
-        if row is not None:
-            mode_audit = await self._one(
-                "DELETE FROM kv WHERE key = ? RETURNING value", (f"{_QUEUE_MODE_KEY}{message_id}",)
-            )
-            await self._db.execute("DELETE FROM kv WHERE key = ?", (f"{_RESTART_DRAIN_KEY}{message_id}",))
-        await self._db.commit()
         if row is None:
             raise await self._not_waiting(message_id)
+        mode_audit: aiosqlite.Row | None = await self._one(
+            "DELETE FROM kv WHERE key = ? RETURNING value", (f"{_QUEUE_MODE_KEY}{message_id}",)
+        )
+        await self._db.execute("DELETE FROM kv WHERE key = ?", (f"{_RESTART_DRAIN_KEY}{message_id}",))
         return _queued(row, None if mode_audit is None else mode_audit["value"])
 
     @_writing

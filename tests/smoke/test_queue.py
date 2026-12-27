@@ -1022,15 +1022,15 @@ async def test_a_message_steered_as_its_run_ends_goes_back_and_starts_after_it(
     async with _session(login_env, model) as (runtime, manager):
         run: RunRecord = await _start(manager)
         message: QueuedMessage = await _queue(manager, run, SUMMARY, "yolo")
-        take = runtime.store.take_queued
+        take = runtime.store.admit_queued_steer
 
-        async def taken_as_the_run_ends(message_id: str) -> QueuedMessage:
-            taken: QueuedMessage = await take(message_id)
+        async def taken_as_the_run_ends(message_id: str, run_id: str) -> tuple[str, QueuedMessage]:
+            taken: tuple[str, QueuedMessage] = await take(message_id, run_id)
             await model.release()
             await _ended(manager, run.id)
             return taken
 
-        monkeypatch.setattr(runtime.store, "take_queued", taken_as_the_run_ends)
+        monkeypatch.setattr(runtime.store, "admit_queued_steer", taken_as_the_run_ends)
         async with _changes(runtime) as changes:
             with pytest.raises(RunConflict, match="no run works on the chat to steer"):
                 await manager.steer_queued(message.id)

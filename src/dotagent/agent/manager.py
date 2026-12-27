@@ -3172,6 +3172,7 @@ class RunManager:
         *,
         source: str = UI_SOURCE,
         follow_up: FollowUpOf | None = None,
+        pending_steer: str | None = None,
     ) -> None:
         """Hand the running agent a note about a reaction of the owner (item 586), which it reads before its next
         step as it reads a steer; the note says what the owner did and what that asks. It is Dot's words, not the
@@ -3196,6 +3197,7 @@ class RunManager:
                     owner_text=owner_text,
                     source=source,
                     follow_up=follow_up,
+                    pending_steer=pending_steer,
                 )
             )
         except asyncio.QueueShutDown as exc:
@@ -4776,10 +4778,11 @@ class RunManager:
         the queue; returns its chat. A chat where no run of this process works has none to steer, and a message starting
         as the chat's next run is refused, as is one queued with picks (item 318), which a run at work cannot take: it
         stays in the queue to start a run of its own. The message leaves the queue as it is before it is sent, so that
-        nothing starts, changes or removes it meanwhile, and goes back when the run ended in that moment. The follow-up
-        of a reaction (item 586) goes with what it follows up, as a note that vouches for nothing (:meth:`tell`). The
-        answer to a question or to a step kept for the owner goes only to a run that takes the answers of its task
-        (:meth:`_takes_answers_of`, items 2280 and 2298), as such an answer."""
+        nothing starts, changes or removes it meanwhile, goes back when the run ended in that moment, and stays in the
+        store until the run reads it (:meth:`_take_to_steer`). The follow-up of a reaction (item 586) goes with what
+        it follows up, as a note that vouches for nothing (:meth:`tell`). The answer to a question or to a step kept
+        for the owner goes only to a run that takes the answers of its task (:meth:`_takes_answers_of`, items 2280
+        and 2298), as such an answer."""
         store: Store = self._runtime.store
         message: QueuedMessage = await store.get_queued(message_id)
         if message.picks != NO_PICKS:
@@ -4800,7 +4803,7 @@ class RunManager:
         if working is None:
             raise RunConflict("no run works on the chat to steer", {"thread_id": message.thread_id})
         files: tuple[StoredAttachment, ...] = await load_attachments(self._runtime.workspace, message.attachments)
-        taken: QueuedMessage = await store.take_queued(message_id)
+        key, taken = await self._take_to_steer(message, asked)
         handle: RunHandle | None = self._active_on(taken.thread_id)
         try:
             if handle is None:
@@ -4824,7 +4827,7 @@ class RunManager:
                 # tap before its outward steps, marked before it can read the words.
                 if taken.source == VOICE_SOURCE:
                     await self._steered_by_voice(handle)
-                self.steer(handle.run_id, taken.text, files, source=taken.source, sent_as=taken.id)
+                self.steer(handle.run_id, taken.text, files, source=taken.source, sent_as=taken.id, pending_steer=key)
             else:
                 # The words of a reaction, sent on from the queue, are the owner's to send and the page draws them as
                 # their message (their press, of what they may have edited, leaves its line); but the reaction vouches
@@ -4837,15 +4840,27 @@ class RunManager:
                     files,
                     source=taken.source,
                     follow_up=taken.follow_up,
+                    pending_steer=key,
                 )
         except BaseException:
-            await uncancelled(self._put_back(taken))
+            await uncancelled(self._put_back(taken) if key is None else self._return_steer(key, taken.thread_id))
             raise
         # Delivered into the run at work: the typed words answer the chat's open cards now (item 2697), before the
         # pages are told the queue moved, as the run's end closes them before its own queue event.
         await self._delivered_from_queue(taken)
         await self._queue_changed(taken.thread_id, None, None, None)
         return taken.thread_id
+
+    async def _take_to_steer(self, message: QueuedMessage, asked: RunRecord | None) -> tuple[str | None, QueuedMessage]:
+        """Take ``message`` out of its queue for :meth:`steer_queued`. With the key it returns, the message stays in the
+        store until the run reads it, so that a daemon that dies meanwhile loses nothing (item 4326). The answer to a
+        card of the run ``asked`` goes its own way, and the thread of a delegated run keeps nothing for a queue: those
+        have no key."""
+        store: Store = self._runtime.store
+        holder: RunHandle | None = self._active_on(message.thread_id)
+        if asked is None and holder is not None and holder.parent_run_id is None:
+            return await store.admit_queued_steer(message.id, holder.run_id)
+        return None, await store.take_queued(message.id)
 
     async def send_queued_now(self, message_id: str) -> str:
         """Start a queued message as its chat's next run now, without waiting for the run at work (item 2106, the
@@ -4906,6 +4921,11 @@ class RunManager:
         without it; a run whose end is not stored yet moves the queue on itself, and finds it there."""
         await self._runtime.store.put_back_queued(message)
         await self._follow_ended(message.thread_id)
+
+    async def _return_steer(self, key: str, thread_id: str) -> None:
+        """:meth:`_put_back` for a message kept for the run that did not take it."""
+        await self._runtime.store.return_queued_steer(key)
+        await self._follow_ended(thread_id)
 
     async def _follow_ended(self, thread_id: str) -> None:
         """Move the queue of ``thread_id`` on as the end of its newest run does, for a message put in it as that run
