@@ -1544,10 +1544,10 @@ extension AppModel {
                     if phase.answerable { answeredAsks.removeAll { $0 == ask.id } }
                 } else if error.statusCode == 404 {
                     askPhases[ask.id] = .answeredElsewhere
-                } else if let code = error.statusCode {
-                    askPhases[ask.id] = .refused("HTTP \(code)")
                 } else {
-                    askPhases[ask.id] = .retry(String(describing: error))
+                    askPhases[ask.id] = error.statusCode.map { .refused("HTTP \($0)") } ?? .retry(String(describing: error))
+                    // The yes may never have reached the Mac (item 4332): only one it took is an answer given here.
+                    answeredAsks.removeAll { $0 == ask.id }
                 }
             }
         }
