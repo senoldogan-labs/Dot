@@ -601,7 +601,9 @@ draft you send from the conversation, in the account's own Drafts with `mail_dra
 ## MCP servers
 
 Dot can use tools, resources and prompts from [MCP](https://modelcontextprotocol.io) servers that it starts over
-stdio, or reaches over streamable HTTP or the older SSE transport. Add one `[[mcp]]` table per server to `config.toml`:
+stdio, or reaches over streamable HTTP or the older SSE transport. A server Dot starts is ended once no run needs it
+and it stood unused for five minutes, or for an hour when it was asked to act and may still work at it (item 4350): its
+tools are offered all the same, and the next call starts it again. Add one `[[mcp]]` table per server to `config.toml`:
 
 ```toml
 [[mcp]]

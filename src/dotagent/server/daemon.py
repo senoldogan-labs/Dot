@@ -43,6 +43,7 @@ from dotagent.health.deploy import check_after_deploy, check_daily_canary, check
 from dotagent.launchd import inspect_job, service_runs
 from dotagent.llm.price_list import keep_prices
 from dotagent.loop_watch import LoopWatch
+from dotagent.mcp.hub import rest_unused
 from dotagent.memory_watch import watch_memory
 from dotagent.notify.apns import ApnsSender, HttpTransport, apns_set, read_key
 from dotagent.notify.apns_watch import APNS_KINDS, ApnsWatch, wake_phones, watch_apns
@@ -588,8 +589,15 @@ def _log_memory_watch_end(task: asyncio.Task[None]) -> None:
     log.error("memory_watch_ended", error=repr(task.exception()))
 
 
+def _log_mcp_rest_end(task: asyncio.Task[None]) -> None:
+    if task.cancelled() or task.exception() is None:
+        return
+    log.error("mcp_rest_ended", error=repr(task.exception()))
+
+
 def _start_state_watches(cleanup: AsyncExitStack, runtime: Runtime, manager: RunManager, config: AppConfig) -> None:
-    """Watch external dotx commands, chat revisions, the daemon's own memory, backups, and free disk space."""
+    """Watch external dotx commands, chat revisions, the memory Dot takes, its unused servers, backups, and free disk
+    space."""
     watcher: asyncio.Task[None] = asyncio.create_task(manager.watch_commands(), name="dead-commands")
     _keep_task(cleanup, watcher, _log_watch_end)
     relay: asyncio.Task[None] = asyncio.create_task(manager.relay_elsewhere(), name="relay")
@@ -601,6 +609,8 @@ def _start_state_watches(cleanup: AsyncExitStack, runtime: Runtime, manager: Run
     _keep_task(cleanup, watch, _log_revision_watch_end)
     footprint: asyncio.Task[None] = asyncio.create_task(watch_memory(), name="memory-watch")
     _keep_task(cleanup, footprint, _log_memory_watch_end)
+    resting: asyncio.Task[None] = asyncio.create_task(rest_unused(runtime.mcp, manager.active_run_ids), name="mcp-rest")
+    _keep_task(cleanup, resting, _log_mcp_rest_end)
     if config.store.backup_every_hours > 0:
         backups: asyncio.Task[None] = asyncio.create_task(keep_backups(config.store, db_path()), name="backups")
         _keep_task(cleanup, backups, _log_backups_end)

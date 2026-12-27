@@ -18,7 +18,9 @@ small objects live there too: Python's own allocator kept a whole megabyte for o
 that had once grown stayed as large. The processes it starts inherit the first alone. Every ten minutes the daemon
 writes its footprint, the number Activity Monitor shows, to `dotx.log` (`daemon_memory`), and each time it has passed
 another 1024 MB also the kinds of object there are most of (`daemon_memory_high`; names and counts, nothing they
-hold). The libraries only some tools need are loaded by
+hold). Beside its own footprint stands the most that Dot and every program it started (its Chrome, the model's program
+of a run, the MCP servers) held together in those ten minutes, looked at twice a minute, and the largest by name (item
+4350). The libraries only some tools need are loaded by
 their first use, not by the daemon's start (item 729): the Word, Excel and PowerPoint readers with numpy and macOS's
 Vision (the text of a screenshot).
 
