@@ -150,6 +150,29 @@ final class ChatNewsTests: XCTestCase {
         XCTAssertEqual(says(at(["Looking."]), opened: false), [])
         XCTAssertEqual(says(at(["Looking."])), [], "the run was at work as the call began")
         XCTAssertNil(wordsLeft(of: "The 14:05.", after: "The 13:22."))
+        XCTAssertNil(wordsLeft(of: "Nothing was found.", after: "No."), "a word is whole")
+    }
+
+    /// What the check changed is read though the first answer took all that is read of one, or a tap cut it (item 4345).
+    func testAChangedAnswerIsReadUnderAPartOfItsOwn() {
+        func at(_ ready: String, _ replies: [String]) -> ChatPicture {
+            ChatPicture(
+                current: true, answers: [], asks: [], newest: 5, ready: ["b": ready], atWork: ["b"],
+                replies: ["b": replies.enumerated().map { SpokenReply(step: $0, markdown: $1) }])
+        }
+        func next(_ said: [String: CallSaid], _ picture: ChatPicture) -> (said: [String: CallSaid], lines: [CallLine], answered: Bool) {
+            callAnswers(said, picture: picture, answers: [], opened: true, quiet: false)
+        }
+        let writing = callAnswers([:], picture: ChatPicture(
+            current: true, answers: [], asks: [], newest: 5, ready: [:], atWork: ["b"], replies: ["b": [SpokenReply(step: 0, markdown: "One.")]]),
+            answers: [], opened: true, quiet: false)
+        let whole = next(writing.said, at("One. Two.", []))
+        XCTAssertEqual(whole.lines.map(\.part), writing.lines.map(\.part), "one answer, one measure")
+        let added = next(whole.said, at("One. Two.\n\nNot confirmed.", []))
+        XCTAssertEqual(added.lines.map(\.markdown), ["Not confirmed."])
+        let other = next(added.said, at("Three.", []))
+        XCTAssertEqual(other.lines.map(\.markdown), ["Three."])
+        XCTAssertEqual(Set((whole.lines + added.lines + other.lines).map(\.part)).count, 3)
     }
 
     /// Item 4337: a silent call goes on for an answer still checked, and ends beside a card or another task.

@@ -115,19 +115,24 @@ struct LiveSign: View {
     }
 }
 
+private var liveStaleWords: String {
+    String(localized: "Not up to date. Open Dot.", comment: "Live Activity: the Mac has sent no word for hours")
+}
+
 /// The right side of the closed Island: the icon of what the lead task does, coloured when it waits for the owner or
-/// failed, and how many work when more than one does.
+/// failed, and how many work when more than one does; nothing once the Mac has not been heard for hours.
 struct LiveCompact: View {
     let card: LiveCard
+    let stale: Bool
 
     var body: some View {
         let tone: LiveTone = LiveTone(dark: true)
         HStack(spacing: 4) {
-            if let lead = card.lead {
+            if let lead = card.lead, !stale {
                 LiveIcon(row: lead, size: 20)
                     .foregroundStyle(card.mood == .waiting ? tone.warn : card.mood == .failed ? tone.failure : .white)
             }
-            if card.mood == .working, card.more > 0 {
+            if card.mood == .working, card.more > 0, !stale {
                 Text(card.more + 1, format: .number).fontWeight(.semibold).monospacedDigit().foregroundStyle(.white)
             }
         }
@@ -137,6 +142,7 @@ struct LiveCompact: View {
     }
 
     private var words: String {
+        if stale { return liveStaleWords }
         guard card.mood == .working, card.more > 0 else { return card.lead.map(liveWords) ?? "" }
         return String(localized: "\(card.more + 1) tasks at work", comment: "Live Activity: VoiceOver, the number in the Dynamic Island")
     }
@@ -166,7 +172,7 @@ struct LiveLead: View {
     }
 
     private var words: String {
-        if stale { return String(localized: "Not up to date. Open Dot.", comment: "Live Activity: the Mac has sent no word for hours") }
+        if stale { return liveStaleWords }
         return card.lead.map(liveWords) ?? String(localized: "Starting…", comment: "Live Activity: waiting for the first task update")
     }
 

@@ -103,6 +103,8 @@ func freshNews(_ heard: ChatHeard, picture: ChatPicture) -> (heard: ChatHeard, a
 struct CallSaid: Equatable {
     /// The words of its answer, once one stood ready.
     var answer: String?
+    /// The part (`CallLine.part`) its newest words are read under.
+    var part: String = "answer"
     /// The words said of its replies while they were written, by reply (item 4345).
     var replies: [Int: String] = [:]
 }
@@ -134,11 +136,14 @@ func callAnswers(
         guard of.answer.map(callLines) != callLines(words) else { continue }
         let before: [(part: Int?, words: String)] = [(nil, of.answer ?? "")] + of.replies.sorted { $0.key > $1.key }.map { ($0.key, $0.value) }
         let begun = before.first { !$0.words.isEmpty && wordsLeft(of: words, after: $0.words) != nil }
+        // An answer goes on under the reply it began as. What the check changed later is read however long the first one was,
+        // and though a tap cut it.
+        if of.answer != nil { of.part += "'" } else if let step: Int = begun?.part { of.part = String(step) }
         of.answer = words
         now[run] = of
         answered = true
         let left: String = begun.flatMap { wordsLeft(of: words, after: $0.words) } ?? words
-        if !left.isEmpty { lines.append(CallLine(part: "\(run)/\(begun?.part.map(String.init) ?? "answer")", markdown: left, answers: true)) }
+        if !left.isEmpty { lines.append(CallLine(part: "\(run)/\(of.part)", markdown: left, answers: true)) }
     }
     for (run, replies) in picture.replies.sorted(by: { $0.key < $1.key }) where now[run]?.answer == nil {
         var of: CallSaid = now[run] ?? CallSaid()
@@ -172,8 +177,9 @@ func wordsLeft(of markdown: String, after said: String) -> String? {
         begun = begun.dropFirst()
         at = whole.index(after: found)
     }
-    // The signs that closed what was said go with it.
+    // The signs that closed what was said go with it; "No" is not the start of "Nothing".
     let rest: Substring = whole[at...]
+    if at > whole.startIndex, let next: Character = rest.first, next.isLetter || next.isNumber { return nil }
     return String(rest.drop { !$0.isLetter && !$0.isNumber && !"([«“\"'-+".contains($0) || $0.isWhitespace })
 }
 
