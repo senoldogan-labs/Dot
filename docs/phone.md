@@ -1380,7 +1380,8 @@ card is about one task at a time (item 4336, `ios/Shared/LiveCard.swift`): one t
 work, else how the last one ended. It shows the mascot, the task's name, what it does now in the phone's language with
 that step's icon and its clock, or a mark that it waits, is done or failed; two other tasks have a line each below, and the
 rest are counted. The closed Dynamic Island shows the mascot, and beside it the step's icon, amber when the task waits for
-you, and how many work when more than one does. Tapping it opens that task's chat.
+you, and how many work when more than one does; once the Mac has not been heard for hours, nothing stands beside the mascot.
+Tapping it opens that task's chat.
 
 The mascot moves there as the task does (item 4343, `ios/Shared/LiveMascot.swift`): it thinks, looks through a glass, writes,
 jumps, juggles, waves for you. iOS plays no video in a Live Activity and runs no animation of an app's in one, but lets a
