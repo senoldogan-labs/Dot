@@ -1384,6 +1384,11 @@ When the app is open and its live list shows no task at work, it ends a card non
 minute itself, so a lost end cannot leave the card saying "Working". A long task on the Mac can start a card by push, with
 the silent announcement Apple requires for remote starts.
 
+A notification wears Dot's face where iOS shows who writes, with the app's icon small beside it (item 4344): the notification
+service extension, which `mutable-content` in the payload wakes, makes it a message of Dot's (`ios/Shared/NoticeFace.swift`),
+its words unchanged. The app needs the Communication Notifications capability for it. Where iOS does not take it so, or the
+extension runs out of time, the notification shows as it came.
+
 DotNext shows an alert for a question or approval, a stored successful or failed end, an end the goal check
 found blocked, and what Dot tells on its own (item 3930): the end of a scheduled task, a draft, the morning brief, a
 watcher's find, a schedule that did not run, a warning. A low- or medium-risk approval can be answered from its notification (items 3603 and 3726): **Refuse this
@@ -2340,7 +2345,9 @@ An **alert** (`alert_payload`):
   `approval_id`; when the extension does not run or cannot open the preview, the notification stays as the Mac sent it.
   An app that registers neither category shows no action. An allow is sent only when the notification has the second
   category and its body is the summary its sealed preview holds; otherwise a local notification says the step was not
-  allowed. An action answers through `POST /api/approvals/{id}/decision` with `remember` off, retrying
+  allowed. Each of these alerts has `mutable-content: 1` in `aps` (item 4344), with a sealed preview or without: a phone with
+  previews off gets Dot's face by it and nothing that allows. An action answers through
+  `POST /api/approvals/{id}/decision` with `remember` off, retrying
   only a retryable error after 1, 2 and 4 seconds, and a local notification then says the step was allowed,
   refused, no longer waiting (a first attempt's 409 or any 404, answered already or expired), or that the
   answer could not be sent. A 409 on a retry is read back once through `GET /api/approvals/{id}` inside the

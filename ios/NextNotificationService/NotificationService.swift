@@ -1,7 +1,8 @@
 import Foundation
 @preconcurrency import UserNotifications
 
-/// iOS can expire the extension as the settings callback arrives. Either path completes the alert once.
+/// iOS can expire the extension as the settings callback arrives. Either path completes the alert once. What goes out wears
+/// Dot's face (item 4344), but for an alert whose time ran out.
 private final class AlertDelivery: @unchecked Sendable {
     private let lock = NSLock()
     private let original: UNNotificationContent
@@ -12,24 +13,32 @@ private final class AlertDelivery: @unchecked Sendable {
         self.send = send
     }
 
-    func finish(_ preview: PrivateTaskPreview? = nil, enrollment: PreviewEnrollment? = nil) {
-        let handler = lock.withLock {
+    /// The time iOS gives is over: the alert goes as it came.
+    func expire() { taken()?(original) }
+
+    func finish(_ preview: PrivateTaskPreview? = nil, enrollment: PreviewEnrollment? = nil) async {
+        let plain: UNNotificationContent = await NoticeFace.dressed(original)
+        guard let preview, let changed = original.mutableCopy() as? UNMutableNotificationContent else {
+            taken()?(plain)
+            return
+        }
+        preview.write(into: changed)
+        let shown: UNNotificationContent = await NoticeFace.dressed(changed)
+        guard let handler = taken() else { return }
+        // Opt-out or re-pairing can win while opening or marking the old envelope. Never display that generation.
+        guard let enrollment, PreviewKeyStore.read() == enrollment else {
+            handler(plain)
+            return
+        }
+        handler(shown)
+    }
+
+    private func taken() -> ((UNNotificationContent) -> Void)? {
+        lock.withLock {
             let handler = send
             send = nil
             return handler
         }
-        guard let handler else { return }
-        guard let preview, let changed = original.mutableCopy() as? UNMutableNotificationContent else {
-            handler(original)
-            return
-        }
-        preview.write(into: changed)
-        // Opt-out or re-pairing can win while opening or marking the old envelope. Never display that generation.
-        guard let enrollment, PreviewKeyStore.read() == enrollment else {
-            handler(original)
-            return
-        }
-        handler(changed)
     }
 }
 
@@ -45,7 +54,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         lock.withLock { active = delivery }
         let info = request.content.userInfo
         guard let route = info["route"] as? String, let envelope = PrivatePreviewEnvelope(userInfo: info) else {
-            delivery.finish()
+            Task { await delivery.finish() }
             return
         }
         UNUserNotificationCenter.current().getNotificationSettings { settings in
@@ -55,14 +64,14 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
                 let preview = envelope.opened(enrollment: key, route: route, now: now),
                 PreviewKeyStore.accept(envelope, now: now)
             else {
-                delivery.finish()
+                Task { await delivery.finish() }
                 return
             }
-            delivery.finish(preview, enrollment: key)
+            Task { await delivery.finish(preview, enrollment: key) }
         }
     }
 
     override func serviceExtensionTimeWillExpire() {
-        lock.withLock { active }?.finish()
+        lock.withLock { active }?.expire()
     }
 }
