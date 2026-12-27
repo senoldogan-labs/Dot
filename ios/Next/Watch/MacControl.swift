@@ -94,6 +94,8 @@ final class MacControl: HandControl {
     /// Why the take failed, why it is over, or why the last touch did nothing.
     private(set) var notice: String?
     private(set) var latches: KeyLatches = KeyLatches()
+    /// **Finish** was tapped and what was done before it still waits for the Mac's answer: nothing new is taken.
+    private(set) var givingBack: Bool = false
     /// Bumped at what the owner should feel: the Mac taken or given back, and a finger that is ready to drag.
     private(set) var feel: Int = 0
     private(set) var armed: Int = 0
@@ -238,7 +240,25 @@ final class MacControl: HandControl {
         }
     }
 
-    /// Gives the Mac back.
+    /// **Finish**: what still waits in the keyboard's field and in the queue is sent and answered first, as the Mac types
+    /// nothing more once it has itself back (item 4330). A message it refuses leaves it with this phone, with why; once
+    /// the link breaks, or the Mac stops answering (`keepAlive`), it is given back without them (`linkBroke`).
+    func giveBack() {
+        guard phase == .on else {
+            release()
+            return
+        }
+        keys?.sendAndForget()
+        letGo()
+        givingBack = true
+        releaseOnceAnswered()
+    }
+
+    private func releaseOnceAnswered() {
+        if givingBack && queue.waiting.isEmpty && queue.unanswered == 0 { release() }
+    }
+
+    /// Gives the Mac back at once.
     func release() {
         let old: Held? = held
         guard old != nil || phase != .off else { return }
@@ -263,6 +283,11 @@ final class MacControl: HandControl {
 
     /// The app is away for a moment: what is pressed is let go, and the Mac waits a minute.
     func pause() {
+        // Finish was tapped: a phone that goes away waits for no answer.
+        if givingBack {
+            release()
+            return
+        }
         guard held != nil else {
             // Not taken yet, and nobody is there to use it.
             if phase == .taking || phase == .finishing { finish(saying: nil) }
@@ -320,6 +345,7 @@ final class MacControl: HandControl {
         sendTask?.cancel()
         sendTask = nil
         unansweredSince = nil
+        givingBack = false
         (dragging, pressPlace, scrollPlace, tapPlace) = (nil, nil, nil, nil)
     }
 
@@ -336,16 +362,24 @@ final class MacControl: HandControl {
                 guard go == mine else { return }
                 logger.info("control link broke error=\(String(describing: Swift.type(of: error)), privacy: .public)")
             }
-            guard go == mine else { return }
-            closeSocket()
-            phase = .reconnecting
-            if Self.nowMs() - heardAt > Self.waitsMs {
-                finish(saying: Self.words(.expiry))
-                return
-            }
+            guard go == mine, linkBroke() else { return }
             failures += 1
             try? await Task.sleep(for: .milliseconds(min(2000, 150 << min(failures, 4))))
         }
+    }
+
+    /// The link broke: whether to connect again. Not once **Finish** was tapped, whose Mac is given back without the
+    /// answers then, nor after the time the Mac waits.
+    func linkBroke() -> Bool {
+        if givingBack {
+            release()
+            return false
+        }
+        closeSocket()
+        phase = .reconnecting
+        guard Self.nowMs() - heardAt > Self.waitsMs else { return true }
+        finish(saying: Self.words(.expiry))
+        return false
     }
 
     private func open(_ held: Held, mine: Int) async throws -> URLSessionWebSocketTask {
@@ -411,7 +445,9 @@ final class MacControl: HandControl {
                 queue = queue.hearing(done: seq)
                 unansweredSince = queue.unanswered > 0 ? heardAt : nil
                 flush()
+                releaseOnceAnswered()
             case .refused(let why):
+                givingBack = false
                 queue = queue.hearing(refusal: why)
                 // What the Mac did not take is not at its caret, so no later correction may erase it there.
                 keys?.forget()
@@ -431,7 +467,8 @@ final class MacControl: HandControl {
         if let unansweredSince, now - unansweredSince > queue.patienceMs {
             logger.info("the Mac does not answer; connecting again")
             socket.cancel()
-        } else if now - sentAt >= Self.pulseMs, queue.unanswered < MacControlQueue.window {
+        } else if !givingBack, now - sentAt >= Self.pulseMs, queue.unanswered < MacControlQueue.window {
+            // No pulse while **Finish** waits: on a slow link one would always be unanswered.
             let next = queue.pulse(atMs: now)
             queue = next.queue
             post(next.batch, at: now)
@@ -444,7 +481,7 @@ final class MacControl: HandControl {
     private static func nowMs() -> Int { Int(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1_000_000) }
 
     private func send(_ events: [MacControlEvent]) {
-        guard pictureIsLive else { return }
+        guard pictureIsLive, !givingBack else { return }
         sendUnseen(events)
     }
 

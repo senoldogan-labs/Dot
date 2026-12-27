@@ -88,14 +88,14 @@ struct WatchMacScreen: View {
             giveBackLabel: String(
                 localized: "Finish using the Mac",
                 comment: "VoiceOver and Voice Control name of the Finish button: it begins with the words the button shows"),
-            giveBackID: "mac.giveBack", givingBack: false)
+            giveBackID: "mac.giveBack", givingBack: control.givingBack)
     }
 
     var body: some View {
         HandScreen(
             control: control, chrome: chrome, live: pictureIsLive && control.phase != .reconnecting,
             reconnecting: control.phase == .reconnecting, reaches: pictureIsLive && control.phase == .on, pictureSize: feed.pictureSize,
-            close: close, giveBack: control.release,
+            close: close, giveBack: control.giveBack,
             picture: { picture }, notices: { notice },
             actions: {
                 Button(String(localized: "Spotlight", comment: "Menu while the phone controls the Mac: opens macOS search; Apple's own name")) { control.press(chord: "cmd+space") }

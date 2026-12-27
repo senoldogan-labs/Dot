@@ -19,6 +19,35 @@ final class MacControlDragTests: XCTestCase {
         XCTAssertEqual(told(control), 2, "a finger on a picture that stopped does nothing more")
     }
 
+    /// Item 4330: **Finish** keeps the Mac until what was typed before it is answered, and takes nothing more meanwhile.
+    func testFinishWaitsForTheAnswerAndTakesNothingNew() {
+        let control: MacControl = MacControl()
+        control.holdSample()
+        control.pictureIsLive = true
+        control.type("a")
+        control.giveBack()
+        XCTAssertTrue(control.holding, "the Mac has not answered the text")
+        XCTAssertTrue(control.givingBack)
+        control.type("b")
+        XCTAssertEqual(told(control), 1)
+        control.release()
+        XCTAssertFalse(control.holding)
+        XCTAssertFalse(control.givingBack)
+    }
+
+    /// Item 4330: a link that breaks meanwhile gives the Mac back too, and takes it no second time.
+    func testALinkThatBreaksDuringFinishGivesTheMacBack() {
+        let control: MacControl = MacControl()
+        control.holdSample()
+        control.pictureIsLive = true
+        control.type("a")
+        control.giveBack()
+        XCTAssertTrue(control.holding)
+        XCTAssertFalse(control.linkBroke(), "no second try")
+        XCTAssertFalse(control.holding)
+        XCTAssertEqual(control.phase, .off)
+    }
+
     /// How many messages the presses and releases made, those that wait for the next frame included.
     private func told(_ control: MacControl) -> Int { control.queue.sent + control.queue.waiting.count }
 }

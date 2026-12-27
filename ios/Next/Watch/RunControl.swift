@@ -45,7 +45,8 @@ final class RunControl: HandControl {
     @ObservationIgnored private var queue: [RemoteInputEvent] = []
     /// Typing waits for a press since the page refused a correction (item 4210), as `MacControlQueue.typingBlocked`.
     @ObservationIgnored private var typingBlocked: Bool = false
-    @ObservationIgnored private var sending: Bool = false
+    /// The batch on its way, until its answer.
+    @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     /// The page's size in CSS pixels, from the daemon's last answer; 1280 by 800 until then.
     @ObservationIgnored private var pageWidth: Double = 1280
@@ -112,7 +113,14 @@ final class RunControl: HandControl {
 
     func handBack(api: DaemonAPI) async {
         guard phase == .held else { return }
+        // What still waits in the keyboard's field and here goes first, as the Mac takes no input once the page is given
+        // back (item 4330). Nothing new is taken meanwhile (`send`), and each batch has its request's own time limit.
+        keys?.sendAndForget()
         phase = .givingBack
+        flush()
+        while let batch: Task<Void, Never> = sending { await batch.value }
+        // A batch the Mac refused, or an end of the hold heard meanwhile, leaves nothing to give back.
+        guard phase == .givingBack else { return }
         do {
             try await api.handBack(run: run)
             drop()
@@ -307,12 +315,11 @@ final class RunControl: HandControl {
     }
 
     private func flush() {
-        guard !sending, !queue.isEmpty, let api else { return }
-        sending = true
+        guard sending == nil, !queue.isEmpty, let api else { return }
         let batch: [RemoteInputEvent] = Array(queue.prefix(remoteBatchLimit))
         queue.removeFirst(batch.count)
         let run: String = run
-        Task { [weak self] in
+        sending = Task { [weak self] in
             do throws(DaemonRequestError) {
                 let taken: RemoteInputResult = try await api.sendInput(run: run, events: batch)
                 self?.pageWidth = Double(max(taken.width, 1))
@@ -328,7 +335,7 @@ final class RunControl: HandControl {
             } catch {
                 self?.refused(error)
             }
-            self?.sending = false
+            self?.sending = nil
             self?.flush()
         }
     }
@@ -342,6 +349,8 @@ final class RunControl: HandControl {
 
     private func refused(_ error: DaemonRequestError) {
         keys?.forget()
+        // Refused on the way to a hand-back: the page stays the owner's, with what is said below.
+        if phase == .givingBack { phase = .held }
         if error.statusCode == 409, error.detail.contains("nothing was corrected") {
             // What waits to be typed would go to another field, also on a Mac that does not leave it out itself.
             typingBlocked = true

@@ -728,7 +728,7 @@ older one leaves it as newer ones come, and Load earlier activity reads it from 
 answer, without its steps.
 Typing in a chat redraws the composer alone, never the conversation (item 2633). The first chat opened after the app
 starts opens as fast as the ones after it: half a second after launch the app makes the chat screen once, unseen (item
-2637).
+2637), unless a chat has opened by then (item 4335).
 
 A side question (`/btw` or `/side`) that cannot be asked says why and stands in the box again (item 4176), also when you left the chat or began editing a queued message meanwhile.
 An answered one opens a sheet (item 4068): the question, the answer as the chat draws an
@@ -1023,7 +1023,8 @@ larger picture. **Use the Mac** under it makes the phone the Mac's mouse and key
 The row of keys has the keyboard and the keys a phone lacks (esc, tab, the arrows). ⌘, ⌥, ⌃ and ⇧ stay down for the
 next key or click, and until tapped again after a double tap. **⋯** has Spotlight, Mission Control and turning the
 screen. **Finish**, closing the screen or locking the phone gives the Mac back; so does a touch of the Mac's own mouse
-or keyboard. A locked phone gives it back about ten seconds later, when iOS tells the app, and at the latest after the
+or keyboard. **Finish** waits until the Mac has answered what was typed and tapped before it (item 4330); closing and
+locking do not. A locked phone gives it back about ten seconds later, when iOS tells the app, and at the latest after the
 minute that the Mac waits while the app is away.
 **Take over** holds the run and uses its page from the phone (items 475 and 4090), on the same screen as the Mac's: the
 page stands over the row of keys and the trackpad, or between two rails with the phone on its side, and a ring shows the
@@ -1031,7 +1032,8 @@ phone's pointer on it, as a page shows none. On the picture a tap clicks, a tap 
 scrolls the page, a finger held still and then dragged drags on it, and two fingers zoom the picture. The trackpad moves
 the pointer and clicks, scrolls and drags there. ⌘, ⌥, ⌃ and ⇧ go with the next key or click, and **⋯** has Back,
 Forward, Reload, turning the screen and, when a chat has more than one run at work, which one to watch. The card of a
-browser step handed to you offers it too, and **Hand back** gives the run back (item 491). A tab a tap opens is not the
+browser step handed to you offers it too, and **Hand back** gives the run back (item 491), after what was typed and
+tapped before it has reached the page (item 4330). A tab a tap opens is not the
 one the picture shows.
 
 What the phone's keyboard types goes out key by key. What it dictates, composes with an input method or pastes goes as
