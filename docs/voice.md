@@ -49,6 +49,8 @@ it is still being written, sentence by sentence (item 4345).
 - In a task of several steps it says what Dot says first ("I am looking at your calendar"), later words on the way only
   after six seconds of silence, and the answer.
 - The words are not on the call screen. They are in the chat when the call ends.
+- Dot's own lines ("I am on it") are in the language and the voice of its answers, whatever the app's language is (item
+  4358).
 - What you say while Dot works goes to the work at hand. An answer that comes while you speak waits for you to finish.
 - The microphone hears the room, so what a call sets off waits for your tap in the chat before it sends, posts, puts
   live or deletes anything, in Yolo too.

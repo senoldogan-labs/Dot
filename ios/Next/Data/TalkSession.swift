@@ -125,7 +125,7 @@ final class TalkSession {
                 return
             }
             let call: PhoneCall = PhoneCall(
-                ears: ears, pace: { [settings] in settings.choices.pace }, send: send,
+                ears: ears, locale: Self.lineLocale(), pace: { [settings] in settings.choices.pace }, send: send,
                 tell: { [weak self] event in
                     guard let self, self.go == mine else { return }
                     self.take(event)
@@ -161,6 +161,12 @@ final class TalkSession {
         let gate: DictationGate = await VoiceInput.askedGate(recognizer, onDevice: true)
         guard gate == .ready, let recognizer else { return (nil, gate) }
         return (.recognizer(recognizer), gate)
+    }
+
+    /// The language a call says its own lines in: the one the owner picked for what is read aloud, else the one they speak.
+    private static func lineLocale() -> Locale {
+        let hears: Locale = DictationLanguage.current(.standard).locale(app: Locale.current)
+        return Locale(identifier: readingLanguage(SpeechVoices.choice(.standard), guessed: languageTag(hears)))
     }
 
     private func take(_ event: PhoneCall.Event) {

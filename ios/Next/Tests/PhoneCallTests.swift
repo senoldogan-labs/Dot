@@ -27,7 +27,7 @@ final class PhoneCallTests: XCTestCase {
 
     /// Item 4345: an answer is heard while it is still being written, and a tap silences the rest of it.
     @MainActor func testAnAnswerIsSaidAsItIsWritten() async throws {
-        let call: Rig = try Rig(hears: "Yarın hava nasıl?")
+        let call: Rig = try Rig(hears: "Yarın hava nasıl?", locale: .current)
         defer { call.end() }
         try await call.until("the turn is sent") { $0.sent.count == 1 }
         call.writes("Yarın güneşli olacak.")
@@ -120,7 +120,7 @@ final class PhoneCallTests: XCTestCase {
 
     /// An answer that comes while the owner speaks waits for them to finish: neither is lost.
     @MainActor func testAnAnswerDoesNotCutIntoTheOwnersWords() async throws {
-        let call: Rig = try Rig(hears: "Bir de postaya bak")
+        let call: Rig = try Rig(hears: "Bir de postaya bak", locale: .current)
         defer { call.end() }
         try await call.until("the words are heard") { $0.heard == "Bir de postaya bak" }
         call.call.chatChanged(ChatPicture(current: true, answers: [FinishedAnswer(key: "a", markdown: "Hava açık.", ended: 5)], asks: [], newest: 5, ready: [:], atWork: []), working: false)
@@ -130,7 +130,7 @@ final class PhoneCallTests: XCTestCase {
 
     /// The caption of a long answer stays while it is spoken: "The rest is in the chat." waits behind it (item 3961).
     @MainActor func testTheCaptionIsWhatIsBeingSpoken() async throws {
-        let call: Rig = try Rig(hears: "Haberleri oku")
+        let call: Rig = try Rig(hears: "Haberleri oku", locale: .current)
         defer { call.end() }
         try await call.until("the turn is sent") { $0.sent == ["Haberleri oku"] }
         let long: String = String(repeating: "Bugün hava açık ve ılık geçiyor. ", count: 40)
@@ -141,8 +141,20 @@ final class PhoneCallTests: XCTestCase {
         XCTAssertTrue(call.said[0].hasPrefix("Bugün hava açık"))
     }
 
+    /// The app is in English and the owner speaks Turkish: the call's own lines are in the language of its answers, so that
+    /// one voice says both (item 4358).
+    @MainActor func testTheCallsOwnLinesAreInTheLanguageOfItsAnswers() async throws {
+        for (language, line) in [("tr-TR", "Yanıt sohbette."), ("en-US", "The answer is in the chat.")] {
+            let call: Rig = try Rig(hears: "Listele", locale: Locale(identifier: language))
+            defer { call.end() }
+            try await call.until("the turn is sent") { $0.sent == ["Listele"] }
+            call.call.chatChanged(ChatPicture(current: true, answers: [FinishedAnswer(key: "a", markdown: "```\nls\n```", ended: 5)], asks: [], newest: 5, ready: [:], atWork: []), working: false)
+            try await call.until("the line is said in \(language)") { $0.said == [line] }
+        }
+    }
+
     @MainActor func testWordsSaidBeforeMuteAreSent() async throws {
-        let call: Rig = try Rig(hears: "Yarın hava nasıl")
+        let call: Rig = try Rig(hears: "Yarın hava nasıl", locale: .current)
         defer { call.end() }
         try await call.until("the words are heard") { $0.heard != "" }
         call.call.setMuted(true)
@@ -157,9 +169,9 @@ final class PhoneCallTests: XCTestCase {
     var said: [String] = []
     var sent: [String] = []
 
-    init(hears line: String) throws {
+    init(hears line: String, locale: Locale) throws {
         call = PhoneCall(
-            ears: .script([line]), pace: { .normal },
+            ears: .script([line]), locale: locale, pace: { .normal },
             send: { [unowned self] words, _ in
                 self.sent.append(words)
                 return true

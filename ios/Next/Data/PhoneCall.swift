@@ -34,6 +34,10 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private var ears: Ears
+    /// The language of the call's own lines ("I am on it."): the one its answers are read in, whatever the app's is, so that
+    /// one voice speaks the whole call.
+    private let locale: Locale
+    private let bundle: Bundle
     private let pace: () -> TalkPace
     private let send: Send
     private let tell: (Event) -> Void
@@ -91,8 +95,10 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     private var spokeAt: Double = 0
     private var state: String = ""
 
-    init(ears: Ears, pace: @escaping () -> TalkPace, send: @escaping Send, tell: @escaping (Event) -> Void) {
+    init(ears: Ears, locale: Locale, pace: @escaping () -> TalkPace, send: @escaping Send, tell: @escaping (Event) -> Void) {
         self.ears = ears
+        self.locale = locale
+        bundle = wordsBundle(locale)
         self.pace = pace
         self.send = send
         self.tell = tell
@@ -107,7 +113,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         if case .recognizer = ears { try openEngine() }
         movedAt = now
         listen()
-        if let own = SpeechVoices.own(Locale.current.language.languageCode?.identifier ?? "en") { mouth.warm(own) }
+        if let own = SpeechVoices.own(languageTag(locale)) { mouth.warm(own) }
         configuration = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.microphoneChanged() }
         }
@@ -192,7 +198,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         for line in next.lines { read(line) }
         for ask in fresh.asks {
             wait = nil
-            say([askTitle(ask), spokenStart(ask.text), Self.answerThere].compactMap { $0 }.joined(separator: "\n"), language: nil)
+            say([askTitle(ask, locale), spokenStart(ask.text), answerThere].compactMap { $0 }.joined(separator: "\n"), language: nil)
         }
     }
 
@@ -203,7 +209,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         spokenOf[line.part] = cut ? phoneSpokenLimit : before + words.count
         guard !words.isEmpty else {
             if line.answers, before == 0 {
-                say(String(localized: "The answer is in the chat.", comment: "Call without a voice service: spoken when the answer is only code, a table or a file"), language: nil)
+                say(String(localized: "The answer is in the chat.", bundle: bundle, locale: locale, comment: "Call without a voice service: spoken when the answer is only code, a table or a file"), language: nil)
             }
             return
         }
@@ -213,11 +219,11 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         languageOf[line.part] = language
         lastPart = line.part
         say(words, language: language)
-        if cut { say(String(localized: "The rest is in the chat.", comment: "Call without a voice service: spoken after the start of a long answer"), language: nil) }
+        if cut { say(String(localized: "The rest is in the chat.", bundle: bundle, locale: locale, comment: "Call without a voice service: spoken after the start of a long answer"), language: nil) }
     }
 
-    private static var answerThere: String {
-        String(localized: "End the call to answer it in the chat.", comment: "Call without a voice service: spoken after a question or an approval that waits in the chat")
+    private var answerThere: String {
+        String(localized: "End the call to answer it in the chat.", bundle: bundle, locale: locale, comment: "Call without a voice service: spoken after a question or an approval that waits in the chat")
     }
 
     // MARK: The clock
@@ -239,10 +245,10 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
             wait = next
             switch step {
             case .nothing: break
-            case .filler: say(String(localized: "I am on it.", comment: "Call without a voice service: spoken once while an answer takes a while"), language: nil)
+            case .filler: say(String(localized: "I am on it.", bundle: bundle, locale: locale, comment: "Call without a voice service: spoken once while an answer takes a while"), language: nil)
             case .endedWithoutAnswer:
                 wait = nil
-                say(String(localized: "It ended without an answer. The chat says why.", comment: "Call without a voice service: spoken when the work failed"), language: nil)
+                say(String(localized: "It ended without an answer. The chat says why.", bundle: bundle, locale: locale, comment: "Call without a voice service: spoken when the work failed"), language: nil)
             case .unreached:
                 tell(.ended(String(localized: "Talk ended: your Mac has not begun on what you said. It is in the chat and goes on when your Mac is reached.", comment: "Call without a voice service: the Mac did not take the message in time")))
                 return
@@ -294,7 +300,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
 
     /// Speaks `words` after what is being said, and after the owner's turn when they are in the middle of one — or have
     /// just begun one the recognizer has not written down yet (`phoneAnswerWaits`), and never before a line that waits
-    /// already; `language` `nil` is the app's own.
+    /// already; `language` `nil` is the call's own (`locale`).
     private func say(_ words: String, language: String?) {
         guard held.isEmpty, !phoneAnswerWaits(words: transcript.text, loudAt: loudAt, heldAt: heldAt, now: now) else {
             heldAt = heldAt ?? now
@@ -302,7 +308,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
             return
         }
         stopListening()
-        let language: String = language ?? Locale.current.language.languageCode?.identifier ?? "en"
+        let language: String = language ?? languageTag(locale)
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: words)
         utterance.voice = SpeechVoices.voice(language)
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * phonePaceShare(pace()))

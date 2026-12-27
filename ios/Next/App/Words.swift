@@ -285,14 +285,15 @@ enum ReactionKind: String, CaseIterable, Identifiable {
 }
 
 /// The ask's title, by its kind (`approvals.js` `titleOf`).
-func askTitle(_ ask: Ask) -> String {
-    if ask.checkHost != nil { return String(localized: "Human check", comment: "Ask dock title: a check of a site that asks whether one is human, which Dot could not pass") }
-    if ask.kept { return String(localized: "Kept for you", comment: "Ask dock title: a step kept after nobody answered in time") }
+func askTitle(_ ask: Ask, _ locale: Locale = .current) -> String {
+    let bundle: Bundle = wordsBundle(locale)
+    if ask.checkHost != nil { return String(localized: "Human check", bundle: bundle, locale: locale, comment: "Ask dock title: a check of a site that asks whether one is human, which Dot could not pass") }
+    if ask.kept { return String(localized: "Kept for you", bundle: bundle, locale: locale, comment: "Ask dock title: a step kept after nobody answered in time") }
     switch ask.kind {
-    case .question: return String(localized: "Dot is asking you", comment: "Ask dock title: a question")
-    case .secret: return String(localized: "Dot asks for a secret", comment: "Ask dock title: a key, token or password")
-    case .handoff: return String(localized: "Dot needs you to take over this step", comment: "Ask dock title: a hand-off")
-    case .approval: return String(localized: "Approval needed", comment: "Ask dock title: an approval")
+    case .question: return String(localized: "Dot is asking you", bundle: bundle, locale: locale, comment: "Ask dock title: a question")
+    case .secret: return String(localized: "Dot asks for a secret", bundle: bundle, locale: locale, comment: "Ask dock title: a key, token or password")
+    case .handoff: return String(localized: "Dot needs you to take over this step", bundle: bundle, locale: locale, comment: "Ask dock title: a hand-off")
+    case .approval: return String(localized: "Approval needed", bundle: bundle, locale: locale, comment: "Ask dock title: an approval")
     }
 }
 
