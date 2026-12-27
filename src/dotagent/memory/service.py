@@ -874,8 +874,9 @@ async def _starting_notes(
     (:func:`stands`: tagged ``core`` and the owner's, newest first; then the rules told in a chat,
     :meth:`~dotagent.store.db.Store.told_rules`, which do not rest: they go to every run, so neither their use nor how
     the runs ended says anything of them), the ones the user wrote (closest to ``query`` first), the agent's own notes
-    and then Dot's notes related to ``query`` (the goal and the earlier goals of its thread; by fit and the agent's own scores) that do not rest (:func:`resting`). Only the notes the run may be
-    handed are among them (:func:`visible_to`); a note that does not fit is left to ``memory`` (action
+    and then Dot's notes related to ``query`` (the goal and the earlier goals of its thread; by fit and the agent's own
+    scores) that do not rest (:func:`resting`). Only the notes the run may be handed are among them
+    (:func:`visible_to`); a note that does not fit is left to ``memory`` (action
     search). A retired note (:func:`retired`) is never among them, standing or the user's own (item 3621). A note
     saved while reading outside content (``tainted``) is never among them (item 384): the start notes
     are handed as trusted data, with no reader in between, so it is left to ``memory_search``, whose answer
@@ -992,7 +993,7 @@ async def update_memory_note(
 
 # The kinds of the notes about the owner that Settings › Access › Memory's "What Dot knows about you" lists, in its
 # order.
-ABOUT_OWNER_KINDS: tuple[NoteKind, ...] = ("profile", "fact")
+ABOUT_OWNER_KINDS: tuple[NoteKind, ...] = ("profile", "rule", "fact")
 # The most notes about the owner it lists.
 _MOST_ABOUT_OWNER: int = 100
 

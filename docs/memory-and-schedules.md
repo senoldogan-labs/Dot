@@ -283,7 +283,7 @@ dotx memory reindex      # embed every note again, for example after changing [m
   wake that note when it rests or a newer note replaced it, or change how long it holds (item 2375). Your own rewrite of a note, on the Memory page, takes
   the mark off: you vouch for its text. So does **Right** under **Notes about you** (item 2297): What Dot knows about
   you, on the phone's Memory page, lists after its lines the notes about you (kind
-  `profile`, then `fact`, each the one changed last first; at most 100; `GET /api/memories/about-you`), each with
+  `profile`, `rule`, then `fact`, each the one changed last first; at most 100; `GET /api/memories/about-you`), each with
   **Edit** and **Forget**, and one saved while reading outside content says "Saved from a page Dot read — is it
   right?" with **Right**, which does in one tap what saving it unchanged does (`POST /api/memories/{id}/vouch`): the
   mark comes off, the note is your correction, changed now, so runs are handed it again at their start and while they
