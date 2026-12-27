@@ -999,9 +999,9 @@ embed_enabled = true
 # serves at the same time held a start for 304 s.
 start_recall_s = 15.0
 # Every run starts with the standing notes (a note tagged "core" you wrote or pinned, newest first; a run's "core" note
-# stands once you pin it), the notes you wrote yourself in Settings › Access › Memory or with `dotx memory` (the ones that fit
-# the goal first) and the agent's notes that fit the goal (by fit and score), in that order, as many as fit a budget of
-# tokens: inject_tokens. A note that does not fit is left to memory_search.
+# stands once you pin it), the rules you told Dot in a chat, the notes you wrote yourself in Settings › Access › Memory
+# or with `dotx memory` (the ones that fit the goal first) and the agent's notes that fit the goal (by fit and score),
+# in that order, as many as fit a budget of tokens: inject_tokens. A note that does not fit is left to memory_search.
 inject_tokens = 1500
 # Candidates each search (words, meaning) hands to the fusion, and the weakest cosine similarity that counts as a match.
 # A run's starting notes are chosen more strictly (inject_min_similarity): a wrong note there costs tokens every run.

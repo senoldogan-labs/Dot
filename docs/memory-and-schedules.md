@@ -68,7 +68,10 @@ dotx memory reindex      # embed every note again, for example after changing [m
 - A run starts with the standing notes (newest first): tagged `core` and yours, a note you wrote or one you pinned. A
   run may tag a note `core` to ask that it stand; it stands once you pin it, and until then it is handed when it fits
   the goal, rests and may be proposed to be forgotten as any of a run's (item 613: notes runs had marked core, of a
-  thesis and a job search, went to every run of a week). Then the notes you wrote yourself (the ones
+  thesis and a job search, went to every run of a week). After them stand the rules you told Dot in a chat (item 4347):
+  a note of the kind `rule` that a run of a chat saved, whatever the goal, since a rule is not close in meaning to what
+  it governs. One saved while its run read outside content is left out, as any such note is, until you say it is right.
+  Then the notes you wrote yourself (the ones
   closest to the goal first), then the bot's notes close enough to the goal and the earlier goals of the conversation
   (`inject_min_similarity`; by fit and score), as many as fit a budget of tokens, `inject_tokens` (1500). Each of
   these groups first gets its own share, a quarter of the budget, and what is left then goes to them in the same order,
