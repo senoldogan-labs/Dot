@@ -212,6 +212,18 @@
         }
       }
     },
+    "%@ finished its part": {
+      "comment": "Group chat: a folded line, another agent of the team ended its part and said so; the argument is its name",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ işini bitirdi"
+          }
+        }
+      }
+    },
     "%@ finished: %@": {
       "comment": "Chat: a work order came back done; the arguments are the agent and the order's title",
       "localizations": {
@@ -717,6 +729,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ sözcük parçası"
+          }
+        }
+      }
+    },
+    "%@ wrote": {
+      "comment": "Group chat: a folded line, another agent of the team wrote to this one while both work; the argument is its name",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ yazdı"
           }
         }
       }

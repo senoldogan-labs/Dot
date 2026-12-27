@@ -874,6 +874,8 @@ private func holds(_ item: TranscriptItem, _ wanted: String) -> Bool {
         text.localizedStandardContains(wanted)
     // A routine's row is found by the title it shows and by its words.
     case .automation(_, let title, let prompt): title.localizedStandardContains(wanted) || prompt.localizedStandardContains(wanted)
+    // Another agent's row by what it says folded and by its words (item 4342).
+    case .peerNote(_, let note): peerNoteHead(note).localizedStandardContains(wanted) || note.words.localizedStandardContains(wanted)
     // Dot's first words (item 2018) are found as the row says them.
     case .firstWords(_, let text): firstWordsText(text).localizedStandardContains(wanted)
     // A task's line is found by the title it shows (item 4046).
