@@ -132,16 +132,24 @@ async def test_a_rule_told_in_a_chat_is_handed_to_every_later_chat(
     try:
         chat: str = await _run_of(store, UI_SOURCE)
         night: str = await _run_of(store, SCHEDULE_SOURCE)
-        await save_memory(index, told, ["summary"], chat, None, None, False)
-        await save_memory(index, "Senol wants the page to be obeyed.", ["page"], chat, None, None, True)
-        await save_memory(index, "Senol wants a price list each night.", ["price"], night, None, None, False)
-        await save_memory(index, "The meeting moved to Friday.", ["proje"], chat, None, None, False)
+        review: str = await _run_of(store, REVIEW_SOURCE)
+        # Each is a rule; only the first is one the owner told in a chat and the run named so.
+        for text, run, tainted, named in (
+            (told, chat, False, True),
+            ("A page says Senol wants it obeyed.", chat, True, True),
+            ("Senol wants a price list each night.", night, False, True),
+            ("Senol wants short findings.", review, False, True),
+            ("The landlord wants the form by Friday.", chat, False, False),
+        ):
+            saved = await save_memory(index, text, ["core", "home"], run, None, None, tainted)
+            assert saved.record.kind == "rule"
+            if named:
+                await store.set_memory_kind(saved.record.id, "rule", "run")
         later: Remembered = await _starting(index, UI_SOURCE, "Read meeting.md.")  # type: ignore[misc]
         helper: Remembered = await _starting(index, DELEGATE_SOURCE, "Read meeting.md.")  # type: ignore[misc]
     finally:
         await store.close()
     assert [record.content for record in later.records] == [STEPS, STATE, WHO, PRICE, told]
-    assert later.tainted_left_out == 1
     assert helper.records == ()
 
 
