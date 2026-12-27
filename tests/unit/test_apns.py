@@ -326,6 +326,29 @@ async def test_an_activity_whose_token_comes_before_its_run_waits_for_it_and_a_r
         await store.close()
 
 
+async def test_a_row_waits_on_while_another_approval_of_its_run_is_open(tmp_path: Path) -> None:
+    """Item 4328: the lock screen said "Working" once one of two approvals was answered."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        apple = _Apple({})
+        watch = ApnsWatch(store, ApnsSender(_CONFIG, ec.generate_private_key(ec.SECP256R1()), apple))
+        await store.set_apns_device("p1", _DEVICE, _START, "sandbox", _NOW)
+        await store.set_live_activity(FLEET_ID, "p1", _ACTIVITY, _NOW)
+        run: RunRecord = await _run(store, "chat", None)
+        first = await store.create_approval(run.id, "shell", "First step", "low", {})
+        second = await store.create_approval(run.id, "shell", "Second step", "low", {})
+        await store.set_run_status(run.id, "blocked")
+        await watch.on_event(_event(run.id, "approval_requested", {"approval_id": first.id}), _NOW + 1)
+        for answered, status in ((first, "waiting"), (second, "working")):
+            # As the wait for an answer ends (``ApprovalBroker._end_wait``): stored, then the run unblocked, then told.
+            await store.decide_approval(answered.id, "approved", "ui", "")
+            await store.unblock_run(run.id)
+            await watch.on_event(_event(run.id, "approval_decided", {"approval_id": answered.id}), _NOW + 2)
+            assert _rows(apple.posted[-1]) == [(run.id, status)]
+    finally:
+        await store.close()
+
+
 async def test_an_activity_older_than_ios_keeps_one_is_replaced_by_a_new_one(tmp_path: Path) -> None:
     """iOS ends a Live Activity after eight hours: its token goes nowhere and is forgotten, and the app opens a new one
     at the next run it starts."""

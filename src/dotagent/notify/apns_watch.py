@@ -2,9 +2,9 @@
 one Live Activity of the phone, a row for each run of the owner's (item 1093).
 
 A run of the owner's (no run delegated it, and no schedule, watcher, own initiative or reply started it) is a row of
-the activity from its start: it works, waits for the owner (an approval asks), works again once answered, and ends
-done, failed or stopped; an ended row stays :data:`DISMISS_AFTER_S`. The activity shows the runs at work first, then
-those that ended last, at most :data:`FLEET_ROWS`, and how many are at work. The app opens it itself when the owner
+the activity from its start: it works, waits for the owner (an approval asks), works again once none is open, and
+ends done, failed or stopped; an ended row stays :data:`DISMISS_AFTER_S`. The activity shows the runs at work first,
+then those that ended last, at most :data:`FLEET_ROWS`, and how many are at work. The app opens it itself when the owner
 starts a run on the phone, which brings no notification; it sends back the activity's token, and every change after
 goes to that token; once no row is left the activity ends and goes. A run started on the Mac opens none, but for a
 phone that gave its push-to-start token (item 1425): when the phone shows no activity, a
@@ -265,7 +265,8 @@ def row_change(event: EventRecord, run: RunRecord, now: float) -> RowChange | No
         if run.status not in WORKING_STATUSES:
             # An answer to a question a run left, or to a step it held, comes after it ended: its row stays as it ended.
             return None
-        if event.kind in _WAITS:
+        # A run stays blocked after an answer while another of its approvals is open (items 1050 and 4328).
+        if event.kind in _WAITS or run.status == "blocked":
             return RowChange(status="waiting", doing=WAITING, ended_at=None)
         return RowChange(status="working", doing=WORKING, ended_at=None)
     if event.kind == "run_finished":
