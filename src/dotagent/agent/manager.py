@@ -6748,7 +6748,9 @@ class RunManager:
         cards: list[OpenCard] = [
             OpenCard(tool=card.tool, title=card.summary, sign_in=sign_in_card(card.args) is not None)
             for card in await store.left_questions(old.thread_id)
-            if card.severity in QUESTION_SEVERITIES and goes_on_from(old, await store.get_run(card.run_id))
+            if card.severity in QUESTION_SEVERITIES
+            and card.args.get(HOP_CARD_KEY) is None  # the daemon's own question, never the run's
+            and goes_on_from(old, await store.get_run(card.run_id))
         ]
         return tuple(cards)
 

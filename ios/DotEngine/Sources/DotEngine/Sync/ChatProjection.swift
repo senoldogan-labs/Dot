@@ -733,8 +733,11 @@ public enum ChatReducer {
                     endReason: event.data["end_reason"]?.string)
                 : run
         }
-        let asks: [ApprovalRecord] =
-            event.data["end_reason"]?.string == "daemon_shutdown" ? view.asks : view.asks.filter { $0.runId != event.runId }
+        // With Dot itself a question and a secret's card stay (item 4382); an approval goes with its run's step.
+        let stays: Bool = event.data["end_reason"]?.string == "daemon_shutdown"
+        let asks: [ApprovalRecord] = view.asks.filter {
+            $0.runId != event.runId || (stays && ["question", "secret"].contains($0.severity))
+        }
         return withoutStoppedAsks(view.with(runs: runs, asks: asks))
     }
 
