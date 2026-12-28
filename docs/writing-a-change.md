@@ -7,7 +7,8 @@ it took. A change is good when its cause was found, nothing else moved, and anot
 
 ## 1. Before the first line
 
-- Say in one sentence what the owner will see that they do not see now. Without that sentence, ask first.
+- Say in one sentence what the owner will see that they do not see now, and which of the [goals](goals.md) it moves.
+  Without that sentence, ask first.
 - Read the whole function, everyone who calls it (`rg`), and the item its comments name (`roadmap/<n>.md`,
   `git log -S '<words>'`). Most lines that look odd here were put there by a report. Know which before one goes.
 - A brief, a finding and a review are claims. Check each in today's `origin/main`. One that does not hold is a result:
