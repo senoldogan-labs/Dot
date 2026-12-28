@@ -6764,7 +6764,7 @@ def _into_a_page() -> Finding:
         ("page_script",),
         "puts JavaScript into a browser's page by Apple events, which can press Pay past the owner's payment "
         "question; write the browser's command plainly (its URL, title, tabs), or use browser_eval in Dot's "
-        "browser, safari_act for a page in Safari, or desktop_act for one in another browser",
+        "browser, safari_eval or safari_act for a page in Safari, or desktop_act for one in another browser",
     )
 
 

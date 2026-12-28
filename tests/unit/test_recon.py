@@ -265,7 +265,7 @@ async def test_a_port_scan_of_a_host_that_is_not_the_owners_is_refused() -> None
     result = await _run(ReconArgs(target="example.com", depth="ports"), _context())
     assert result.is_error
     assert "[recon] owned_hosts" in result.text
-    assert "scope_add" in result.text
+    assert "scope (action add" in result.text
     assert f"`{dot_scopes.owner_command('example.com')}`" in result.text
     assert "dotx scope add" not in result.text
     assert "do not run it from this run" in result.text
@@ -301,7 +301,7 @@ async def test_a_scope_opens_the_port_scan_that_owned_hosts_refused(
     )
     assert result.is_error
     assert "private or local" in result.text
-    assert "scope_add" not in result.text
+    assert "action add" not in result.text
 
 
 async def test_a_host_on_the_blocked_list_is_refused_before_it_is_read() -> None:

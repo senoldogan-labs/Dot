@@ -241,6 +241,57 @@ async def test_a_guard_whose_listeners_document_open_erased_is_put_back_as_it_re
     assert await page.evaluate(PAYMENT_GUARD_SCRIPT) is False
 
 
+async def test_a_replaced_exec_does_not_blind_the_reading_of_a_label(guarded: tuple[Page, list[str]]) -> None:
+    """A script that replaced ``RegExp.prototype.exec`` made every label read as nothing, since a text's replacement
+    asks the pattern it is given for its ``exec``: the guard's own patterns carry the one taken at install."""
+    page, told = guarded
+    await _load(page, _PAGE)
+    await page.evaluate(
+        """() => {
+          RegExp.prototype.exec = function (text) {
+            if (this.done === text) { this.done = null; return null; }
+            this.done = text;
+            return Object.assign([text], { index: 0 });
+          };
+          document.getElementById("pay").click();
+        }"""
+    )
+    assert await _seen(page) == []
+    assert len(told) == 1, told
+
+
+async def test_a_press_the_allowance_lets_through_sends_its_form(guarded: tuple[Page, list[str]]) -> None:
+    """A visible Pay button that presses a hidden submit button of its own: the press passes, and so does the form's
+    send it leads to in the same turn, which is that press (item 4377; before, the form was never sent)."""
+    page, told = guarded
+    await _load(
+        page,
+        _PAGE
+        + """<form onsubmit="event.preventDefault(); log('sent')"><button id="own" hidden>Pay now</button></form>
+<button id="shown" type="button" onclick="document.getElementById('own').click()">Pay 9 €</button>""",
+    )
+    await page.click("#shown")
+    assert await _seen(page) == ["sent"]
+    assert told == []
+
+
+async def test_a_picture_name_and_a_second_submit_button_are_read(guarded: tuple[Page, list[str]]) -> None:
+    """A replaced ``Math.min`` read no child of a button, and a send with no submitter was judged by the form's first
+    button alone (item 4377)."""
+    page, told = guarded
+    await _load(
+        page,
+        _PAGE
+        + """<button id="pictured" onclick="log('bought')"><img alt="Pay now"></button>
+<form id="order" onsubmit="event.preventDefault(); log('ordered')"><button>Apply coupon</button><button>Pay now</button>
+</form>""",
+    )
+    await page.evaluate("() => { Math.min = () => 0; document.getElementById('pictured').click(); }")
+    await page.evaluate("() => document.getElementById('order').requestSubmit()")
+    assert await _seen(page) == []
+    assert len(told) == 2, told
+
+
 async def test_a_second_evaluation_keeps_the_guard_before_the_pages_own_capture_listener(
     guarded: tuple[Page, list[str]],
 ) -> None:

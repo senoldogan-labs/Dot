@@ -5,7 +5,7 @@ import contextlib
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple, Self
 from urllib.parse import urlsplit
@@ -45,7 +45,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.outcomes import OutcomeCheck, judge_added, judge_chosen, judge_replaced, judge_ticked
 from dotagent.core.text import truncate_middle
 from dotagent.policy.elements import Element, names_card_field, names_card_secret
-from dotagent.safari.page_script import CARD_FIELD_PATTERNS
+from dotagent.safari.card_fields import CARD_FIELD_PATTERNS
 
 _log = get_logger("dotagent.browser.driver")
 
@@ -3224,7 +3224,11 @@ async def cookie_secrets(page: Page, url: str) -> tuple[str, ...]:
         raise _failure(
             "reading the cookies, to hide them from what the script gave, failed", page, {}, error
         ) from error
-    values: list[str] = [cookie["value"] for cookie in cookies if _applies_to(cookie["domain"], host)]
+    return session_values([cookie["value"] for cookie in cookies if _applies_to(cookie["domain"], host)])
+
+
+def session_values(values: Iterable[str]) -> tuple[str, ...]:
+    """The values of ``values``, a site's cookies, that are long enough to be a session and no plain word, each once."""
     return tuple(
         dict.fromkeys(
             value for value in values if len(value) >= _MIN_HIDDEN_VALUE_CHARS and _PLAIN_WORD.fullmatch(value) is None

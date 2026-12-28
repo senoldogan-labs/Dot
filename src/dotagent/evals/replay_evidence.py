@@ -187,7 +187,7 @@ def _unknowns(call: RecordedCall) -> tuple[Unknown, ...]:
             found.append("result_cut")
         if "***" in action.target:
             found.append("command_masked")
-    if action.tool == "browser_eval" and "script" in call.cut_arguments:
+    if action.tool in ("browser_eval", "safari_eval") and "script" in call.cut_arguments:
         found.append("script_unread")
     return tuple(found)
 

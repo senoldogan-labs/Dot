@@ -1110,7 +1110,7 @@ class FreeModeRequest(FrozenModel):
 
 
 class RunsAddScopesRequest(FrozenModel):
-    """Whether runs are offered ``scope_add`` (item 2219): ``[recon] runs_add_scopes``."""
+    """Whether runs may add a scope (item 2219): ``[recon] runs_add_scopes``."""
 
     on: bool
 
@@ -1131,7 +1131,7 @@ class ScopeHostsRemoved(FrozenModel):
 
 
 class RunsAddScopesView(FrozenModel):
-    """Whether runs are offered ``scope_add`` now (item 2219)."""
+    """Whether runs may add a scope now (item 2219)."""
 
     on: bool
 

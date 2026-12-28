@@ -58,29 +58,29 @@ added in one run holds for the next one without a restart. A file that cannot be
 wildcard) is named with what is wrong: the port scan and `security_scan` wait for it, the passive audit goes on and its
 report says the scope is unknown.
 
-A run registers the program itself with the `scope_add` tool (item 2215), in every mode and under the sandbox too:
-the tool writes the store from Dot's own process, not through a shell line, so the sandbox closing Dot's home to a
+A run registers the program itself with the `scope` tool's `add` action (item 2215), in every mode and under the sandbox
+too: the tool writes the store from Dot's own process, not through a shell line, so the sandbox closing Dot's home to a
 run's commands does not matter. The run reads the program's published scope page with `web_fetch`, then calls
 
 ```
-scope_add(program="Bugcrowd · Klaviyo", source_url="https://bugcrowd.com/engagements/klaviyo-og",
-          hosts=["a.klaviyo.com", "*.myklpages.com"], note="no scanners; 5 req/s; other subdomains out of scope")
-scope_list()                                                            # what is registered
+scope(action="add", program="Bugcrowd · Klaviyo", source_url="https://bugcrowd.com/engagements/klaviyo-og",
+      hosts=["a.klaviyo.com", "*.myklpages.com"], note="no scanners; 5 req/s; other subdomains out of scope")
+scope(action="list")                                                    # what is registered
 ```
 
 and goes on. The chat says where it was added that a scope was, with the program, its hosts and **Remove**, which takes
 those hosts back out of the program's scope (a scope left with no host goes with them), on the Mac and on the phone.
-A scope a run wrote keeps that run's id (`source_run`): a later run's `scope_list`, and a later run's `scope_add` that joins it, give its program,
-page and rules fenced as outside words and marks the run as having read outside content, as a page would, since a run may have
-copied them from a page it read. Each change to the store holds a lock on it, so two runs adding at once, or an add
-during Remove, both land.
+A scope a run wrote keeps that run's id (`source_run`): a later run's `list`, and a later run's `add` that joins it,
+give its program, page and rules fenced as outside words and marks the run as having read outside content, as a page
+would, since a run may have copied them from a page it read. Each change to the store holds a lock on it, so two runs
+adding at once, or an add during Remove, both land.
 
 Whether runs may do this is your switch: **Settings › Access › How Dot asks › Tasks register bug bounty scopes** on the phone (`[recon]
-runs_add_scopes`, on by default; item 2219). Off, runs are not offered `scope_add`, and a run gives you one command to
+runs_add_scopes`, on by default; item 2219). Off, `scope`'s `add` action is refused, and a run gives you one command to
 type in your own terminal, Dot's own Python by its full path (`<python> -P -m dotagent scope add --program … --hosts …`,
 item 2666), so it works where `dotx` is not on your shell's `PATH`; the run does not execute it itself. It takes effect
-from the next run, with no restart, and a paired phone switches it both ways: it is your own switch, and neither way
-gives a run more than you allowed.
+at once, a run already going included, with no restart, and a paired phone switches it both ways: it is your own switch,
+and neither way gives a run more than you allowed.
 
 What the tool holds to, in every mode:
 
@@ -119,11 +119,11 @@ list` and the chat's line show what was added, and Remove takes it back.
 
 A host in a scope is treated as an owned host: the port scan and `security_scan` run on it, and every report ends with
 `Scope: <program> — <rules>`. A scope stands for your word that you are in the program and that its rules allow the
-test: you write it, or a run you asked to test that program writes it from the program's own scope page (`scope_add`),
-and `dotx scope list` shows what each holds, so remove one you did not mean. The `note` is where its rate limit, its
-exclusions and what it bans belong. When a model declines the work, those rules are quoted to it as recorded, never as
-Dot's own words ([Models](models.md), item 1889). A scope may also be written in the config file as `[[recon.scopes]]`;
-the store is the place `dotx scope` keeps, and both are read.
+test: you write it, or a run you asked to test that program writes it from the program's own scope page (`scope`, action
+`add`), and `dotx scope list` shows what each holds, so remove one you did not mean. The `note` is where its rate limit,
+its exclusions and what it bans belong. When a model declines the work, those rules are quoted to it as recorded, never
+as Dot's own words ([Models](models.md), item 1889). A scope may also be written in the config file as
+`[[recon.scopes]]`; the store is the place `dotx scope` keeps, and both are read.
 
 A port whose service should stay behind the firewall (a database, SMB, RDP, VNC, Redis, memcached, Elasticsearch) is a
 finding of its own; so is a banner that names a version. An entry is a bare host name: a wildcard, a port or a scheme

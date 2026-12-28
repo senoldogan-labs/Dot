@@ -594,6 +594,7 @@ async def test_an_open_is_weighed_as_the_browsers_is_and_an_address_tells_no_pas
         ("handoff", "safari_act", True),
         ("handoff", "safari_open", True),
         ("ask", "safari_read", True),
+        ("ask", "safari_eval", True),
         ("allow", "safari_act", False),
         ("preapproved", "safari_open", False),
     ],

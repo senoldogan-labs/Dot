@@ -146,7 +146,7 @@ from dotagent.tools.recon import build_recon_tool
 from dotagent.tools.registry import ToolRegistry, build_registry
 from dotagent.tools.replies import build_reply_tools
 from dotagent.tools.schedule import build_schedule_tools
-from dotagent.tools.scope import build_scope_add_tool, build_scope_list_tool
+from dotagent.tools.scope import build_scope_tool
 from dotagent.tools.search_chats import build_search_chats_tools
 from dotagent.tools.security import build_security_tool
 from dotagent.tools.shell import build_shell_tool, child_env, program_env, read_login_env
@@ -293,7 +293,7 @@ class Runtime:
     transcriber: Transcriber
     # The models' prices from the public price list (item 1856), which the estimates in dollars read.
     prices: PriceList
-    # Whether runs are offered scope_add (item 2219), the owner's switch.
+    # Whether runs may add a scope (item 2219), the owner's switch.
     runs_add_scopes: RunsAddScopes
     # The waits of wait_until at work, which the owner may end (item 2754).
     waits: WaitEnds
@@ -348,7 +348,7 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         build_search_chats_tools(),
         build_reply_tools(),
         build_consult_tools(),
-        (build_recon_tool(), build_security_tool(), build_scope_add_tool(), build_scope_list_tool()),
+        (build_recon_tool(), build_security_tool(), build_scope_tool()),
         build_meta_tools(),
         build_page_tools(),
         (build_cards_tool(),),

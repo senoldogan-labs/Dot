@@ -35,6 +35,7 @@ def _step(
         # A page's script may fetch any address (item 561), and is classified as a click; a plain click is no step that
         # sends, whose labels and addresses would raise false refusals.
         (_step("browser_click", tool="browser_eval"), True),
+        (_step("browser_click", tool="safari_eval"), True),
         (_step("browser_click", tool="browser_act"), False),
         (_step("read"), False),
         (_step("write"), False),

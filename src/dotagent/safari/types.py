@@ -1,7 +1,7 @@
 """What the page script of the owner's Safari answers (item 1959), as models: the page is untrusted, so its answer is
 validated here before Dot reads a field of it."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -118,6 +118,42 @@ class PlaceReply(_PageModel):
     ready: str = ""
     text: str = ""
     shows: bool = False
+    error: str | None = None
+
+
+class GuardReply(_PageModel):
+    """What came of putting the payment guard into the document at ``url`` for a script: nothing was put in and no
+    script runs where ``reached`` (another page opened the tab, and a script there could reach it, unguarded) or
+    ``secret`` (a field there takes a password, a code or a card); else the cookies a script there can read."""
+
+    ok: bool
+    url: str = ""
+    reached: bool = False
+    secret: bool = False
+    cookies: tuple[str, ...] = ()
+    error: str | None = None
+
+
+class ScriptReport(_PageModel):
+    """A script's run in the page so far (item 4377): still running, or ended with ``text``, the JSON of its value or
+    the message of its error (``cut`` when the page held more), the presses on a control that pays the guard stopped
+    since it began and how many of them were in a window the script opened, and the cookies a script there can read."""
+
+    state: Literal["running", "value", "error"]
+    text: str = ""
+    cut: bool = False
+    stopped: int = Field(default=0, ge=0)
+    opened: int = Field(default=0, ge=0)
+    cookies: tuple[str, ...] = ()
+
+
+class PollReply(_PageModel):
+    """The script's run as the page has it now; ``None`` when the document that ran it is gone. ``secret``: the page
+    holds a field for a password, a code or a card now, so the script's value is not given."""
+
+    ok: bool
+    run: ScriptReport | None = None
+    secret: bool = False
     error: str | None = None
 
 

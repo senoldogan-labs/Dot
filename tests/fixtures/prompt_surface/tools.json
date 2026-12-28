@@ -2294,14 +2294,14 @@
     }
   },
   {
-    "description": "Look at a site or a host the way a security engineer starts: its addresses, its TLS certificate, its HTTP answer and headers, and the technology it names, with what its owner should fix. With depth `ports` on a host you own or a registered scope allows (see scope_list), which ports answer and what their services say. It only reads: it sends no payload and tries no exploit.",
+    "description": "Look at a site or a host the way a security engineer starts: its addresses, its TLS certificate, its HTTP answer and headers, and the technology it names, with what its owner should fix. With depth `ports` on a host you own or a registered scope allows (scope, action list), which ports answer and what their services say. It only reads: it sends no payload and tries no exploit.",
     "name": "recon",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "depth": {
           "default": "passive",
-          "description": "`passive` reads the addresses, the TLS certificate, the HTTP answer and its headers, as a browser's visit does. `ports` also asks which common ports answer, and reads their banners: only on a host you own or that a registered scope allows — scope_add registers a program's scope from its page, and scope_list says what is registered.",
+          "description": "`passive` reads the addresses, the TLS certificate, the HTTP answer and its headers, as a browser's visit does. `ports` also asks which common ports answer, and reads their banners: only on a host you own or that a registered scope allows — scope registers a program's scope from its page and lists them.",
           "enum": [
             "passive",
             "ports"
@@ -2460,7 +2460,32 @@
     }
   },
   {
-    "description": "Open an address in the owner's own Safari, where they are signed in and Safari's AutoFill holds their passwords, and return the page as elements with refs and its text. The first open of a chat takes a new window, which later opens load again; a tab of the owner's is never loaded over. Use Safari when the owner's session or Safari itself is needed; Dot's Chrome otherwise. Refs (s12) come from your latest safari_read of this chat's Safari tab and stay valid while the page shows the same document.",
+    "description": "Run JavaScript in this chat's Safari tab and get the value as JSON. A press that pays is stopped: use safari_act. Refused on a page with a password or card field.",
+    "name": "safari_eval",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "script": {
+          "description": "An expression or a function, async too. Return plain data, not DOM nodes.",
+          "maxLength": 100000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "timeout_s": {
+          "description": "Seconds to wait for the value (default 30); the script runs on after it.",
+          "maximum": 60.0,
+          "minimum": 1,
+          "type": "number"
+        }
+      },
+      "required": [
+        "script"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Open an address in the owner's own Safari, where they are signed in and Safari's AutoFill holds their passwords, and return the page as elements with refs and its text. The first open of a chat takes a new window, which later opens load again; a tab of the owner's is never loaded over. Use Safari when the owner's session or Safari itself is needed; Dot's Chrome otherwise.",
     "name": "safari_open",
     "parameters": {
       "additionalProperties": false,
@@ -2627,13 +2652,20 @@
     }
   },
   {
-    "description": "Register a bug bounty program's scope so recon's port scan and security_scan may test its hosts. Read its scope page with web_fetch first; each host must be written there or in the owner's words.",
-    "name": "scope_add",
+    "description": "Bug bounty scopes. list: the owner's hosts and each scope with its rules. add: register a program so recon's port scan and security_scan may test its hosts; each must be on its scope page (web_fetch it first) or in the owner's words.",
+    "name": "scope",
     "parameters": {
       "additionalProperties": false,
       "properties": {
+        "action": {
+          "enum": [
+            "add",
+            "list"
+          ],
+          "type": "string"
+        },
         "hosts": {
-          "description": "In-scope hosts as the page lists them (`*.acme.com` is kept as acme.com, covering subdomains).",
+          "description": "add: in-scope hosts as the page lists them (`*.acme.com` is kept as acme.com, with subdomains).",
           "items": {
             "type": "string"
           },
@@ -2642,37 +2674,25 @@
           "type": "array"
         },
         "note": {
-          "default": "",
-          "description": "Its rules in a line: rate limit, exclusions, bans.",
+          "description": "add: its rules in a line: rate limit, exclusions, bans.",
           "maxLength": 600,
           "type": "string"
         },
         "program": {
-          "description": "The program and its platform, e.g. 'HackerOne · Acme'.",
+          "description": "add: the program and its platform, e.g. 'HackerOne · Acme'.",
           "maxLength": 120,
           "minLength": 2,
           "type": "string"
         },
         "source_url": {
-          "default": "",
-          "description": "The program's scope page you read with web_fetch; empty only when the owner named the hosts.",
+          "description": "add: the program's scope page you read with web_fetch; none when the owner named the hosts.",
           "maxLength": 300,
           "type": "string"
         }
       },
       "required": [
-        "program",
-        "hosts"
+        "action"
       ],
-      "type": "object"
-    }
-  },
-  {
-    "description": "The owner's own hosts and the registered bug bounty scopes, with their rules.",
-    "name": "scope_list",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {},
       "type": "object"
     }
   },
@@ -2751,7 +2771,7 @@
     }
   },
   {
-    "description": "Test the forms of a page you may test for SQL injection, reflected XSS, a login bypass and default credentials. Only a host you own or that a registered bug bounty scope allows is touched — scope_add registers a program's scope from its page — and every form action must stay on that host. The payloads submit the forms, so a form that keeps what it is sent keeps them, and a research run may only list them: `depth = \"forms\"` lists the forms without sending anything.",
+    "description": "Test the forms of a page you may test for SQL injection, reflected XSS, a login bypass and default credentials. Only a host you own or that a registered bug bounty scope allows is touched — scope registers a program's scope from its page — and every form action must stay on that host. The payloads submit the forms, so a form that keeps what it is sent keeps them, and a research run may only list them: `depth = \"forms\"` lists the forms without sending anything.",
     "name": "security_scan",
     "parameters": {
       "additionalProperties": false,
@@ -2773,7 +2793,7 @@
           "type": "integer"
         },
         "target": {
-          "description": "The page with the forms, on a host you own or a registered scope allows (scope_list): a URL (`https://example.com/login`) or a bare domain.",
+          "description": "The page with the forms, on a host you own or a registered scope allows (scope, action list): a URL (`https://example.com/login`) or a bare domain.",
           "maxLength": 300,
           "minLength": 3,
           "type": "string"

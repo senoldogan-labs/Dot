@@ -296,8 +296,8 @@ def remove_hosts(program: str, hosts: tuple[str, ...], path: Path | None = None)
 
 
 class RunsAddScopes:
-    """Whether runs are offered ``scope_add`` now (``[recon] runs_add_scopes``, item 2219): read as each run starts, and
-    switched by the owner in Settings while the daemon runs, so the next run sees it without a restart."""
+    """Whether runs may add a scope now (``[recon] runs_add_scopes``, item 2219): read as each ``scope`` call adds, and
+    switched by the owner in Settings while the daemon runs, so it holds at once without a restart."""
 
     def __init__(self, on: bool) -> None:
         self._on: bool = on

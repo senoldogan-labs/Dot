@@ -80,8 +80,7 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "recon": "recon",
     "security_scan": "recon",
     # A program's scope a run registers itself, and the scopes held (item 2215).
-    "scope_add": "recon",
-    "scope_list": "recon",
+    "scope": "recon",
     # ``wait_until`` (item 887) is core since item 2262: out of it, no run of the owner's turned its group on and they
     # slept instead (61 ``sleep N`` commands, 9,027 s, in 15 runs of 11-29..30; ``wait_until`` 0 times).
     # A skill of the owner's words in a chat (item 893): rare, asked for, so out of core.
@@ -130,7 +129,7 @@ _PURPOSES: dict[str, str] = {
 # its words.
 _PURPOSE_WITH: dict[str, tuple[str, str]] = {
     "chats": ("send_to_chat", ", and a note to the run at work in one"),
-    "recon": ("scope_add", ", and registering a program's scope from its page"),
+    "recon": ("scope", ", and registering a program's scope from its page"),
 }
 # A group's line in the prompt names this many of its tools at most and says how many more there are.
 LISTED_TOOLS: int = 16

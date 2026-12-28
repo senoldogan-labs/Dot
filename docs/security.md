@@ -9,8 +9,9 @@ first pass over a bug bounty target the owner's scopes allow.
 
 It is not a scanner for someone else's site. The host must be in `[recon] owned_hosts` (a name there covers its
 subdomains) or in a scope a program published — `dotx scope add` writes one in a command, a run registers one with
-`scope_add` from the program's page, and `dotx scope check <host>` says who covers a host ([Recon](recon.md)); every form action must stay on that host, the payloads change no
-database on their own, the requests are capped, and the report says what a form answered instead of dumping a page. A target in a scope has its
+`scope` (action `add`) from the program's page, and `dotx scope check <host>` says who covers a host
+([Recon](recon.md)); every form action must stay on that host, the payloads change no database on their own, the
+requests are capped, and the report says what a form answered instead of dumping a page. A target in a scope has its
 report end with the program's name and its rules.
 
 ## Use
@@ -105,9 +106,9 @@ on…**, where you pick the model to start the task again on. Dot never words a 
 
 The scan is for a host the owner listed as theirs, or one a program or an engagement they are in allows them to
 test. A scope is that allowance written down: the owner writes it with `dotx scope add`, or a run they asked to test a
-program writes it with `scope_add` from the program's published scope page — each host written on that page (a bug bounty
-platform's, or one served from that host or a name above it) or in the owner's own words (what they typed: never a
-question of Dot's nor an option of one they tapped, item 2610), never a private address, a local name or this Mac
-([Recon](recon.md)) — and `dotx scope list` shows each with its rules. Running
-the scan against a host neither covers is not a test; it is an attack on someone else's system, and the law treats it
-that way. If a client asks for one, their written permission and the scope belong in the run before the target does.
+program writes it with `scope` (action `add`) from the program's published scope page — each host written on that page
+(a bug bounty platform's, or one served from that host or a name above it) or in the owner's own words (what they typed:
+never a question of Dot's nor an option of one they tapped, item 2610), never a private address, a local name or this
+Mac ([Recon](recon.md)) — and `dotx scope list` shows each with its rules. Running the scan against a host neither
+covers is not a test; it is an attack on someone else's system, and the law treats it that way. If a client asks for
+one, their written permission and the scope belong in the run before the target does.

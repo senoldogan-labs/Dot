@@ -741,7 +741,7 @@ async def test_what_a_scripts_page_sent_is_said_reads_are_not(browser: BrowserSe
     )
     host: str = site.split("//", 1)[1].split(":", 1)[0]
     assert ran.end == "value" and ran.sent == (f"POST {host}/api/send (×2)",)
-    rendered: str = render_script_run(ran, 10.0, "n0nce", 20_000)
+    rendered: str = render_script_run(ran, 10.0, "n0nce", 20_000, "browser_act")
     assert f"[the page sent, while it ran: POST {host}/api/send (×2)]" in rendered
     quiet: ScriptRun = await browser.run_script("sent", "document.title", 10.0, False)
     assert quiet.sent == ()

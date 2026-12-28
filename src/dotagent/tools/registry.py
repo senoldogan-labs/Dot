@@ -20,7 +20,14 @@ RENAMED_TOOLS: dict[str, str] = {
 # name as a grant of that action alone (``dotagent.tools.memory.allowed_memory_actions`` reads it as a call is
 # prepared): rewritten to the tool it would grant every action. The run is offered the tool. ``memory_search`` is not
 # one: it is the read tool still, and allows no write.
-ACTION_GRANTS: dict[str, str] = {"memory_save": "memory", "memory_update": "memory", "memory_forget": "memory"}
+ACTION_GRANTS: dict[str, str] = {
+    "memory_save": "memory",
+    "memory_update": "memory",
+    "memory_forget": "memory",
+    # ``scope`` (item 4377; ``dotagent.tools.scope.allowed_scope_actions`` reads them).
+    "scope_add": "scope",
+    "scope_list": "scope",
+}
 
 
 def current_tool_names(names: Iterable[str]) -> tuple[str, ...]:

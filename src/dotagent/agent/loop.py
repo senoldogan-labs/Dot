@@ -457,7 +457,6 @@ from dotagent.tools.office import (
 from dotagent.tools.phone_app import PHONE_APP_TOOLS
 from dotagent.tools.recall import RECALL_TOOL
 from dotagent.tools.registry import ToolRegistry, specs_for_mode
-from dotagent.tools.scope import SCOPE_ADD_TOOL
 from dotagent.tools.skill import missing_skill_ranges, next_skill_read, skill_instructions, skill_names_in
 from dotagent.tools.team import CREATE_AGENT_TOOL, CREATE_TEAM_TOOL, MESSAGE_AGENT_TOOL, member_chat
 from dotagent.tools.terminal import terminal_specs_for_run
@@ -3584,7 +3583,11 @@ def record_refusals(agent: AgentRun, outcomes: Sequence[ToolOutcome]) -> tuple[T
             again.append(one)
         # The try the clear bought is spent by this refusal, whether it is the one it was bought for or not.
         agent.refused[signature] = (count + 1, False, clears_on or one.result.clears_on)
-    done: set[str] = {one.call.name for one in outcomes if not one.result.is_error}
+    # By the tool's name and by the name its action is judged under (``scope`` is ``scope_add`` when it adds).
+    succeeded: tuple[ToolOutcome, ...] = tuple(one for one in outcomes if not one.result.is_error)
+    done: set[str] = {one.call.name for one in succeeded} | {
+        one.action.tool for one in succeeded if one.action is not None
+    }
     for signature, (count, cleared, clears_on) in list(agent.refused.items()):
         # A clear is worth something only on the first refusal it answers: once a call has been refused twice after a
         # scope_add, another one buys nothing, so alternating the two cannot keep a run going round the gate.
@@ -4348,7 +4351,7 @@ async def withheld_tools(
     messaging and work orders with no teammate, unless the run may make one (item 99: then they stay, so a teammate
     made mid-run can be messaged at once); the skill
     tool with no skill offered (``has_skills``); consulting a helper where the config allows none or none of the
-    ``helpers`` can answer; and ``scope_add`` while the owner keeps runs from registering scopes (item 2219)."""
+    ``helpers`` can answer."""
     names: set[str] = set(
         withheld_vault_tools(await runtime.vault_items.items(), await asyncio.to_thread(kept_token) is not None)
     )
@@ -4370,9 +4373,6 @@ async def withheld_tools(
         names |= {MESSAGE_AGENT_TOOL, *WORK_ORDER_TOOLS}
     if runtime.config.agent.consult_max_per_run == 0:
         names.add(CONSULT_TOOL)
-    # The owner's switch (item 2219): off, a run registers no scope itself and hands them a full-path Python command.
-    if not runtime.runs_add_scopes.on:
-        names.add(SCOPE_ADD_TOOL)
     return frozenset(names & offered)
 
 
