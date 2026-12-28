@@ -152,6 +152,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "tools/shell.py:_longer_than_a_result": (True,),
     # A long line a search shows the start of: the piece of a secret at its cut (item 4329).
     "tools/files.py:_masked_search": (True,),
+    "tools/faults.py:_run": (True,),
     # A wait's shortened output and an address check's error, and a code run's head and tail, masked before they
     # are cut (item 4128).
     "tools/waits.py:_command_check.check": (True,),
