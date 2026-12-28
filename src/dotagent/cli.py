@@ -129,16 +129,10 @@ _FAMILIES: dict[str, str] = {
     "eval-memory": "dotagent.cli_eval",
     "eval-speed": "dotagent.cli_eval",
     "eval-desktop-speed": "dotagent.evals.desktop_reference",
-    "eval-suite": "dotagent.cli_eval_real",
-    "eval-real": "dotagent.cli_eval_real",
-    "eval-ablate": "dotagent.cli_eval_real",
-    "eval-ab": "dotagent.cli_eval_real",
-    "eval-costs": "dotagent.cli_eval_real",
     "stats": "dotagent.cli_stats",
     "stats-failures": "dotagent.cli_stats",
     "stats-completion": "dotagent.cli_stats",
     "stats-prompt": "dotagent.cli_stats_prompt",
-    "replay-check": "dotagent.cli_replay",
     "perf": "dotagent.cli_perf",
     "bench": "dotagent.cli_bench",
     "daemon": "dotagent.cli_daemon",
@@ -645,7 +639,7 @@ def _add_eval_commands(commands: argparse._SubParsersAction[argparse.ArgumentPar
 
 
 def _add_eval_measure_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """The other ``eval`` subcommands: memory, speed, suite, real runs, ablation, A/B, costs and saved reports."""
+    """The other ``eval`` subcommands: memory, speed, desktop speed and saved reports."""
     eval_memory = commands.add_parser(
         "memory",
         help="measure whether a search finds the newest fact when a fact changed: 42 owner facts saved over time, "
@@ -684,62 +678,6 @@ def _add_eval_measure_commands(commands: argparse._SubParsersAction[argparse.Arg
         "desktop-speed", help="measure five workflows on the disposable Mac fixture (no model, account or network)"
     )
     desktop_speed.add_argument("--repeat", type=int, default=3, help="fresh windows per task (default 3)")
-    eval_suite = commands.add_parser(
-        "suite",
-        help="build the suite of real runs: your runs of the last days (those that went wrong first), the catalog's "
-        "golden tasks and your own cases in evals/real/owner.json (reads the record, calls no model)",
-    )
-    eval_suite.add_argument("--days", type=int, default=30, help="the runs started in this many days (default 30)")
-    eval_suite.add_argument("--size", type=int, default=40, help="the most cases of the suite (default 40)")
-    eval_real = commands.add_parser(
-        "real",
-        help="play the suite of real runs against a model and grade each attempt on its tools' order and its ending "
-        "(this spends the tokens of that model)",
-    )
-    eval_real.add_argument(
-        "--model", default=None, help="provider:model; the main model of the configuration if omitted"
-    )
-    eval_real.add_argument("--repeat", type=int, default=1, help="play every case this many times")
-    eval_ablate = commands.add_parser(
-        "ablate",
-        help="play real goals with and without a skill or a note, and have a model pick the better answer blind "
-        "(this spends the tokens of both models)",
-    )
-    eval_ablate.add_argument("--skill", default=None, help="the skill or learned skill to ablate")
-    eval_ablate.add_argument("--note", default=None, help="the words of a memory note to ablate")
-    eval_ablate.add_argument(
-        "--case", dest="cases", action="append", default=[], help="a case of the suite to play; give it again for more"
-    )
-    eval_ablate.add_argument("--parts", action="store_true", help="also play the skill with each of its parts left out")
-    eval_ablate.add_argument("--model", default=None, help="provider:model playing; the main model if omitted")
-    eval_ablate.add_argument("--judge", default=None, help="provider:model judging; the review model if omitted")
-    eval_ab = commands.add_parser(
-        "ab",
-        help="play the cases of the suite of real runs in two arms (A twice, for the noise band, and B), have a model "
-        "pick the better answer of each pair blind, and say whether B beats, ties or loses to A "
-        "(this spends the tokens of both models)",
-    )
-    for arm in ("a", "b"):
-        eval_ab.add_argument(f"--{arm}-prompt", default=None, help=f"the system prompt's style of arm {arm.upper()}")
-        eval_ab.add_argument(
-            f"--{arm}-tool-surface", default=None, help=f"the tool surface of arm {arm.upper()} (full, grouped, auto)"
-        )
-    eval_ab.add_argument(
-        "--case", dest="cases", action="append", default=[], help="a case of the suite to play; give it again for more"
-    )
-    eval_ab.add_argument("--model", default=None, help="provider:model playing; the main model if omitted")
-    eval_ab.add_argument("--judge", default=None, help="provider:model judging; the main model if omitted")
-    eval_ab.add_argument(
-        "--profile",
-        choices=["default", "owner"],
-        default="default",
-        help="the settings the golden cases are played under (a case of your real runs never plays as yolo)",
-    )
-    eval_costs = commands.add_parser(
-        "costs",
-        help="what each tool and skill call cost in tokens, per day (reads the record, calls no model)",
-    )
-    eval_costs.add_argument("--days", type=int, default=7, help="the runs started in this many days (default 7)")
     eval_report = commands.add_parser(
         "report", help="show the score of saved eval runs and compare them (all saved runs if no file is given)"
     )
@@ -783,19 +721,6 @@ def _add_stats_command(commands: argparse._SubParsersAction[argparse.ArgumentPar
     stats.add_argument(
         "--run", metavar="ID", default=None, help="the numbers of one run instead: what it cost and where"
     )
-
-
-def _add_replay_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """``replay``: read a saved run as a trace and decide it again offline, no model."""
-    replay = commands.add_parser("replay", help="read a saved run as a trace and decide it again offline, no model")
-    replay_commands = replay.add_subparsers(dest="replay_action", required=True)
-    replay_check = replay_commands.add_parser(
-        "check",
-        help="whether the run's trace is recovered, which spans cannot be replayed and why, and whether today's code "
-        "reproduces the failure it recorded; reads Dot's record opened read-only",
-    )
-    replay_check.add_argument("run_id", metavar="RUN", help="the id of the run")
-    replay_check.add_argument("--json", dest="as_json", action="store_true", help="print the check as one JSON line")
 
 
 def _add_perf_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -874,7 +799,6 @@ def build_parser() -> argparse.ArgumentParser:
     _add_undo_command(commands)
     _add_eval_commands(commands)
     _add_stats_command(commands)
-    _add_replay_commands(commands)
     _add_perf_command(commands)
     _add_bench_command(commands)
     _add_daemon_commands(commands)
@@ -938,7 +862,6 @@ _ACTION_FAMILIES: frozenset[str] = frozenset(
         "mcp",
         "memory",
         "playbooks",
-        "replay",
         "review",
         "schedule",
         "scope",

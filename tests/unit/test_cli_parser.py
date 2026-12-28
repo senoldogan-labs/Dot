@@ -53,16 +53,16 @@ def test_every_command_help_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> Non
                     collect(child, f"{path} {name}".strip())
 
     collect(build_parser(), "")
-    assert len(texts) == 110
+    assert len(texts) == 103
     assert hashlib.sha256("\n".join(texts).encode()).hexdigest() == (
-        "c6f221c1b2f41bae5baac5ab871119e5110cb5cc932939a7f4b1f870b4e7ca15"
+        "c72133a1a5fed5874558f41ed4f2d9276b2fbd0ecf6d34695d131e3859ef4fca"
     )
 
 
 def test_action_arguments_folds_family_actions_and_drops_action_keys_without_mutating() -> None:
-    raw: dict[str, object] = {"name": "auth", "auth_action": "set", "replay_action": None, "key": "OPENAI_API_KEY"}
+    raw: dict[str, object] = {"name": "auth", "auth_action": "set", "backup_action": None, "key": "OPENAI_API_KEY"}
     assert _action_arguments(raw) == {"name": "auth-set", "key": "OPENAI_API_KEY"}
-    assert raw == {"name": "auth", "auth_action": "set", "replay_action": None, "key": "OPENAI_API_KEY"}
+    assert raw == {"name": "auth", "auth_action": "set", "backup_action": None, "key": "OPENAI_API_KEY"}
 
     plain: dict[str, object] = {"name": "doctor", "auth_action": None, "mcp_action": None}
     assert _action_arguments(plain) == {"name": "doctor"}

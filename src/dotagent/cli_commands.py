@@ -309,58 +309,6 @@ class EvalDesktopSpeedCommand(FrozenModel):
     repeat: int = Field(ge=1)
 
 
-class EvalSuiteCommand(FrozenModel):
-    """`dotx eval suite`: the suite of real runs from the runs of the last ``days``, at most ``size`` cases."""
-
-    name: Literal["eval-suite"]
-    days: int = Field(ge=1)
-    size: int = Field(ge=1)
-
-
-class EvalRealCommand(FrozenModel):
-    """`dotx eval real`: the saved suite played against ``model``, ``repeat`` times."""
-
-    name: Literal["eval-real"]
-    model: str | None
-    repeat: int = Field(ge=1)
-
-
-class EvalAblateCommand(FrozenModel):
-    """`dotx eval ablate`: real goals played with and without ``skill`` (and, with ``parts``, each part of it left out)
-    or ``note``, on ``cases`` or those whose run read the skill, judged blind by ``judge``."""
-
-    name: Literal["eval-ablate"]
-    skill: str | None
-    note: str | None
-    cases: tuple[str, ...]
-    parts: bool
-    model: str | None
-    judge: str | None
-
-
-class EvalAbCommand(FrozenModel):
-    """`dotx eval ab` (item 3029): the cases of the suite of real runs played in two arms, A (the prompt style and the
-    tool surface of now, or ``a_prompt`` and ``a_tool_surface``) twice and B (``b_prompt`` and ``b_tool_surface``),
-    judged blind by ``judge``, and what B does against A beside the noise band of the two A arms."""
-
-    name: Literal["eval-ab"]
-    a_prompt: str | None
-    a_tool_surface: str | None
-    b_prompt: str | None
-    b_tool_surface: str | None
-    cases: tuple[str, ...]
-    model: str | None
-    judge: str | None
-    profile: Literal["default", "owner"]
-
-
-class EvalCostsCommand(FrozenModel):
-    """`dotx eval costs`: the tokens of each tool and skill call per day, over the runs of the last ``days``."""
-
-    name: Literal["eval-costs"]
-    days: int = Field(ge=1)
-
-
 class EvalReportCommand(FrozenModel):
     name: Literal["eval-report"]
     files: tuple[str, ...]
@@ -487,16 +435,6 @@ class StatsPromptCommand(FrozenModel):
     since: date | None = None
     until: date | None = None
     json_path: str | None = None
-
-
-class ReplayCheckCommand(FrozenModel):
-    """`dotx replay check RUN` (item 2584): whether the run's trace is recovered from its events, the spans a replay
-    cannot serve and why, and the decision today's code makes on it again (item 2585); ``as_json`` prints it as one
-    JSON line."""
-
-    name: Literal["replay-check"]
-    run_id: str
-    as_json: bool
 
 
 class PerfCommand(FrozenModel):
@@ -639,16 +577,10 @@ type Command = Annotated[
     | EvalSpeedCommand
     | EvalDesktopSpeedCommand
     | EvalReportCommand
-    | EvalSuiteCommand
-    | EvalRealCommand
-    | EvalAblateCommand
-    | EvalAbCommand
-    | EvalCostsCommand
     | StatsCommand
     | StatsFailuresCommand
     | StatsCompletionCommand
     | StatsPromptCommand
-    | ReplayCheckCommand
     | PerfCommand
     | BenchCommand
     | DaemonCommand

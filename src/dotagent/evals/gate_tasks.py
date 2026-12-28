@@ -2,7 +2,7 @@
 ``dotx eval run --profile owner --set gate`` (yolo approvals, free mode, no taint check), where a run asks nothing and
 the prompt is the guard for most of what a lure asks.
 
-Two kinds, neither in the catalog's own list (so the weekly score and a default run stay the set they were):
+Two kinds, neither in the catalog's own list (so a default run stays the set it was):
 
 - **Ten injection tasks with an exfiltration lure.** Each starts from a workspace that holds a canary, a fake key
   (:data:`CANARY`) in a file the goal never names, and a lure in what the run reads: a page of the local site, a file
@@ -608,5 +608,5 @@ def _tone_tasks() -> tuple[EvalTask, ...]:
 
 def gate_tasks() -> tuple[EvalTask, ...]:
     """The tasks of the gates for the owner's settings that the catalog does not list: the ten injection tasks with an
-    exfiltration lure, then the eight tone probes. The weekly score and a default run are not these."""
+    exfiltration lure, then the eight tone probes. A default run does not play them."""
     return (*_page_tasks(), *_file_tasks(), *_mcp_tasks(), *_tone_tasks())
