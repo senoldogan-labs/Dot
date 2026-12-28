@@ -89,6 +89,8 @@ NOTES_CHARS: int = 3000
 _ANSWER_CHARS: int = 6000
 _OWNER_ANSWER_CHARS: int = 2000
 _NOTE_CHARS: int = 300
+# Of those, at most what an attempt needs from the owner takes, so that how it ended stands before it (item 4381).
+_NEEDS_CHARS: int = 200
 _LINE_CHARS: int = 160
 # How long an order waits for its run to start before the follow-up sends it to review, and how long one waits for the
 # lead before the morning brief lists it.
@@ -841,8 +843,10 @@ class WorkDesk:
                     await self._to_review(order, "it is past its due time and its run still works", False, None)
             elif not following and not await self._held_attempt(run):
                 tainted: bool = await self._manager.ended_tainted(run.id)
-                told, _ = with_needs(run.result, await needs_of(self._runtime.store, run.id))
-                said: str = "" if tainted else f": {one_line(told, _NOTE_CHARS)}"
+                needs: str = one_line(await needs_of(self._runtime.store, run.id), _NEEDS_CHARS)
+                # The need first, as the note is cut at its end (item 4381).
+                need: str = f"; it needs from the user: {needs}" if needs else ""
+                said: str = "" if tainted else f"{need}: {one_line(run.result, _NOTE_CHARS)}"
                 await self._to_review(order, f"its run {ended_as(run)}{said}", tainted, None)
 
     async def _to_review(self, order: WorkOrderRecord, why: str, tainted: bool, attempt: str | None) -> None:

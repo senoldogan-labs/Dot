@@ -349,16 +349,29 @@ async def test_a_press_a_script_puts_off_is_stopped_and_fails_the_call(page: Pag
     assert await tab.out() == ""
 
 
-async def test_a_step_of_safari_act_the_guard_stops_is_said_to_have_done_nothing(page: Page, site: str) -> None:
+async def test_a_step_the_policy_judged_is_not_judged_again_by_the_guard(page: Page, site: str) -> None:
+    # The guard reads more as paying than the policy does: a step let through before a script ran is let through after.
     tab: _Tab = await _tab(page, site)
     assert not (await tab.run("document.title")).is_error
     read = await tab.desk.read("thr", 50, 2000, lambda url: None)
-    pay = next(item for item in read.elements if item.name == "Pay now")
-    answer = await tab.desk.step("thr", {"action": "click", "ref": pay.ref}, lambda url: None)
-    assert not answer.done and "payment guard stopped it" in answer.detail
-    more = next(item for item in read.elements if item.name == "Show more")
-    assert (await tab.desk.step("thr", {"action": "click", "ref": more.ref}, lambda url: None)).done
-    assert await tab.out() == "more;"
+    for name in ("Pay now", "Buy now", "Show more"):
+        found = next(item for item in read.elements if item.name == name)
+        answer = await tab.desk.step("thr", {"action": "click", "ref": found.ref}, lambda url: None)
+        assert answer.done, (name, answer.detail)
+    assert await tab.out() == "paid;ordered;more;"
+    # A script's own press on the same button is stopped as ever.
+    assert "control that pays" in (await tab.run("document.getElementById('pay').click()")).text
+    assert await tab.out() == "paid;ordered;more;"
+
+
+async def test_a_press_a_step_leads_to_on_a_control_that_pays_is_stopped_and_said(page: Page, site: str) -> None:
+    tab: _Tab = await _tab(page, f"{site}proxy")
+    assert not (await tab.run("document.title")).is_error
+    read = await tab.desk.read("thr", 50, 2000, lambda url: None)
+    outer = next(item for item in read.elements if item.name == "Pay 9 €")
+    answer = await tab.desk.step("thr", {"action": "click", "ref": outer.ref}, lambda url: None)
+    assert not answer.done and "payment guard stopped what it led to" in answer.detail
+    assert await tab.out() == ""
 
 
 async def test_a_text_that_closes_dots_wrapper_still_runs_behind_the_guard(page: Page, site: str) -> None:

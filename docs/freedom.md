@@ -210,6 +210,10 @@ or free run deny something it allowed is a regression too.
   lead's chat: asked whether a page script should be kept from paying, they answered "Önerilerini kabul ediyorum" ("I
   accept your recommendations"; the recommendation was yes, and it then refused every script on a page that can pay,
   reads too; the guard narrows less: a read on such a page runs).
+  A click of `browser_act` or `safari_act` on the control it was judged by is no script's press and goes through. A press
+  the page's own handler then makes on a paying control is stopped in Safari; in Dot's Chrome it is stopped unless the
+  control that was clicked reads as paying itself, whose one press more passes (*A page script presses no control that
+  pays* in [Safety](safety.md#safety)).
 - JavaScript put into a browser's page by Apple events is refused in every mode (item 4051, `page_script`,
   `page_script_guard` in `policy/engine.py`): Safari's `do JavaScript`, Chrome's `execute … javascript` and their
   JXA spellings, by the verb and not by the application's name. In another browser no guard of Dot's stops a
