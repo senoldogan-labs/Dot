@@ -10,10 +10,10 @@ shards hold 18, 19 and 18 tests: 12:24, 12:23 and 12:20 of tests, from each test
 time in the 19 chat jobs of 2026-12-03..05 (roadmap/2680.md); item 2752's photo test (about 40 s)
 went to ``chat3``, which had the least.
 
-- ``check``: every ``ChatUITests`` test is in exactly one shard, and every name a shard lists is a
-  test that exists.
+- ``check``: every ``ChatUITests`` test is in exactly one shard, and every name a shard or the
+  owner's walk lists is a test that exists.
 - ``only SHARD``: prints a shard's ``-only-testing:`` arguments (``chat1``..``chat3``) for
-  xcodebuild.
+  xcodebuild; ``only owner`` those of the owner's walk (:data:`OWNERS_WALK`).
 
 Stdlib only: the build job runs it before the app is tested.
 """
@@ -124,8 +124,30 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testOnePhotoKeepsItsTileAndTwoOrMoreStandAsAStack",
         "testAStackOpensThePhotoBrowserAndTheFilmstripFollowsASwipe",
         "testAPhotoStackCountIsLocalizedInTurkish",
+        "testASignInCardTakesThePasswordAndSaysWhoCouldReadIt",
     ),
 }
+
+# The part of ios.yml that runs the owner's walk alone, by hand and on a branch.
+OWNER_PART: str = "owner"
+# What the owner does on the phone every day (item 4383), a few minutes of tests that the other parts hold too: a build
+# goes on their phone only after these passed on its commit. Add a test here only for a screen whose fault the owner
+# would meet within the hour, and keep the list green: a red test here holds the phone's update.
+OWNERS_WALK: tuple[str, ...] = (
+    "HomeUITests/testEachRootStandsWhereItWasLeft",
+    "HomeUITests/testATapOnWriteOpensNewChatWithNewBotAtItsTop",
+    "ChatUITests/testASentMessagePutsTheKeyboardAway",
+    "ChatUITests/testWhileARunWorksTheButtonIsStopOverAnEmptyBoxAndTheSendOnceThereAreWords",
+    "ChatUITests/testAWorkingRunIsStoppedByTheComposersButton",
+    "ChatUITests/testThePlusOpensTheSystemMenu",
+    "ChatUITests/testTheDockShowsEachAskInTurnAndFoldsBackToTheComposer",
+    "ChatUITests/testSevenPostsOnXPageInOneCardAndAllowAllCountsThePostsAlone",
+    "ChatUITests/testThreeQuestionsPageInOneCardWithSingleMultiAndWrittenAnswers",
+    "ChatUITests/testASignInCardTakesThePasswordAndSaysWhoCouldReadIt",
+    "ChatUITests/testStepsOpenedFromTheLiveLineFoldBackWhenTheRunEnds",
+    "ChatUITests/testAGroupChatHasItsChatsInTheMenu",
+    "ChatUITests/testAnAnswersLinksAndFilesShowInItsWordsAndOpenInPlace",
+)
 
 # The declaration of the class whose tests these are, or an extension of it, at the start of a line, with the class's
 # modifiers and attributes (`@MainActor internal final class ChatUITests`) and an extension's.
@@ -143,6 +165,10 @@ _TEST: re.Pattern[str] = re.compile(
 )
 
 
+# A class of the UI tests, or an extension of one, by its name.
+_CLASS: re.Pattern[str] = re.compile(r"^\s*(?:(?:@\w+(?:\([^)]*\))?|\w+)\s+)*(?:class|extension) (\w+)\b", re.MULTILINE)
+
+
 def chat_tests(root: Path = _ROOT) -> set[str]:
     """Every ``ChatUITests`` test the test target declares, from the class and every extension of it."""
     found: set[str] = set()
@@ -151,6 +177,21 @@ def chat_tests(root: Path = _ROOT) -> set[str]:
         if _DECLARES.search(text):
             found.update(_TEST.findall(text))
     return found
+
+
+def undeclared_walk(root: Path = _ROOT) -> list[str]:
+    """One line for each test of the owner's walk that no file declares: xcodebuild runs none for such a name, green."""
+    sources: list[str] = [
+        source.read_text(encoding="utf-8") for source in sorted((root / "ios" / "Next" / "UITests").glob("*.swift"))
+    ]
+    declared: set[tuple[str, str]] = {
+        (class_name, test) for text in sources for class_name in _CLASS.findall(text) for test in _TEST.findall(text)
+    }
+    return [
+        f"scripts/ios_chat_shards.py names {name} in the owner's walk, which no test file declares"
+        for name in OWNERS_WALK
+        if tuple(name.split("/")) not in declared
+    ]
 
 
 def check(root: Path = _ROOT) -> list[str]:
@@ -178,7 +219,10 @@ def check(root: Path = _ROOT) -> list[str]:
 
 
 def only(shard: str) -> str:
-    """The ``-only-testing:`` arguments that run one shard's tests, space-separated for xcodebuild."""
+    """The ``-only-testing:`` arguments that run one shard's tests, or the owner's walk, space-separated for
+    xcodebuild."""
+    if shard == OWNER_PART:
+        return " ".join(f"-only-testing:DotNextUITests/{test}" for test in OWNERS_WALK)
     tests: tuple[str, ...] | None = SHARDS.get(shard)
     if tests is None:
         raise SystemExit(f"no chat shard named {shard}: one of {', '.join(SHARDS)}")
@@ -189,7 +233,7 @@ def only(shard: str) -> str:
 
 def main(arguments: list[str]) -> int:
     if arguments == ["check"]:
-        errors: list[str] = check()
+        errors: list[str] = [*check(), *undeclared_walk()]
         if errors:
             print("\n".join(errors), file=sys.stderr)
             return 1
