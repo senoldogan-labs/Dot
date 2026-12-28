@@ -51,7 +51,12 @@ async def test_a_fault_a_run_notes_is_in_the_nights_look(tmp_path: Path) -> None
             ended = await manager.wait(run.id)
             assert (ended.status, ended.result) == ("done", "Read."), ended
             assert await runtime.store.list_approvals("pending", 10) == []
-            seen = await sightings_since(runtime.store, 0.0, tmp_path / "none.log")
+            # The two calls of one step run side by side, so either may be noted first.
+            seen = sorted(
+                await sightings_since(runtime.store, 0.0, tmp_path / "none.log"),
+                key=lambda one: one.words,
+                reverse=True,
+            )
             await manager.shutdown()
         finally:
             await close_runtime(runtime)
