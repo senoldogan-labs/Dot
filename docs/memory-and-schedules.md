@@ -74,9 +74,11 @@ dotx memory reindex      # embed every note again, for example after changing [m
   Left out are a note only the store's words call a rule, one a code review saved, and one saved while its run read
   outside content, until you say it is right.
   Then the notes you wrote yourself (the ones
-  closest to the goal first), then the bot's notes close enough to the goal and the earlier goals of the conversation
-  (`inject_min_similarity`; by fit and score), as many as fit a budget of tokens, `inject_tokens` (1500). Each of
-  these groups first gets its own share, a quarter of the budget, and what is left then goes to them in the same order,
+  closest to the goal first), then what a chat learned of you and the people around you (a note a run of a chat named
+  `profile` or `people`, the newest first, whatever the goal: an allergy is far in meaning from "name a dessert"; item
+  4367), then the bot's notes close enough to the goal and the earlier goals of the conversation
+  (`inject_min_similarity`; by fit and score), as many as fit a budget of tokens, `inject_tokens` (2000). Each of
+  these groups first gets its own share, a fifth of the budget, and what is left then goes to them in the same order,
   so many notes of yours do not crowd out the bot's. A note that does not fit is passed over, a shorter one
   after it may still fit, and `memory_search` finds the rest.
 - Every note has a kind (item 1975): about you (`profile`), about another person (`people`), how something is done
@@ -332,7 +334,36 @@ English 10 of 10), where `bge-m3` gives 15 of 17. `inject_min_similarity = 0.55`
 the measured pairs (no wrong note at 0.55; the same fact scored 0.85-0.94, different facts at most 0.66). A recall costs
 about 0.19 s with OpenAI against 0.04 s with the local model, because every search is a network round trip.
 
+## What you let drop
+
+Beside each message you send in the app, typed or spoken, also one sent while a task works, one small question of the
+main model listens to what it tells of you (item 4367, `agent/noticing.py`, `[memory] notice`). It is asked beside the
+run and delays nothing, whatever model the chat is on. It reads your message alone, the secrets Dot holds masked, with
+what is known of you and come back to already; never a page, a mail or a file, so its notes carry no outside content.
+Each message is listened to once, the emergency stop ends the listening, and what comes of a message you spoke asks
+before it sends anything, as that message's own task does.
+
+- What will still be so in a month and helps to know (a taste, your health, a habit, someone close to you) becomes a
+  note about you or that person, at most three a message. Every later chat starts with these, and Dot is told to let them
+  shape what it does without reciting them.
+- A plan of yours with a day, or something you leave open, is [come back to](#schedules) in that chat.
+- A mood, the task itself, how Dot should behave, text you quote and what is known already are left out.
+
+**Notes about you** on the phone's Memory page lists the notes, to change or delete. With `notice = false` nothing is
+listened to. A main model that works only in its own program (one of OpenCode's) is not asked.
+
 ## Schedules
+
+**What Dot comes back to by itself** (items 4366 and 4367). Say in a chat that you go to Oulu on the 20th, and Dot
+writes there again without being asked: every two to four days, less often while the day is far (five to eight days from
+16 days on, two to three weeks from 46), at no fixed hour between 10:00 and 20:00, and last on the afternoon of the day
+before. Each time it reads the chat, takes the one thing you have to decide, get or do next, looks up what that turns
+on, and writes a sentence or two; it asks nothing you answered, stays silent when it has nothing useful to add, and
+books, buys and sends nothing. Something you leave open with no day (a pain, a phone you think of changing) it asks after
+once, two to seven days on. Both are noticed as [What you let drop](#what-you-let-drop) says, stand in **Scheduled
+tasks**, where you can delete them, and go when you say that the thing is off or settled. A plan is a schedule with a day
+(`toward`) in place of a cron: an edit of its name keeps the day, a cron ends it, and a look that the Mac slept through
+into the day itself is dropped. `scheduler/toward.py` picks the times and holds what each look is asked.
 
 On iPhone, **Add** or **Save** sends the schedule shown in the form. While **Saving…** is on screen, you cannot
 edit or discard that draft. Confirmation closes the sheet; a failed write leaves the draft in place with the error.

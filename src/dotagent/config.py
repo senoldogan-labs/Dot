@@ -826,6 +826,8 @@ class MemoryConfig(FrozenModel):
     # How long a run's start waits for its notes, and for its skills, by meaning before it takes them by their words
     # (item 2004).
     start_recall_s: float = Field(gt=0, allow_inf_nan=False)
+    # Whether what the owner lets drop of themself in a message is noticed, kept and come back to (item 4367).
+    notice: bool
     # The tokens a run's starting notes may take.
     inject_tokens: int = Field(ge=0)
     candidate_pool: int

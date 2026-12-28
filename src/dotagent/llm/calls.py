@@ -71,10 +71,12 @@ type CallPurpose = Literal[
     "bot_instructions",
     # The ready-made bots that fit a need the owner described, and a one-job bot for it (item 2684): one fast call.
     "template_match",
+    # What a message of the owner's tells of them (item 4367): one call beside its run.
+    "notice",
 ]
 
 # The calls no run waits for: words that dress a chat while its work goes on. A page asks for a recap, not a run.
-_ASIDE: frozenset[CallPurpose] = frozenset({"first_words", "chat_title", "work_words", "recap"})
+_ASIDE: frozenset[CallPurpose] = frozenset({"first_words", "chat_title", "work_words", "recap", "notice"})
 
 
 def rank_of(purpose: CallPurpose) -> CallRank:

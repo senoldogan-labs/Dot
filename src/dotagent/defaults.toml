@@ -1004,11 +1004,16 @@ embed_enabled = true
 # local server answers in well under a second, and loads its model in about 13 s after keep_alive; a local chat model it
 # serves at the same time held a start for 304 s.
 start_recall_s = 15.0
+# Beside each message you send in the app, one small question of the main model listens to what it tells of you (item
+# 4367): your message alone, never a page or a mail. A taste, your health, someone close to you is kept as a note, which
+# every later chat starts with; a plan with a day, or something still open, Dot comes back to in the chat by itself.
+# "Notes about you" and Scheduled tasks list both, to delete. false listens to nothing.
+notice = true
 # Every run starts with the standing notes (a note tagged "core" you wrote or pinned, newest first; a run's "core" note
 # stands once you pin it), the rules you told Dot in a chat, the notes you wrote yourself in Settings › Access › Memory
 # or with `dotx memory` (the ones that fit the goal first) and the agent's notes that fit the goal (by fit and score),
 # in that order, as many as fit a budget of tokens: inject_tokens. A note that does not fit is left to memory_search.
-inject_tokens = 1500
+inject_tokens = 2000
 # Candidates each search (words, meaning) hands to the fusion, and the weakest cosine similarity that counts as a match.
 # A run's starting notes are chosen more strictly (inject_min_similarity): a wrong note there costs tokens every run.
 # The similarities are those of bge-m3 (related 0.55-0.75, unrelated mostly below 0.5); recalibrate for another model.

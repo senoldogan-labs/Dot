@@ -122,3 +122,12 @@ def test_a_one_time_schedule_takes_no_loops_mark_and_an_unchanged_name_stays() -
     loop: ScheduleRecord = _CURRENT.model_copy(update={"name": "Loop: check the build", "cron": "*/30 * * * *"})
     assert _update_plan(loop, once).name == "Dentist"
     assert _renamed("Loop: check the build", "Loop: check the build", None) == "Loop: check the build"
+
+
+def test_an_edit_keeps_the_plan_a_schedule_comes_back_to_unless_it_is_given_a_rhythm() -> None:
+    """Item 4366: the form knows the schedule's first time alone."""
+    options: ScheduleOptions = _CURRENT.options.model_copy(update={"toward": "2027-01-20"})
+    plan: ScheduleRecord = _CURRENT.model_copy(update={"cron": None, "run_at": 1_800_000_000.0, "options": options})
+    renamed: dict[str, object] = {**_PHONE_EDIT, "cron": None, "at": "2027-01-15T10:00"}
+    assert _update_plan(plan, ScheduleUpdateRequest.model_validate(renamed)).options.toward == "2027-01-20"
+    assert _update_plan(plan, ScheduleUpdateRequest.model_validate(_PHONE_EDIT)).options.toward is None
