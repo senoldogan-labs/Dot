@@ -391,7 +391,7 @@ final class ChatWordsTests: XCTestCase {
 
         XCTAssertEqual(ThumbSize.made.width(of: CGSize(width: 3000, height: 1000)), 148 * 1.43, accuracy: 0.01)
         XCTAssertEqual(ThumbSize.made.width(of: CGSize(width: 100, height: 1000)), 74)
-        XCTAssertEqual(ThumbSize.strip.width(of: CGSize(width: 100, height: 100)), ThumbSize.strip.height)
+        XCTAssertEqual(ThumbSize.made.width(of: CGSize(width: 100, height: 100)), ThumbSize.made.height)
         XCTAssertEqual(ThumbSize.alone.width(of: CGSize(width: 1600, height: 1000)), 192 * 1.6, accuracy: 0.01, "one alone keeps its shape")
     }
 

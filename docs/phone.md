@@ -953,13 +953,15 @@ answer (item 2432): a finished run folded its steps under "Worked for", and the
 pictures stood only in those rows. One picture stays the tool rows' own thumbnail; two or more stand as one compact
 stack of up to three overlapping thumbs with the count underneath (item 4126). A tap opens the photo browser at that
 picture. The stack stays hidden while the run works, shows in every way of showing the steps, and leaves out what the
-run only read and its screenshots. A tool's screenshots stay one tile each.
+run only read and its screenshots. What a run saw as it worked, its screenshots and the pictures it opened, stands
+between its messages: one alone, two or more as the same stack with the newest in front (item 4362).
 
 Two or more photos of one owner message stand as the same stack; one photo keeps its own tile. Videos, sounds and
 documents of that message stay beside the stack. A tap opens one fullscreen dark photo browser at the selected
 picture: fitted pictures swipe, a zoomed picture pans, a lazy filmstrip follows the swipe, and the × or a pull down
 closes it. A tap on a picture of a stack opens that one, the front one where they overlap. Holding a stack, a made one
-too, offers **Save all**, which saves every picture of it (item 4176). VoiceOver says of each picture of a stack, and of
+too, offers **Save all**, which saves every picture of it (item 4176); one of what a run saw as it worked does not, as the
+gallery holds none of those. VoiceOver says of each picture of a stack, and of
 each thumb of the filmstrip, which of how many it is, then its name (item 4204).
 
 In the work log, the small mark beside Dot's own tools is Dot's sign (item 4108): its saved shape and colour, or an ink

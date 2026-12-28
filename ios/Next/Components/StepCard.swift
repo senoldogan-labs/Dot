@@ -122,9 +122,8 @@ func colouredCommand(_ command: String) -> AttributedString {
     return out
 }
 
-/// The pictures of steps in the chat (item 3999): one alone as large as the words beside it allow, several side by side
-/// from where the messages stand, the newest in sight and the others running out under the screen's edge. A tap shows a
-/// picture whole.
+/// The pictures of steps in the chat (item 3999): one alone as large as the words beside it allow, several as one stack
+/// with the newest in front (item 4362), as the pictures of a message and those a run made. A tap shows a picture whole.
 struct PictureStrip: View {
     let names: [String]
 
@@ -133,21 +132,7 @@ struct PictureStrip: View {
             if names.count == 1, let name = names.first {
                 picture(name, size: .alone).frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                // Laid from the right, the newest first (item 4317): the row begins at the newest and draws, and loads, the
-                // older ones as they come in sight. Laid from the left it began at its end, which a lazy row has to guess
-                // from the widths of pictures it has not loaded, and it stood past it.
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: Space.xs) {
-                        ForEach(names.reversed(), id: \.self) {
-                            picture($0, size: .strip).environment(\.layoutDirection, .leftToRight)
-                        }
-                    }
-                }
-                .frame(height: ThumbSize.strip.height)
-                .scrollIndicators(.hidden)
-                .scrollClipDisabled()
-                .defaultScrollAnchor(.trailing, for: .alignment)
-                .environment(\.layoutDirection, .rightToLeft)
+                RunPictureStack(names: names.reversed()).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .accessibilityElement(children: .contain)
@@ -160,22 +145,20 @@ struct PictureStrip: View {
     }
 }
 
-/// How large a picture stands in the chat: `strip` and `made` at one height side by side, a very wide or narrow one cut
-/// to a tile (`width`), `alone` whole. What a run saw as it worked (`strip`, `alone`) is smaller than what it made
-/// (item 4316).
+/// How large one picture stands in the chat: what a run made at one height, a very wide or narrow one cut to a tile
+/// (`width`), and what it saw as it worked (`alone`) whole (item 4316). Two or more stand as a stack.
 enum ThumbSize: Equatable {
-    case strip, alone, made
+    case alone, made
 
     var height: CGFloat {
         switch self {
-        case .strip: 120
         case .alone: 192
         case .made: 148
         }
     }
 
-    /// How wide a picture of `size` stands: as its shape asks, and side by side within bounds, so that two pictures of a
-    /// page share a phone's width and a phone's own screenshot stays easy to tap. Pure.
+    /// How wide a picture of `size` stands: as its shape asks, and one a run made within bounds, so that a very wide one
+    /// fits a phone and a very narrow one stays easy to tap. Pure.
     func width(of size: CGSize) -> CGFloat {
         let (least, most): (CGFloat, CGFloat) = (height * 0.5, height * 1.43)
         guard size.height > 0 else { return least }
