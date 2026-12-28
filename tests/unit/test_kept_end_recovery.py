@@ -28,6 +28,10 @@ from dotagent.store.models import NO_PICKS, RunRecord
 ANSWER = "Already completed."
 
 
+async def _no_cards() -> None:
+    """No run of these tests was cut off beside a card (item 4382)."""
+
+
 @pytest.fixture
 async def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Runtime]:
     monkeypatch.setenv("DOT_HOME", str(tmp_path / "home"))
@@ -42,7 +46,7 @@ async def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncItera
                 bus=EventBus(store),
                 config=load_default_config(),
                 workspace=tmp_path,
-                approvals=SimpleNamespace(answering=asyncio.Lock()),
+                approvals=SimpleNamespace(answering=asyncio.Lock(), leave_cut_cards=_no_cards),
                 terminals=SimpleNamespace(watch=lambda _: None, unwatch=lambda _: None),
             ),
         )

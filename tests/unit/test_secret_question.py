@@ -12,6 +12,7 @@ import pytest
 
 from dotagent.agent.approvals import ApprovalOutcome
 from dotagent.agent.verify import new_facts
+from dotagent.config import load_default_config
 from dotagent.server import UI_SOURCE
 from dotagent.store.models import OwnerWord
 from dotagent.tools.context import ToolContext
@@ -28,8 +29,14 @@ async def _no_saved_keys() -> list[object]:
     return []
 
 
+async def _no_cards(_thread_id: str) -> list[object]:
+    """No card waits on the chat, which ``ask_secret`` looks for before it opens one (item 4382)."""
+    return []
+
+
 def _context(runtime: SimpleNamespace) -> ToolContext:
     runtime.saved_keys = SimpleNamespace(keys=_no_saved_keys)
+    runtime.store = SimpleNamespace(chat_questions=_no_cards)
     return ToolContext(
         browser=cast(Any, None),
         run_id="run-1",
@@ -102,7 +109,9 @@ async def test_ask_user_refuses_to_ask_for_a_code_and_sends_the_run_to_the_card(
         left.append(args)
 
     tool = next(tool for tool in build_meta_tools() if tool.spec.name == ASK_USER_TOOL)
-    context = _context(SimpleNamespace(approvals=SimpleNamespace(leave=leave), notify=_no_notify))
+    context = _context(
+        SimpleNamespace(config=load_default_config(), approvals=SimpleNamespace(leave=leave), notify=_no_notify)
+    )
     prepared = await tool.prepare({"question": _STRIPE_QUESTION}, context)
 
     result = await prepared.run(context)
@@ -132,7 +141,9 @@ async def test_a_code_the_user_types_on_the_card_reaches_the_run_as_their_own_wo
     tool = next(tool for tool in build_meta_tools() if tool.spec.name == ASK_SECRET_TOOL)
     context = _context(
         SimpleNamespace(
-            approvals=SimpleNamespace(request=request, leave=leave, card_refusal=lambda approval_id: ""),
+            approvals=SimpleNamespace(
+                request=request, leave=leave, card_refusal=lambda approval_id: "", answering=asyncio.Lock()
+            ),
             notify=_no_notify,
         )
     )
