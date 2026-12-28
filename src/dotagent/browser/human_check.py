@@ -729,7 +729,7 @@ async def _hold(page: Page, press: _Press, timeout_s: float, watched: set[Frame]
             await asyncio.sleep(_POLL_S)
             if not jiggled and time.monotonic() - started > 0.35:
                 # A widget that watches the pointer for a move while it is down sees one (a still mouse is no mouse).
-                await page.mouse.move(x + 1, y + 1)
+                await pointer.move(page, x + 1, y + 1)
                 jiggled = True
             reading: Reading = await find_checks(page, watched)
             now = next((one for one in _holds(reading) if _near(one.box, check.box)), None)
