@@ -772,8 +772,9 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   tool of it meets ends it as the emergency stop, not as an error the model reads; a message sent as it ends is kept or
   marked unread as Dot's own loop does, not dropped; a resumed run says which it goes on from; and Claude Code's own limit on a call of Dot's tool is a day, so a question or an
   approval you take long over is not cut short. A Stop ends a call of Dot's tool at work for it too. Its end is
-  decided as on Dot's own runs (item 1694): a turn that ends after the model worked without `finish` is nudged towards
-  it (`finish_nudges`), a `finish` with plan steps open is reminded of them (`stall_limit`), and in goal mode a
+  decided as on Dot's own runs (item 1694): once a `finish` stands, Dot asks the program to end the turn there, where a version of it
+  can be asked (item 4393); a turn that ends after the model worked without `finish` is nudged towards
+  it (`finish_nudges`; a review's words stand, item 4392), a `finish` with plan steps open is reminded of them (`stall_limit`), and in goal mode a
   `finish` goes to the goal check, read from Dot's record of the run's calls and words, which settles it or sends it
   back to work with its reason (`goal_patience`). What Dot's own
   runs bring besides (the playbooks offered, Dot's own compaction) a run here does not have, and these models take over no step as a standby model, whose calls include conversations

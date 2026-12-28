@@ -9,8 +9,9 @@ import pytest
 from tests.unit.test_claude_code_hold import _follow, _input
 
 from dotagent.claude_code.run import _CUT_AMISS, _MEANWHILE, _Record, _Step, _watched_call
-from dotagent.claude_code.stream import Result, StepBegan, StepClosed, StepFinished
+from dotagent.claude_code.stream import CallAnswered, Result, StepBegan, StepClosed, StepFinished
 from dotagent.llm.types import ToolCall
+from dotagent.tools.meta import FinishArgs
 
 pytestmark = pytest.mark.asyncio
 
@@ -127,3 +128,45 @@ async def test_a_call_that_comes_as_the_reply_is_ended_is_not_begun() -> None:
     result = await _watched_call(follow.quiet, record, AsyncMock(), follow.agent, run, call)
     assert result.is_error and "came first" in result.text
     run.assert_not_awaited()
+
+
+def _finishing(**quiet: Any) -> Any:
+    """A run whose model's reply called finish, and finish stands."""
+    follow: Any = _writing(finished=FinishArgs(success=True, answer="done"), **quiet)
+    follow.step.kinds, follow.step.tools, follow.step.stop_reason = {0: "tool"}, ["finish"], "tool_use"
+    follow.__dict__.update(taken=1, taken_since_step=False)
+    follow.step_ended = AsyncMock()
+    return follow
+
+
+async def test_the_turn_is_ended_once_the_finish_is_read_and_its_reply_closed_in_either_order() -> None:
+    for events in ([StepClosed(), CallAnswered()], [CallAnswered(), StepClosed()]):
+        follow: Any = _finishing()
+        for event in events:
+            assert _sent(follow) == []
+            assert await follow.seen(event) is False
+        assert _sent(follow) == ["interrupt"]
+        assert await follow.result(_cut_turn()) is True
+
+
+async def test_a_turn_with_more_to_do_after_its_finish_goes_on() -> None:
+    beside: Any = _finishing()
+    beside.step.kinds, beside.step.tools = {0: "tool", 1: "tool"}, ["finish", "shell"]
+    dropped: Any = _finishing()
+    dropped.quiet.finished = None
+    read: Any = _finishing()
+    read.taken_since_step = True
+    for follow in (beside, dropped, read, _finishing(working=1), _finishing(held_since=1.0)):
+        await follow.seen(StepClosed())
+        await follow.seen(CallAnswered())
+        assert _sent(follow) == []
+
+
+async def test_a_message_that_comes_as_the_turn_is_ended_is_waited_for() -> None:
+    follow: Any = _finishing()
+    await follow.seen(StepClosed())
+    await follow.seen(CallAnswered())
+    await follow.steer(_input("and the tide"))
+    assert _sent(follow) == ["interrupt", f"and the tide\n\n{_MEANWHILE}"]
+    assert await follow.result(_cut_turn()) is False
+    assert _CUT_AMISS not in _sent(follow)

@@ -67,6 +67,7 @@ from dotagent.claude_code.stream import (
     MEASURED_BUILT_INS,
     SEARCH_TOOL,
     BlockBegan,
+    CallAnswered,
     Delta,
     Init,
     LimitSeen,
@@ -485,13 +486,14 @@ def test_the_owners_words_come_from_the_app_the_command_line_and_their_phone() -
     assert not owners_words(run.model_copy(update={"source": "ui", "parent_run_id": "run_0"}))
 
 
-def test_a_message_the_program_took_in_is_read_and_a_tool_result_is_not() -> None:
+def test_a_message_the_program_took_in_is_not_a_tool_result_it_read() -> None:
     """Item 1013's first real run: a message sent while a tool worked was folded into that turn and one result answered
     both, so the run counts the messages the program says it took in (--replay-user-messages), not the results."""
     replay: dict[str, object] = {"type": "user", "isReplay": True, "message": {"role": "user", "content": []}}
     assert read_line(json.dumps(replay)) == Taken()
     tool_result: dict[str, object] = {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result"}]}}
-    assert read_line(json.dumps(tool_result)) is None
+    assert read_line(json.dumps(tool_result)) == CallAnswered()
+    assert read_line(json.dumps({**tool_result, "parent_tool_use_id": "t1"})) is None
 
 
 def test_a_result_answers_the_messages_taken_before_its_last_step_and_not_one_taken_after() -> None:

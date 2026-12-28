@@ -13,6 +13,8 @@ first message on its input, and answers as the message says:
   ``shell`` before the answer to a message (item 1076's pre-push review: what comes after it decides the run's end);
 - ``finish then check``: a call of ``finish`` that succeeded and found nothing new, then a call of ``shell`` and a
   plain answer that the work failed after all (item 1076's pre-push review: a call after a finish drops it);
+- ``finish and linger``: a call of ``finish`` that succeeded and its result, then a closing reply whose first word
+  takes 8 s, unless the program is asked to end the turn first (item 4393);
 - ``finish then restate``: a call of ``finish`` that succeeded, then a plain answer that says it again in other words
   (the owner's screenshot of 2026-11-11: the chat showed both);
 - ``finish in other words``: as anything else below, but the finish Dot's note asks for says the answer in other words
@@ -90,6 +92,7 @@ import json
 import os
 import re
 import secrets
+import select
 import signal
 import stat
 import sys
@@ -593,6 +596,21 @@ async def _work(
         _step([("text", again)], "end_turn")
         _say({"type": "result", "subtype": "success", "is_error": False, "result": again, "session_id": SESSION})
         return
+    if "finish and linger" in said:
+        _step([("text", "Here it is."), ("tool_use", f"mcp__{door}__finish")], "tool_use")
+        told: Said = await client.call_tool("finish", {"answer": "The tide turns at six.", "success": True})
+        (RECORD / "finish.txt").write_text(str(told), encoding="utf-8")
+        _say(
+            {"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}, "session_id": SESSION}
+        )
+        ready, _, _ = await asyncio.to_thread(select.select, [sys.stdin], [], [], 8.0)
+        if ready and '"interrupt"' in sys.stdin.readline():
+            ended: dict[str, object] = {"subtype": "error_during_execution", "is_error": True, "result": ""}
+            _say({"type": "result", **ended, "terminal_reason": "aborted_streaming", "session_id": SESSION})
+            return
+        _step([("text", "It turns at six.")], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": "x", "session_id": SESSION})
+        return
     if "finish then check" in said:
         _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
         await client.call_tool("finish", {"answer": "Paid the bill.", "success": True, "nothing_new": True})
@@ -755,7 +773,7 @@ def main() -> None:
     said: str = re.sub(r"\[system note\] How this run was started.*?(?:\\n\\n|$)", "", json.dumps(message["content"]))
     resumed: str | None = _flag(args, "--resume") if "--resume" in args else None
     global SIZE, REWORD, DROP_LINE, TWO_TONGUES
-    if "write at length" in said and "older program" not in said:
+    if ("write at length" in said or "finish and linger" in said) and "older program" not in said:
         CAPABILITIES.append("interrupt_receipt_v1")
     TWO_TONGUES = "bir not yaz" in said
     REWORD = "finish in other words" in said

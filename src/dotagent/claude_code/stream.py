@@ -138,7 +138,14 @@ class Taken:
     answered both)."""
 
 
-type ClaudeEvent = Init | StepBegan | BlockBegan | Delta | StepFinished | StepClosed | LimitSeen | Result | Taken
+@dataclass(frozen=True)
+class CallAnswered:
+    """The program has the result of a tool's call, and asks its model next once it has each of the reply's."""
+
+
+type ClaudeEvent = (
+    Init | StepBegan | BlockBegan | Delta | StepFinished | StepClosed | LimitSeen | Result | Taken | CallAnswered
+)
 
 
 def _str(value: object) -> str:
@@ -272,9 +279,16 @@ def _stream_event(event: dict[str, object]) -> ClaudeEvent | None:
     return None
 
 
+def _answers_a_call(message: object) -> bool:
+    content: object = message.get("content") if isinstance(message, dict) else None
+    return isinstance(content, list) and any(
+        isinstance(block, dict) and block.get("type") == "tool_result" for block in content
+    )
+
+
 def read_line(line: str) -> ClaudeEvent | None:
     """The event a line of the stream is, or ``None`` for one the run has no use for (a whole ``assistant`` message,
-    which the stream events said already, a tool's result, which the bridge recorded, or a line that is no JSON
+    which the stream events said already, or a line that is no JSON
     object: the program may write a warning among them)."""
     try:
         item: object = json.loads(line)
@@ -301,6 +315,8 @@ def read_line(line: str) -> ClaudeEvent | None:
             return _stream_event(event)
         case "user" if item.get("isReplay") is True:
             return Taken()
+        case "user" if item.get("parent_tool_use_id") is None and _answers_a_call(item.get("message")):
+            return CallAnswered()
         case "rate_limit_event":
             window: LimitWindow | None = limit_of(item.get("rate_limit_info"))
             return None if window is None else LimitSeen(window=window)
