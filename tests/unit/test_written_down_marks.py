@@ -32,7 +32,7 @@ from dotagent.tools import work_orders as work_orders_module
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import ToolContext
 from dotagent.tools.schedule import CreateArgs, _run_create, _watch_tool
-from dotagent.tools.todos import TODO_ADD_TOOL, build_todo_tools
+from dotagent.tools.todos import TODO_TOOL, build_todo_tools
 from dotagent.tools.work_orders import build_work_order_tools
 
 _ZONE: ZoneInfo = ZoneInfo("Europe/Berlin")
@@ -213,8 +213,10 @@ async def test_a_thing_put_on_dots_list_after_a_page_is_done_marked(store: Store
         facts=ctx.facts,
         ever_tainted=lambda: False,
     )
-    tool = next(one for one in build_todo_tools() if one.spec.name == TODO_ADD_TOOL)
-    prepared = await tool.prepare({"title": "Tidy the downloads folder", "why": "It is full of old installers"}, ctx)
+    tool = next(one for one in build_todo_tools() if one.spec.name == TODO_TOOL)
+    prepared = await tool.prepare(
+        {"action": "add", "title": "Tidy the downloads folder", "why": "It is full of old installers"}, ctx
+    )
     result: ToolResult = await prepared.run(ctx)
     assert not result.is_error, result.text
     [todo] = await store.list_todos(("open",), 10)

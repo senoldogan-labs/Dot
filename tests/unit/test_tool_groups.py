@@ -74,8 +74,7 @@ AUTO: AgentConfig = DEFAULTS.model_copy(update={"tool_surface": "auto"})
         ("recon", "recon"),
         ("show_page", "pages"),
         ("vault_contacts", "vault"),
-        ("todo_add", "todos"),
-        ("todo_drop", "todos"),
+        ("todo", "todos"),
         ("assign_work", "core"),
         ("browser_fill_login", "browser"),
         ("draft_message", "drafts"),
@@ -176,6 +175,8 @@ def test_the_core_group_holds_what_most_runs_need_and_is_about_a_third_of_the_to
         "recall",
         # A wait in code in place of a blind sleep (item 2262): out of the core, no run turned its group on.
         "wait_until",
+        # A fault of Dot's own is noted as it is met (item 4379), by a tool the run has at hand.
+        "report_fault",
     }
     # web_crawl and web_extract (item 41) and write_notes (item 34) joined the core: measured share 0.412 before the
     # notes tool, with the descriptions of the crawler's tools trimmed. find_help (item 163) joined it at 0.447, and
@@ -276,8 +277,7 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "browser_snapshot, browser_find, browser_links, browser_act, browser_captcha, browser_handoff, browser_eval, "
         "browser_scroll, browser_read_text, browser_requests, browser_extract, browser_console, browser_viewport, "
         "browser_screenshot and 10 more)",
-        "- todos: your own list of work to do for the owner later, on your own while the Mac is idle "
-        "(todo_add, todo_drop)",
+        "- todos: your own list of work to do for the owner later, on your own while the Mac is idle (todo)",
         "- drafts: an email or a message you write for the owner, who sends it from the conversation (draft_message)",
         "- accounts: the owner's mail and calendars in the Google and Microsoft accounts they signed in (mail_search, "
         "mail_read, calendar_events, mail_draft)",

@@ -198,7 +198,7 @@ async def alike_refusal(store: Store, alike: TodoRecord) -> str:
     return (
         f"Not put on the list: it is like {named}, {state} on {when}.{came} Check first that the work is still to do "
         "(the file, the page, the mail itself: a note that says it is open may be out of date). Put it on the list "
-        "only for what is new since: call todo_add again with again_because, what changed or what that one left "
+        "only for what is new since: call todo again with again_because, what changed or what that one left "
         "undone; else leave it."
     )
 

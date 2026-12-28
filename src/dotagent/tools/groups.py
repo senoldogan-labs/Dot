@@ -75,8 +75,7 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "phone_contacts_search": PHONE_APP_GROUP,
     # Dot's own list of work for later (item 715).
     "pass_reply": REPLIES_GROUP,
-    "todo_add": TODOS_GROUP,
-    "todo_drop": TODOS_GROUP,
+    "todo": TODOS_GROUP,
     # The public face of a site, the ports of the owner's own (item 776), and the forms of that host (item 781).
     "recon": "recon",
     "security_scan": "recon",

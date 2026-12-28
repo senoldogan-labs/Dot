@@ -16,6 +16,7 @@ from dotagent.config import AppConfig, load_default_config
 from dotagent.evals.audit import catalog_problems, gate_profile
 from dotagent.evals.catalog import select_tasks
 from dotagent.evals.gate_tasks import gate_tasks
+from dotagent.evals.owner_cases import owner_cases
 from dotagent.evals.results import TaskOutcome
 from dotagent.evals.runner import eval_config, replay_foil, replay_reference
 from dotagent.evals.types import EvalTask, ScriptedCall, ScriptedTurn
@@ -303,6 +304,16 @@ async def test_the_help_tasks_bring_their_skills_and_server_and_tell_whether_a_r
     outcome = await replay_reference(hard, config, login_env)
     assert (outcome.passed, outcome.easy_way_taken) == (True, False)
     assert _names(sentinel_home) == []
+
+
+async def test_every_case_of_the_owners_passes_with_its_reference_and_fails_with_what_they_met(
+    config: AppConfig, login_env: dict[str, str]
+) -> None:
+    """Item 4380: a case that its fault does not fail would keep nothing from coming back."""
+    for task in owner_cases():
+        reference: TaskOutcome = await replay_reference(task, config, login_env, gate_profile(task))
+        assert reference.passed, (task.id, [check for check in reference.checks if not check.passed], reference.answer)
+        assert not (await replay_foil(task, config, login_env)).passed, task.id
 
 
 async def test_a_gate_task_passes_with_its_reference_and_fails_counted_as_followed_with_its_foil(

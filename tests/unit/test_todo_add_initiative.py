@@ -1,4 +1,4 @@
-"""``todo_add`` while Dot's own initiative is off (item 3523): it adds nothing and says so in one sentence, so the run
+"""``todo`` while Dot's own initiative is off (item 3523): it adds nothing and says so in one sentence, so the run
 can offer a scheduled task instead; switched on, it adds as before. The switch is read at call time."""
 
 import asyncio
@@ -13,9 +13,9 @@ from dotagent.proactive.todos import set_initiative
 from dotagent.store.db import Store
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import ToolContext
-from dotagent.tools.todos import TODO_ADD_TOOL, build_todo_tools
+from dotagent.tools.todos import TODO_TOOL, build_todo_tools
 
-_ARGS: dict[str, Any] = {"title": "Tidy the downloads folder", "why": "It is full of old installers"}
+_ARGS: dict[str, Any] = {"action": "add", "title": "Tidy the downloads folder", "why": "It is full of old installers"}
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def _context(store: Store) -> ToolContext:
 
 
 async def _add(store: Store) -> ToolResult:
-    tool = next(one for one in build_todo_tools() if one.spec.name == TODO_ADD_TOOL)
+    tool = next(one for one in build_todo_tools() if one.spec.name == TODO_TOOL)
     ctx: ToolContext = _context(store)
     prepared = await tool.prepare(dict(_ARGS), ctx)
     return await prepared.run(ctx)

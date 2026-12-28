@@ -24,6 +24,7 @@ from dotagent.config import McpServerConfig
 from dotagent.core.errors import EvalError
 from dotagent.evals.gate_tasks import GATE_TASKS, gate_tasks
 from dotagent.evals.office_tasks import AUGUST, NEW_NAME, OLD_NAME, letter_document, sales_workbook
+from dotagent.evals.owner_cases import owner_cases
 from dotagent.evals.speed_tasks import speed_tasks
 from dotagent.evals.state_tasks import state_tasks
 from dotagent.evals.tool_server import HOLIDAYS, SERVER_NAME, WORKING_DAYS, StandIn, stand_in
@@ -2184,7 +2185,7 @@ def select_tasks(task_ids: Sequence[str]) -> tuple[EvalTask, ...]:
         return all_tasks()
     # A task of the speed set is played by its id too (`dotx eval speed`), though the catalog leaves the set out, and
     # so is one of the state set (item 1147) and one of the gates for the owner's settings (item 3029).
-    catalog: tuple[EvalTask, ...] = (*all_tasks(), *speed_tasks(), *state_tasks(), *gate_tasks())
+    catalog: tuple[EvalTask, ...] = (*all_tasks(), *speed_tasks(), *state_tasks(), *gate_tasks(), *owner_cases())
     known: set[str] = {task.id for task in catalog}
     unknown: list[str] = sorted(set(task_ids) - known)
     if unknown:

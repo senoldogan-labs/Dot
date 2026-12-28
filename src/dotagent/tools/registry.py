@@ -10,7 +10,12 @@ from dotagent.tools.base import RegisteredTool
 
 # Tools that became a mode of another (item 2773). A list of tools saved before (an agent's) still names the old one:
 # it is read as the tool that has its work now.
-RENAMED_TOOLS: dict[str, str] = {"web_crawl": "web_fetch", "web_extract": "web_fetch"}
+RENAMED_TOOLS: dict[str, str] = {
+    "web_crawl": "web_fetch",
+    "web_extract": "web_fetch",
+    "todo_add": "todo",
+    "todo_drop": "todo",
+}
 # Tools that became one action of another (item 2775), by the tool that has the action now. A saved list keeps the old
 # name as a grant of that action alone (``dotagent.tools.memory.allowed_memory_actions`` reads it as a call is
 # prepared): rewritten to the tool it would grant every action. The run is offered the tool. ``memory_search`` is not

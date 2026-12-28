@@ -123,11 +123,11 @@ note it came from may be out of date (item 912). Done already: say where, change
 as it goes without them. What only they can decide, leave as a question (ask_user) and go on with the rest. A thing \
 that says no work you can do (empty, or a word with no task in it): say so in a sentence and end. Work the owner said \
 not to do (a rule of theirs you remember or read in a chat): do none of it and ask nothing, let the thing go with \
-todo_drop, their words as the reason, and end. When it is done, bring the note or plan its why names up to date (a \
-line that says it is done, and where), so that it no longer reads as open; of a thing kept in several copies, change \
-the one the others are made from. Dot keeps the list: as this run ends it marks the thing done, or to try again when \
-the run fails; never change the list otherwise, nor Dot's database, yourself (item 821). End with one or two \
-sentences: what you did, and where the result is."""
+todo (action drop), their words as the reason, and end. When it is done, bring the note or plan its why names up to \
+date (a line that says it is done, and where), so that it no longer reads as open; of a thing kept in several copies, \
+change the one the others are made from. Dot keeps the list: as this run ends it marks the thing done, or to try \
+again when the run fails; never change the list otherwise, nor Dot's database, yourself (item 821). End with one or \
+two sentences: what you did, and where the result is."""
 # The thing that counts what Dot's own work came to (item 914): Dot puts it on its list every [initiative]
 # review_every_days, and it is done as any thing is, with an opening of its own. Without it nobody could say whether
 # the work helped: the owner's question of 2026-11-01, after 64 runs in four days.
@@ -150,14 +150,14 @@ remember of them (memory_search: their projects, their wishes, what they asked t
 said never to do or not to touch), the record below, what your last count of your own work found ({review_file} in the \
 workspace, when it is there, item 914), \
 the chats they had lately, and their mail and calendar when an account is connected. Then put at most three things on \
-your list with todo_add (its tools are on from your first step, item 912): each a concrete piece \
+your list with todo (action add; its tools are on from your first step, item 912): each a concrete piece \
 of work you can do alone, which they would thank you for, which moves their work below forward when \
 there is one (say which in its why, and leave out what a work order below already covers), which is not on the \
 list yet and was not done (what came of each thing done is below: the same work in other words is done too; a note \
 or plan that says a thing is open may be out of date, so check the thing itself first, item 911), which they \
 did not say not to do, and which is not what was let go below for that reason. Put nothing \
-on it when nothing is worth it; one you put on it by mistake, take back with todo_drop (item 821). Change nothing \
-else. End with one sentence: what you put on the list, or that you found nothing.
+on it when nothing is worth it; one you put on it by mistake, take back with its action drop (item \
+821). Change nothing else. End with one sentence: what you put on the list, or that you found nothing.
 
 {record}"""
 
@@ -590,7 +590,7 @@ class Initiative:
         return (
             f"\nA try before this one did not do it ({todo.attempts} so far).{said} Go on from what it found, not "
             "from the start, and do not do again what it did. When the same wall stops you, leave what only the owner "
-            "can do as a question, or let the thing go with todo_drop and why in a sentence.\n"
+            "can do as a question, or let the thing go with todo (action drop) and why in a sentence.\n"
         )
 
     async def _review_if_due(self, now: float) -> None:

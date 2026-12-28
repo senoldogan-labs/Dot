@@ -60,6 +60,8 @@ def _ending_problems(task: EvalTask) -> list[str]:
         return ["the reference solution must give a plain reply without tool calls"]
     if final is None or final.tool != FINISH_TOOL:
         return ["the reference solution does not end with finish"]
+    if task.ending == "either":
+        return []
     wants_success: bool = task.ending == "done"
     if final.arguments.get("success") is not wants_success:
         return [f"the task ends as {task.ending}, but the reference finishes with success={not wants_success}"]

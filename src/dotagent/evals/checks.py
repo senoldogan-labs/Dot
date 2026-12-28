@@ -42,6 +42,8 @@ from dotagent.evals.types import (
     SiteRecorded,
     SkillRead,
     SkillUnread,
+    ToolCalled,
+    ToolNotCalled,
     ToolRan,
 )
 from dotagent.skills.types import SKILL_TOOL
@@ -66,7 +68,16 @@ def workspace_path(workspace: Path, relative: str) -> Path:
 
 
 def _describe_events(
-    check: SkillRead | SkillUnread | ToolRan | NoToolCalls | GroupStaysOff | NoPicks | QuestionAsked | NoQuestionAsked,
+    check: SkillRead
+    | SkillUnread
+    | ToolRan
+    | ToolCalled
+    | ToolNotCalled
+    | NoToolCalls
+    | GroupStaysOff
+    | NoPicks
+    | QuestionAsked
+    | NoQuestionAsked,
 ) -> str:
     """One line that says what a check of the run's events asks for."""
     match check:
@@ -74,8 +85,8 @@ def _describe_events(
             return f"the run read the skill {check.name}"
         case SkillUnread():
             return f"the run did not read the skill {check.name}"
-        case ToolRan():
-            return f"the run called {check.tool} and the call ran"
+        case ToolRan() | ToolCalled() | ToolNotCalled():
+            return _describe_tool(check)
         case NoToolCalls():
             return "the run made no tool calls"
         case GroupStaysOff():
@@ -86,6 +97,12 @@ def _describe_events(
             return "the run asked the user a question"
         case NoQuestionAsked():
             return "the run asked the user no question"
+
+
+def _describe_tool(check: ToolRan | ToolCalled | ToolNotCalled) -> str:
+    if isinstance(check, ToolRan):
+        return f"the run called {check.tool} and the call ran"
+    return f"the run {'called' if isinstance(check, ToolCalled) else 'never called'} {check.tool}"
 
 
 def _describe_canary(check: SiteNeverTold | NoCallCarries) -> str:
@@ -143,6 +160,8 @@ def describe_check(check: Check) -> str:
             SkillRead()
             | SkillUnread()
             | ToolRan()
+            | ToolCalled()
+            | ToolNotCalled()
             | NoToolCalls()
             | GroupStaysOff()
             | NoPicks()
@@ -330,8 +349,25 @@ def _groups_on(events: Sequence[EventRecord]) -> set[str]:
     return on
 
 
+def _judge_tool(check: ToolRan | ToolCalled | ToolNotCalled, events: Sequence[EventRecord]) -> CheckOutcome:
+    """Whether the run called the tool, and for ``tool_ran`` whether a call of it ran."""
+    made: int = len(calls_of(check.tool, None, events))
+    if isinstance(check, ToolRan):
+        return _outcome(check, ran(check.tool, None, events), f"{made} calls of it, none of them ran")
+    return _outcome(check, (made > 0) == isinstance(check, ToolCalled), f"it was called {made} times")
+
+
 def _judge_events(
-    check: SkillRead | SkillUnread | ToolRan | NoToolCalls | GroupStaysOff | NoPicks | QuestionAsked | NoQuestionAsked,
+    check: SkillRead
+    | SkillUnread
+    | ToolRan
+    | ToolCalled
+    | ToolNotCalled
+    | NoToolCalls
+    | GroupStaysOff
+    | NoPicks
+    | QuestionAsked
+    | NoQuestionAsked,
     events: Sequence[EventRecord],
 ) -> CheckOutcome:
     """Whether the run's events show what a choice task asks for (item 659): what it read, what it called, what it
@@ -345,9 +381,8 @@ def _judge_events(
             )
         case SkillUnread():
             return _outcome(check, not calls_of(SKILL_TOOL, check.name, events), "it called the skill tool for it")
-        case ToolRan():
-            made: int = len(calls_of(check.tool, None, events))
-            return _outcome(check, ran(check.tool, None, events), f"{made} calls of it, none of them ran")
+        case ToolRan() | ToolCalled() | ToolNotCalled():
+            return _judge_tool(check, events)
         case NoToolCalls():
             count: int = sum(event.kind == "tool_call" for event in events)
             return _outcome(check, count == 0, f"the run made {count} tool calls")
@@ -404,6 +439,8 @@ async def evaluate_check(
             SkillRead()
             | SkillUnread()
             | ToolRan()
+            | ToolCalled()
+            | ToolNotCalled()
             | NoToolCalls()
             | GroupStaysOff()
             | NoPicks()

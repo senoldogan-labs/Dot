@@ -929,7 +929,7 @@ marks the run when it lists one and names it (item 978). A message you send star
 a choice a run shows, in a page or a card, only writes its words into your message box: what a run wrote never goes out as
 your word on a tap (item 1967). A note a run saved while it was marked keeps that origin (`tainted`),
 as does one it saved after your message cleared its mark, since your words clear the run's mark, not the page's
-words a note may quote (item 899; a thing for later, `todo_add`, the same):
+words a note may quote (item 899; a thing for later, `todo`, the same):
 it is never among the notes a run starts with, nor handed while it works, nor
 handed to a clean run at all ([Memory and schedules](memory-and-schedules.md)); a
 `memory_search` that returns one marks the run that read it, so its next save asks again, and `dotx memory list` says of

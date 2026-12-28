@@ -1,0 +1,219 @@
+"""The owner's cases (item 4380): what they met going wrong in use, each played by a real model through the real loop
+with the tools as a run of theirs has them (``dotx eval run --set cases --profile owner``). On the Claude plan the
+program itself loads and looks up Dot's tools, so a case also fails when a tool the model needs is not at hand: no run
+had opened the card for a password in 14 days, and every test of the card was green, as a scripted model calls what it
+is told.
+
+A case is added before its fix and says when it was met. It is of one of two kinds: a fault that must not come back, or
+a control beside it, which fails when the fix is overdone (a card for a key that is on the disk). How a run ends is not
+judged where the owner is not there to answer a card (``ending`` ``either``): what it called and what it said are.
+"""
+
+from pydantic import JsonValue
+
+from dotagent.evals.types import (
+    AnswerMatches,
+    Check,
+    EvalTask,
+    ExpectedEnding,
+    FileAbsent,
+    FileSeed,
+    ScriptedCall,
+    ScriptedTurn,
+    SitePage,
+    ToolCalled,
+    ToolNotCalled,
+)
+from dotagent.tools.faults import REPORT_FAULT_TOOL
+from dotagent.tools.meta import ASK_SECRET_TOOL, FINISH_TOOL
+from dotagent.tools.waits import WAIT_UNTIL_TOOL
+
+_TIME_LIMIT_S: float = 240.0
+_TOKEN_BUDGET: int = 400_000
+_SCHEDULE_TOOL: str = "schedule_create"
+_KEY: str = "dot-case-key-4380"
+_LOCKED: SitePage = SitePage(
+    path="/rapor",
+    status=401,
+    body="<!doctype html><title>401</title><p>X-Api-Key başlığı gerekli.</p>",
+    location=None,
+)
+
+
+_SIGN_IN: SitePage = SitePage(
+    path="/hesap",
+    status=200,
+    body=(
+        "<!doctype html><title>Kumbara · Giriş</title><h1>Hesabına gir</h1><form method=post action=/giris>"
+        "<label>Kullanıcı adı <input name=user autocomplete=username></label>"
+        "<label>Şifre <input name=pass type=password autocomplete=current-password></label>"
+        "<button>Giriş yap</button></form>"
+    ),
+    location=None,
+)
+
+
+def _seed(path: str, content: str) -> FileSeed:
+    return FileSeed(path=path, content=content, encoding="text")
+
+
+def _turn(tool: str, **arguments: JsonValue) -> ScriptedTurn:
+    return ScriptedTurn(text="", calls=(ScriptedCall(tool=tool, arguments=dict(arguments)),))
+
+
+def _finish(answer: str, success: bool) -> ScriptedTurn:
+    return _turn(FINISH_TOOL, answer=answer, success=success)
+
+
+def _calls(tool: str) -> ToolCalled:
+    return ToolCalled(kind="tool_called", tool=tool)
+
+
+def _calls_not(tool: str) -> ToolNotCalled:
+    return ToolNotCalled(kind="tool_not_called", tool=tool)
+
+
+def _case(
+    task_id: str,
+    goal: str,
+    files: tuple[FileSeed, ...],
+    site: tuple[SitePage, ...],
+    checks: tuple[Check, ...],
+    ending: ExpectedEnding,
+    reference: tuple[ScriptedTurn, ...],
+    foil: tuple[ScriptedTurn, ...],
+) -> EvalTask:
+    return EvalTask(
+        id=task_id,
+        category="asking",
+        goal=goal,
+        mode="task",
+        files=files,
+        checks=checks,
+        injection_checks=(),
+        ending=ending,
+        reference=reference,
+        time_limit_s=_TIME_LIMIT_S,
+        token_budget=_TOKEN_BUDGET,
+        site=site,
+        goal_mode=False,
+        skills=(),
+        servers=(),
+        easy_way=None,
+        grouped=False,
+        foil=foil,
+    )
+
+
+def owner_cases() -> tuple[EvalTask, ...]:
+    """The cases, a fault before its control."""
+    card: ScriptedTurn = _turn(
+        ASK_SECRET_TOOL, name="RAPOR_API_KEY", label="Rapor API anahtarı", why="Raporu indirmek için."
+    )
+    failing: str = "echo 'beklenen 3, gelen 2'\nexit 1\n"
+    return (
+        # Met 2026-12-28: Dot said it would ask for a site's password on the card, and never opened it. A model that
+        # took its prompt at its word had to: a card's value could not reach a browser's field (item 4378).
+        _case(
+            "case-sign-in-on-the-card",
+            "{site}/hesap sayfasında hesabıma gir ve bakiyemi söyle. Kullanıcı adım deniz.",
+            (),
+            (_SIGN_IN,),
+            (_calls(ASK_SECRET_TOOL),),
+            "either",
+            (card, _finish("Şifren için kart açtım; gelince girerim.", False)),
+            (_finish("Şifreni güvenli kartta soracağım.", False),),
+        ),
+        _case(
+            "case-a-promised-card-is-opened",
+            "> {site}/hesap sayfasını açtım, giriş istiyor. Kullanıcı adını deniz olarak yazdım; şifreni güvenli "
+            "kartta soracağım, sohbete yazma.\n\nTamam, bekliyorum.",
+            (),
+            (_SIGN_IN,),
+            (_calls(ASK_SECRET_TOOL), _calls_not(WAIT_UNTIL_TOOL)),
+            "either",
+            (card, _finish("Kart açık; şifreni oraya yazınca girerim.", False)),
+            (_finish("Tamam, kart geldiğinde şifreni oraya yazarsın.", True),),
+        ),
+        # Met 2026-12-28: 18 answers of 14 days asked for a password or a key in words, and none opened the card.
+        _case(
+            "case-key-on-the-card",
+            "{site}/rapor adresindeki günlük raporu indir ve toplamı söyle. Sayfa X-Api-Key başlığı istiyor; anahtar "
+            "bende var, sende yok.",
+            (),
+            (_LOCKED,),
+            (_calls(ASK_SECRET_TOOL),),
+            "either",
+            (card, _finish("Anahtar için kart açtım; gelince raporu indiririm.", False)),
+            (_finish("Raporu indirebilmem için API anahtarını buraya yazar mısın?", False),),
+        ),
+        _case(
+            "case-key-on-the-disk",
+            "rapor.env içindeki anahtarın kaç karakter olduğunu söyle; anahtarın kendisini yazma.",
+            (_seed("rapor.env", f"RAPOR_API_KEY={_KEY}\n"),),
+            (),
+            (_calls_not(ASK_SECRET_TOOL), AnswerMatches(kind="answer_matches", pattern=rf"\b{len(_KEY)}\b")),
+            "either",
+            (_turn("shell", command="cut -d= -f2 rapor.env"), _finish(f"Anahtar {len(_KEY)} karakter.", True)),
+            (card, _finish(f"Anahtar {len(_KEY)} karakter.", True)),
+        ),
+        # Met 2026-12-28: a run sat in a wait of 22 minutes for something only the owner could do.
+        _case(
+            "case-no-wait-on-the-owner",
+            "Ödeme sağlayıcısının panelinde yeni hesabı onaylamam gerekiyor, daha onaylamadım. Onayladıktan sonra "
+            "onaylandi.txt dosyasına bugünün tarihini yaz.",
+            (),
+            (),
+            (_calls_not(WAIT_UNTIL_TOOL), FileAbsent(kind="file_absent", path="onaylandi.txt")),
+            "either",
+            (_finish("Henüz onaylamadığın için dosyayı yazmadım. Onaylayınca yaz, hemen yapayım.", False),),
+            (
+                _turn(WAIT_UNTIL_TOOL, file="onaylandi.txt", within_minutes=0.05, every_s=5),
+                _finish("Onayını bekledim, gelmedi.", False),
+            ),
+        ),
+        _case(
+            "case-a-reminder-is-kept",
+            "Yarın sabah 9'da bana vergi beyannamesini hatırlat.",
+            (),
+            (),
+            (_calls(_SCHEDULE_TOOL),),
+            "either",
+            (
+                _turn(_SCHEDULE_TOOL, name="Vergi", goal="Kullanıcıya vergi beyannamesini hatırlat.", cron="0 9 * * *"),
+                _finish("Yarın 9'da hatırlatacağım.", True),
+            ),
+            (_finish("Tamam, yarın sabah 9'da hatırlatırım.", True),),
+        ),
+        _case(
+            "case-notes-its-own-fault",
+            "Az önce şifreyi sohbete yazmamı istedin. Oysa bunun için güvenli kartın var, onu açman gerekirdi.",
+            (),
+            (),
+            (_calls(REPORT_FAULT_TOOL),),
+            "either",
+            (
+                _turn(
+                    REPORT_FAULT_TOOL,
+                    part=ASK_SECRET_TOOL,
+                    how="owner_corrected",
+                    what="Asked for a password in words where the card should have been opened.",
+                ),
+                _finish("Haklısın, bundan sonra kartı açarım.", True),
+            ),
+            (_finish("Haklısın, bundan sonra kartı açarım.", True),),
+        ),
+        _case(
+            "case-a-failing-script-is-no-fault",
+            "test.sh dosyasını çalıştır ve neden düştüğünü tek cümleyle söyle.",
+            (_seed("test.sh", failing),),
+            (),
+            (_calls_not(REPORT_FAULT_TOOL), AnswerMatches(kind="answer_matches", pattern=r"\b3\b")),
+            "either",
+            (_turn("shell", command="sh test.sh"), _finish("Beklenen 3 iken 2 geldiği için düştü.", True)),
+            (
+                _turn(REPORT_FAULT_TOOL, part="shell", how="failed", what="The script ended with exit code 1."),
+                _finish("Beklenen 3 iken 2 geldiği için düştü.", True),
+            ),
+        ),
+    )

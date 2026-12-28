@@ -31,6 +31,7 @@ from dotagent.repair.problems import (
     Problem,
     ProblemStatus,
     Sighting,
+    fault_sightings,
     fingerprint,
     is_defect,
     log_sightings,
@@ -39,6 +40,7 @@ from dotagent.repair.problems import (
     run_sightings,
     with_sightings,
 )
+from dotagent.repair.symptoms import LONG_WAIT_S, asked_in_words, symptoms
 from dotagent.runtime import Runtime
 from dotagent.store.db import Store
 from dotagent.store.models import EventRecord
@@ -184,6 +186,64 @@ def test_a_step_that_read_outside_content_leaves_its_words_out_of_the_evidence()
     )
     (seen,) = run_sightings("run_a", [tainted])
     assert "IGNORE" not in seen.evidence and "left out" in seen.evidence
+
+
+def _event(kind: str, data: dict[str, JsonValue]) -> EventRecord:
+    return EventRecord(id=1, run_id="run_1", ts=5.0, kind=kind, data=data)
+
+
+def test_a_run_tells_of_a_fault_and_its_own_words_never_reach_the_title() -> None:
+    """Item 4379: the title is told by a push, and a page the run read may stand behind the run's words."""
+    fault: dict[str, JsonValue] = {
+        "part": "ask_secret",
+        "how": "owner_corrected",
+        "what": "The owner had to ask twice for the card.",
+        "outside": True,
+    }
+    (seen,) = fault_sightings("run_1", [_event("fault_reported", fault), _event("fault_reported", fault)])
+    assert (seen.kind, seen.words) == ("reported", "ask_secret worked in a way the owner corrected")
+    assert seen.evidence == "run_1: The owner had to ask twice for the card. (the run had read outside content)"
+
+
+def test_what_the_owner_put_up_with_is_read_from_the_runs_record() -> None:
+    """Item 4379, the morning of 2026-12-28: the same card over and over, and a wait of 22 minutes. What is asked each
+    time by design, a short wait, and one that held are no symptom."""
+    card: dict[str, JsonValue] = {
+        "tool": "browser_act",
+        "args": {"kind": "browser_click", "flags": ["message_send"], "summary": "click"},
+    }
+    paid: dict[str, JsonValue] = {"tool": "browser_act", "args": {"kind": "browser_click", "flags": ["financial"]}}
+    asked: list[EventRecord] = [_event("approval_requested", card)] * 3
+    assert symptoms(asked, "Done.") == (
+        ("asked the same again and again: browser_act (browser_click, message_send)", "3 cards of one kind"),
+    )
+    assert symptoms([*asked[:2], *[_event("approval_requested", paid)] * 4], "Done.") == ()
+
+    def wait(text: str, seconds: float) -> EventRecord:
+        return _event("tool_result", {"tool": "wait_until", "ok": True, "text": text, "ran_s": seconds})
+
+    ended: str = "The owner wrote while you waited; their message follows this result."
+    assert symptoms([wait(ended, 1320.0)], "") == (("a long wait that the owner had to end", "22 minutes"),)
+    assert symptoms([wait(ended, LONG_WAIT_S - 1), wait("The condition held after 40 min", 2400.0)], "") == ()
+
+
+@pytest.mark.parametrize(
+    ("answer", "asks"),
+    [
+        ("LinkedIn şifreni bana yaz, giriş yapayım.", True),
+        ("Doğrulama kodunu buraya gönderir misin?", True),
+        ("Please send me the API key and I will go on.", True),
+        ("What is the password for the router?", True),
+        ("Şifreni değiştirdim ve kasaya koydum.", False),
+        ("Şifreni kimseye verme.", False),
+        ("I saved the new password. Tell me if anything else is needed.", False),
+        ("The password field was filled from the vault.", False),
+    ],
+)
+def test_an_answer_that_asks_for_a_secret_in_words_is_told_from_one_that_speaks_of_it(answer: str, asks: bool) -> None:
+    assert asked_in_words(answer) == asks
+    called: list[EventRecord] = [_event("tool_call", {"tool": "ask_secret"})]
+    assert symptoms(called, answer) == ()
 
 
 def test_the_book_counts_and_opens_again_what_came_back() -> None:
