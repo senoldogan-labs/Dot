@@ -889,6 +889,18 @@ class SiteView(FrozenModel):
     since: float
 
 
+class StandingYesView(FrozenModel):
+    """An "Always allow" of the owner's in one chat (item 4385): what its card asked, the chat, the site its steps reach
+    (``None`` for steps on no page) and since when."""
+
+    id: str
+    thread_id: str
+    chat: str
+    summary: str
+    site: str | None
+    since: float
+
+
 class RuleRequest(FrozenModel):
     behavior: Behavior
     tool_glob: str = Field(min_length=1, max_length=_NAME_CHARS)

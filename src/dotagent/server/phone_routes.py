@@ -81,6 +81,7 @@ DELETE /api/phone/apns/activity
 DELETE /api/phone/live-start-token
 DELETE /api/phone/self
 DELETE /api/policy/sites/{site}
+DELETE /api/policy/yeses/{approval_id}
 DELETE /api/prompt/sections/{key}
 DELETE /api/queue/{message_id}
 DELETE /api/runs/{run_id}/messages/{message}/reactions/{reaction}
@@ -180,6 +181,7 @@ GET /api/plugin-scout
 GET /api/plugins
 GET /api/policy/free
 GET /api/policy/sites
+GET /api/policy/yeses
 GET /api/prompt
 GET /api/reactions/settings
 GET /api/recon/runs-add-scopes
