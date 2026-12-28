@@ -221,7 +221,14 @@ async def _nobody(request: ReviewRequest) -> ReviewVerdict:
     raise AssertionError(f"the review model must not be asked: {request.action.summary}")
 
 
-def _gate(runtime: Runtime, run: RunRecord, chat: str, owners_word: bool = False, approvals: str = "ask") -> RunGate:
+def _gate(
+    runtime: Runtime,
+    run: RunRecord,
+    chat: str,
+    owners_word: bool = False,
+    approvals: str = "ask",
+    spoken: bool = False,
+) -> RunGate:
     return RunGate(
         runtime.store,
         runtime.bus,
@@ -239,7 +246,58 @@ def _gate(runtime: Runtime, run: RunRecord, chat: str, owners_word: bool = False
         owners_word=owners_word,
         owners_chat=not owners_word,
         chat_id=chat,
+        spoken=spoken,
     )
+
+
+async def _asked(runtime: Runtime, gate: RunGate, step: ActionInfo, seen: set[str]) -> None:
+    """``step`` waits for the owner on ``gate``, who says no."""
+    waiting: asyncio.Task[Authorization] = asyncio.create_task(gate.authorize_recorded(step))
+    card = await _card(_Local(runtime), seen)
+    assert card["tool"] == step.tool
+    await runtime.approvals.resolve(str(card["id"]), False, "test", "", None)
+    with pytest.raises(ApprovalRejected):
+        async with asyncio.timeout(_WAIT_S):
+            await waiting
+
+
+async def test_always_allow_on_the_card_of_a_task_started_by_voice_holds(
+    served: tuple[Runtime, RunManager, httpx.AsyncClient],
+) -> None:
+    """Item 4368: a yolo run started by voice asked before every reply on one site, "Always allow" tapped or not. The
+    yes now answers the kind in that chat; a post there, a message on another site, another chat and a payment ask."""
+    runtime, _, _ = served
+    chat: str = (await runtime.store.create_thread("Answer the comments", "ui")).id
+    other: str = (await runtime.store.create_thread("Another chat", "ui")).id
+    run: RunRecord = await runtime.store.create_run(
+        chat, "Answer", "task", "ollama:none", None, "voice", "medium", "standard", None, "yolo", False, None, None
+    )
+    reply = ActionInfo(
+        tool="browser_act",
+        kind="browser_click",
+        risk="high",
+        summary="click f1e1 'Reply'",
+        target="https://social.example.invalid/feed/update/1",
+        flags=("external_send", "message_send"),
+    )
+    gate: RunGate = _gate(runtime, run, chat, approvals="yolo", spoken=True)
+    seen: set[str] = set()
+    await _asked(runtime, gate, reply, seen)
+    await runtime.store.add_chat_permit(chat, key_of_action(reply), "apr_always")
+    next_reply: ActionInfo = reply.model_copy(
+        update={"summary": "click f2e2 'Reply'", "target": "https://social.example.invalid/feed/update/2"}
+    )
+    async with asyncio.timeout(_WAIT_S):
+        assert (await gate.authorize_recorded(next_reply)).decision.answered_by == "user"
+    pay: ActionInfo = next_reply.model_copy(update={"summary": "click 'Pay now'", "flags": ("financial",)})
+    await runtime.store.add_chat_permit(chat, key_of_action(pay), "apr_planted")
+    for step in (
+        next_reply.model_copy(update={"summary": "click 'Post'", "flags": ("public_post",)}),
+        next_reply.model_copy(update={"target": "https://mail.example.invalid/compose"}),
+        pay,
+    ):
+        await _asked(runtime, gate, step, seen)
+    await _asked(runtime, _gate(runtime, run, other, approvals="yolo", spoken=True), next_reply, seen)
 
 
 async def test_a_permit_never_answers_money_nor_a_step_of_dots_own_initiative(

@@ -482,7 +482,8 @@ yolo and free mode are what keep runs off those files.
    a public post and a release go in `yolo` without a question, in every chat (item 860 asked a message, a mail and a
    post in your chats, and had the main model judge them in a schedule's run there; item 850 asked a message, a post
    and a release in a chat of Dot's own initiative), but in a run started by voice (a Talk session's, or a call's on the iPhone), which waits for your tap before them
-   and before a deletion (item 2652, [Freedom](freedom.md)): so do its helpers, the runs that resume it or carry it on,
+   and before a deletion (item 2652, [Freedom](freedom.md)), but for a kind you tapped **Always allow** for in that
+   chat (item 4368): so do its helpers, the runs that resume it or carry it on,
    a run at work a queued spoken request is steered or moved into, or a note of it reaches (from that step on), the run
    that answers a reply to a mail it sent, and the firings of a schedule it made. Not
    reached: a run that resumes or carries on a spoken run whose record is gone (pruned), or carries one on behind more
@@ -672,7 +673,8 @@ yolo and free mode are what keep runs off those files.
    line in the same folder, as what a line does is not told by its program, and lines typed into a terminal or an
    AppleScript are never remembered, as their record does not say the folder they run in: the same command run again goes, the same command to another recipient or from another
    folder is asked. Five mails sent from one webmail go, whoever they are to; a step on another site is asked. Another
-   chat asks again. No rule, model or run gives one, and none is given or used for money, a
+   chat asks again. It answers the question of a task started by voice too (item 4368).
+   No rule, model or run gives one, and none is given or used for money, a
    credential, a password manager's fill, Dot's own files, a hand-off, a question of the run's, a secret's card,
    or a step of a chat Dot opened on its own initiative:
    the card shows no **Always allow**, and the route refuses it (`POST /api/approvals/{id}/decision` with `remember`). A

@@ -1153,8 +1153,8 @@ def test_what_the_engine_asks_in_yolo_is_what_the_contract_lists_and_no_more() -
     assert {_FLAG_OF[kind] for kind in EVERY_RUN_ASKS} == engine._PAYMENT_FLAGS
     assert {_FLAG_OF[kind] for kind in INITIATIVE_CHAT_ASKS} == engine._INITIATIVE_FLAGS
     assert {_FLAG_OF[kind] for kind in VOICE_RUN_ASKS} == engine._VOICE_FLAGS
-    # Nor does a "don't ask again in this chat" answer the voice's question: each step is one tap of the owner's.
-    assert "voice" in NOT_REMEMBERED_SOURCES
+    # The owner's "Always allow" on the voice's card holds for its kind in that chat (item 4368); an initiative's never.
+    assert "voice" not in NOT_REMEMBERED_SOURCES and "initiative" in NOT_REMEMBERED_SOURCES
     assert PAYMENT_REASON == "Dot asks you before every payment, in every mode"
 
 
