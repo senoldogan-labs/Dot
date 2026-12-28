@@ -11,6 +11,56 @@ final class HomeUITests: XCTestCase {
         return app
     }
 
+    func testBranchesOfferChatActionsAndUnfoldInPlace() {
+        continueAfterFailure = false
+        let app: XCUIApplication = launch("n2-home-at-work")
+        let all: XCUIElement = app.buttons["home.filter.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15))
+        all.tap()
+        let waiting: XCUIElement = app.buttons["home.waiting.thr_today_wait"].firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 5))
+        waiting.press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Rename"].firstMatch.waitForExistence(timeout: 4))
+        for action in ["Pin", "Select", "Hide", "Delete…"] {
+            XCTAssertTrue(app.buttons[action].firstMatch.exists, action)
+        }
+        XCTAssertTrue(app.buttons["chats.copyLink"].firstMatch.exists)
+        app.buttons["Rename"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 4))
+        XCTAssertEqual(app.alerts.textFields.firstMatch.value as? String, "Dentist and the website")
+        app.alerts.buttons["Cancel"].tap()
+
+        let more: XCUIElement = app.buttons["home.moreChats"].firstMatch
+        let older: XCUIElement = app.buttons["home.branch.thr_today_recent"].firstMatch
+        XCTAssertFalse(older.exists)
+        more.tap()
+        XCTAssertTrue(older.waitForExistence(timeout: 4))
+        XCTAssertTrue(waiting.isHittable)
+        XCTAssertFalse(app.buttons["home.branch.thr_today_older"].firstMatch.exists, "Scout stays folded")
+        more.tap()
+        XCTAssertTrue(older.waitForNonExistence(timeout: 4))
+        more.tap()
+        older.press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Mark as unread"].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["Select"].firstMatch.tap()
+        let picked: XCUIElement = app.buttons["chats.row.thr_today_recent"].firstMatch
+        XCTAssertTrue(picked.waitForExistence(timeout: 5))
+        XCTAssertTrue(picked.isSelected)
+    }
+
+    func testHidingABranchNamesTheOwnersHiddenChats() {
+        continueAfterFailure = false
+        let app: XCUIApplication = launch("n2-home-at-work")
+        let all: XCUIElement = app.buttons["home.filter.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15))
+        all.tap()
+        app.buttons["home.moreChats"].firstMatch.tap()
+        app.buttons["home.branch.thr_today_recent"].firstMatch.press(forDuration: 0.8)
+        app.buttons["Hide"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Chat hidden. Find it in Dot › Chats › Hidden."].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["Undo"].firstMatch.tap()
+    }
+
     /// Item 3781: the profile has the Gallery its chat menu offers; the row opens the same sheet, and an item's Show in
     /// chat goes back to the chat at the message that carries it.
     func testTheProfileGalleryRowOpensTheChatsGalleryAndShowsAnItemInItsChat() {

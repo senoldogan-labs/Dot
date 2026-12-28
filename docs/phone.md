@@ -477,10 +477,14 @@ it as one element (item 3562).
 Under the row of a bot, of Dot or of a group, **All** draws its live chats as branches (item 4373): those that wait on
 you first, then those at work, those that wait for something in the background and those that ended unseen, three at
 most but for those that wait on you, which all stand, each with its owner's small face, its title and its state, a tap
-away. The last branch, **N more chats**, opens the list of all its chats. The row over them says and opens the main
-chat, so nothing is said twice; a bot whose main chat alone is live has no branch and says it itself, unless that chat
-waits on you: what waits always has a branch, which VoiceOver reads with what it wants. A muted bot's unread chat is
-no branch. `homeBranches` (`Sync/HomeBranches.swift`) is the rule and `ChatBranches` draws it.
+away. The row above them opens the main chat. When that is the only live chat the row shows its state, unless it
+waits on you. A chat that waits on you always has a branch, which VoiceOver reads with what it wants.
+
+Hold a branch to get the same menu as in **Chats** (item 4390). **Select** opens that bot's or group's list with
+the chat checked. **N more chats** unfolds the other conversations under the same row, even when none is live.
+**Show less** folds them again. A muted bot's unread chats stay folded unless they wait on you. **Show more chats**
+at the foot of **All** reads older chats from the Mac. `homeBranches` (`Sync/HomeBranches.swift`) sets the order
+and `ChatBranches` draws it.
 
 The name in the middle of a bot's or a group's chat header opens a menu under it (item 4374): the live chats, then the
 latest, six at most and the open one checked, then **New chat**, **All chats** and **View profile** (a group's **Bots and

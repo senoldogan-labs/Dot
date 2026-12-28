@@ -1320,7 +1320,7 @@
       }
     },
     "%lld more chats": {
-      "comment": "Home: the last branch under a bot, which opens its chats; the argument is how many others it has",
+      "comment": "Home: unfolds the other chats under a bot or group in place. The argument is the number of folded chats",
       "localizations": {
         "en": {
           "variations": {
@@ -5436,6 +5436,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sohbet"
+          }
+        }
+      }
+    },
+    "Chat hidden. Find it in %@ › Chats › Hidden.": {
+      "comment": "Home: where to find a hidden chat in its bot or group. The argument is the name of the bot or group",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet gizlendi. %@ › Sohbetler › Gizli"
           }
         }
       }

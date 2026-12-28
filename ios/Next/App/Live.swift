@@ -322,43 +322,23 @@ func chatListFooter(query: String, hidden: Int, hiddenMatches: Int, shown: Int, 
         showsCapNote: shown >= ChatListWindow.most && limit == ChatListWindow.most)
 }
 
-/// A list of chats, self-contained so it can stand in a tab or in a bot's profile (PLAN §23, §27): the Pinned and
-/// Needs you heads on top, then the other chats flowing with no head, and Dot's own work last (item 3519); search;
-/// swipes and a context menu per row; Select mode with Pin and Delete for several chats at once. No New chat
-/// (item 2609): a bot has one chat, which Start fresh in its menu leaves. `selection` is the chat open beside it.
-/// In a sheet whose chrome already titles it "Chats" the list adds no title of its own (`showsTitle`, item 3519).
-struct ChatListView: View {
-    let scope: ChatListScope
-    @Binding var selection: String?
-    var showsTitle: Bool = true
-    /// The search the list opens on (the `n2-chats-end` scene, item 3583); empty in the app.
-    var startsSearch: String = ""
+/// Shared by a chat in its list and by its branch on Home. The list owns the prompts and Undo
+/// so they survive even when the row disappears.
+@MainActor
+struct ChatRowActions: DynamicProperty {
     @Environment(AppModel.self) private var model: AppModel
-    @Environment(\.clearNestedPushes) private var clearPushes: Bool
-    @State private var query: String = ""
     @State private var renaming: ThreadRow?
     @State private var newTitle: String = ""
     @State private var deleting: ThreadRow?
     @AppStorage(PrefKey.confirmDelete) private var confirmDelete: Bool = true
-    /// Select mode (Select in the bar, or Select on a row's menu): rows take a check, the bottom bar acts on them.
-    @State private var selecting: Bool = false
-    @State private var picked: Set<String> = []
-    @State private var deletingPicked: Bool = false
     @State private var marking: Set<String> = []
     /// What the daemon refused to delete, said once; a chat just hidden, with its Undo.
     @State private var toast: ToastMessage?
     /// The chat each Hidden toast brings back on its Undo (item 2465).
     @State private var undoHides: [UUID: String] = [:]
-    /// The Hidden list, pushed from its row at the list's foot (item 2465), with the search it was opened under
-    /// (item 3583: a search's Hidden row opens its matches alone; no search opens every hidden chat).
-    @State private var showsHidden: Bool = false
-    @State private var hiddenQuery: String = ""
-    /// The system's search field floats over the list's foot and does not inset the rows: the list keeps this much room
-    /// under its last row, growing with the text, so that every chat can be scrolled clear of it (item 4151).
-    @ScaledMetric(relativeTo: .body) private var searchFoot: CGFloat = 56
 
-    var body: some View {
-        list
+    func presenting<Content: View>(_ content: Content) -> some View {
+        content
         .alert(String(localized: "Rename", comment: "Context menu of a chat"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField(String(localized: "Name", comment: "Rename alert: the field of the chat's new name"), text: $newTitle)
             Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), role: .cancel) { renaming = nil }
@@ -378,25 +358,8 @@ struct ChatListView: View {
                 deleting = nil
             }
         }
-        .confirmationDialog(
-            pickedDeleteTitle, isPresented: $deletingPicked, titleVisibility: .visible
-        ) {
-            Button(String(localized: "Delete", comment: "Confirmation button that deletes a chat"), role: .destructive) { deletePicked() }
-                .accessibilityIdentifier("chats.confirmDelete")
-        } message: {
-            if pickedRows.contains(where: isWorking) {
-                Text(String(localized: "Chats with a task at work or waiting on you are kept; stop or answer them first.", comment: "Bulk delete confirmation: chats at work or waiting on the owner are not deleted"))
-            }
-        }
         .toastHost($toast, seconds: 5) { message in
             if let thread = undoHides.removeValue(forKey: message.id) { model.perform(.hide(thread: thread, hidden: false)) }
-        }
-        .navigationDestination(isPresented: $showsHidden) { 
-            HiddenChatsList(scope: scope, query: hiddenQuery).textArea(.list).pushedPageChrome(clearPushes)
-        }
-        .onAppear { if query.isEmpty { query = startsSearch } }
-        .onChange(of: selection) { _, thread in
-            if let thread { Task { await model.engine?.supervisor.pickedChat(thread) } }
         }
         .onChange(of: model.refusedDeletes) { _, refused in
             guard let detail = refused.values.first else { return }
@@ -409,6 +372,138 @@ struct ChatListView: View {
                 id: UUID(), text: words,
                 systemImage: "exclamationmark.triangle", actionTitle: nil)
             model.forgetRefusedDeletes()
+        }
+    }
+
+    @ViewBuilder func menu(_ row: ThreadRow, hiddenNotice: String, select: @escaping () -> Void) -> some View {
+        readMark(row).disabled(marking.contains(row.summary.id))
+        Button {
+            newTitle = row.summary.title
+            renaming = row
+        } label: { AppMenuLabel(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "pencil") }
+        copyLink(row)
+        Button {
+            model.perform(.pin(thread: row.summary.id, pinned: row.summary.pinnedAt == nil))
+        } label: { AppMenuLabel(row.summary.pinnedAt != nil ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: row.summary.pinnedAt != nil ? "pin.slash" : "pin") }
+        Button { select() } label: { AppMenuLabel(String(localized: "Select", comment: "Chat list toolbar: checks chats to act on several"), systemImage: "checkmark.circle") }
+        Button { hide(row, notice: hiddenNotice) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
+        Button(role: .destructive) { askOrDelete(row) } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
+    }
+
+    /// Deletes at once when the owner turned the confirmation off (Settings › General › Confirmations).
+    private func askOrDelete(_ row: ThreadRow) {
+        if confirmDelete { deleting = row } else { model.perform(.delete(thread: row.summary.id)) }
+    }
+
+    /// Hides the chat (item 2465): a flag on the Mac, nothing of it goes; the toast's Undo brings it back.
+    func hide(_ row: ThreadRow, notice: String) {
+        model.perform(.hide(thread: row.summary.id, hidden: true))
+        let message: ToastMessage = ToastMessage(
+            id: UUID(), text: notice,
+            systemImage: "eye.slash", actionTitle: String(localized: "Undo", comment: "Toast action: takes back what was just done"))
+        undoHides = [message.id: row.summary.id]
+        toast = message
+    }
+
+    @ViewBuilder private func readMark(_ row: ThreadRow) -> some View {
+        if let mark = chatReadMark(row.summary) {
+            switch mark {
+            case .read:
+                Button(String(localized: "Mark as read", comment: "Chat menu: marks this chat and its unread tasks read"), pen: "envelope.open") { markChat(row.summary.id, mark) }
+            case .unread:
+                Button(String(localized: "Mark as unread", comment: "Chat menu: marks this chat unread"), pen: "envelope.badge") { markChat(row.summary.id, mark) }
+            }
+        }
+    }
+
+    private func markChat(_ id: String, _ mark: ChatReadMark) {
+        guard marking.insert(id).inserted else { return }
+        Task {
+            defer { marking.remove(id) }
+            let failure: SettingsFailure
+            if let engine = model.engine {
+                do throws(DaemonRequestError) {
+                    try await engine.supervisor.applyChatReadMark(mark)
+                    return
+                } catch {
+                    failure = settingsFailure(error)
+                }
+            } else {
+                failure = .unreachable
+            }
+            toast = ToastMessage(id: UUID(), text: failureWords(failure), systemImage: "exclamationmark.triangle", actionTitle: nil)
+        }
+    }
+
+    /// Copy link (item 3450): this app's own link to the chat (`dotnext://run/<id>`), on the pasteboard. No run a
+    /// link may carry, no item.
+    @ViewBuilder private func copyLink(_ row: ThreadRow) -> some View {
+        if let link: URL = PhoneRunLink.url(forRun: row.summary.latestRunId) {
+            Button(String(localized: "Copy link", comment: "Chat menu: copies the link that opens this chat"), pen: "link") {
+                UIPasteboard.general.string = link.absoluteString
+                toast = ToastMessage(
+                    id: UUID(), text: String(localized: "Link copied", comment: "Toast: the chat's link is on the pasteboard"),
+                    systemImage: "checkmark.circle", actionTitle: nil)
+            }
+            .accessibilityIdentifier("chats.copyLink")
+        }
+    }
+}
+
+/// A list of chats, self-contained so it can stand in a tab or in a bot's profile (PLAN §23, §27): the Pinned and
+/// Needs you heads on top, then the other chats flowing with no head, and Dot's own work last (item 3519); search;
+/// swipes and a context menu per row; Select mode with Pin and Delete for several chats at once. No New chat
+/// (item 2609): a bot has one chat, which Start fresh in its menu leaves. `selection` is the chat open beside it.
+/// In a sheet whose chrome already titles it "Chats" the list adds no title of its own (`showsTitle`, item 3519).
+struct ChatListView: View {
+    let scope: ChatListScope
+    @Binding var selection: String?
+    var showsTitle: Bool = true
+    /// The search the list opens on (the `n2-chats-end` scene, item 3583); empty in the app.
+    var startsSearch: String = ""
+    @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
+    @State private var query: String = ""
+    var actions = ChatRowActions()
+    private var hiddenNotice: String { String(localized: "Chat hidden. It is under Hidden at the end of the list.", comment: "Toast: a chat was hidden from the list") }
+    var initiallyPicked: String?
+    @State private var startedSelection: Bool = false
+    /// Select mode (Select in the bar, or Select on a row's menu): rows take a check, the bottom bar acts on them.
+    @State private var selecting: Bool = false
+    @State private var picked: Set<String> = []
+    @State private var deletingPicked: Bool = false
+    /// The Hidden list, pushed from its row at the list's foot (item 2465), with the search it was opened under
+    /// (item 3583: a search's Hidden row opens its matches alone; no search opens every hidden chat).
+    @State private var showsHidden: Bool = false
+    @State private var hiddenQuery: String = ""
+    /// The system's search field floats over the list's foot and does not inset the rows: the list keeps this much room
+    /// under its last row, growing with the text, so that every chat can be scrolled clear of it (item 4151).
+    @ScaledMetric(relativeTo: .body) private var searchFoot: CGFloat = 56
+
+    var body: some View {
+        actions.presenting(list)
+        .confirmationDialog(
+            pickedDeleteTitle, isPresented: $deletingPicked, titleVisibility: .visible
+        ) {
+            Button(String(localized: "Delete", comment: "Confirmation button that deletes a chat"), role: .destructive) { deletePicked() }
+                .accessibilityIdentifier("chats.confirmDelete")
+        } message: {
+            if pickedRows.contains(where: isWorking) {
+                Text(String(localized: "Chats with a task at work or waiting on you are kept; stop or answer them first.", comment: "Bulk delete confirmation: chats at work or waiting on the owner are not deleted"))
+            }
+        }
+        .navigationDestination(isPresented: $showsHidden) { 
+            HiddenChatsList(scope: scope, query: hiddenQuery).textArea(.list).pushedPageChrome(clearPushes)
+        }
+        .onAppear {
+            if query.isEmpty { query = startsSearch }
+            if !startedSelection, let initiallyPicked, let row = rows.first(where: { $0.summary.id == initiallyPicked }) {
+                beginSelecting(with: row)
+                startedSelection = true
+            }
+        }
+        .onChange(of: selection) { _, thread in
+            if let thread { Task { await model.engine?.supervisor.pickedChat(thread) } }
         }
     }
 
@@ -450,21 +545,6 @@ struct ChatListView: View {
     private func endSelecting() {
         selecting = false
         picked = []
-    }
-
-    /// Deletes at once when the owner turned the confirmation off (Settings › General › Confirmations).
-    private func askOrDelete(_ row: ThreadRow) {
-        if confirmDelete { deleting = row } else { model.perform(.delete(thread: row.summary.id)) }
-    }
-
-    /// Hides the chat (item 2465): a flag on the Mac, nothing of it goes; the toast's Undo brings it back.
-    private func hide(_ row: ThreadRow) {
-        model.perform(.hide(thread: row.summary.id, hidden: true))
-        let message: ToastMessage = ToastMessage(
-            id: UUID(), text: String(localized: "Chat hidden. It is under Hidden at the end of the list.", comment: "Toast: a chat was hidden from the list"),
-            systemImage: "eye.slash", actionTitle: String(localized: "Undo", comment: "Toast action: takes back what was just done"))
-        undoHides = [message.id: row.summary.id]
-        toast = message
     }
 
     /// The chats the owner hid, which the list's Hidden row opens (item 2465); one that waits on them stays in the list.
@@ -611,50 +691,6 @@ struct ChatListView: View {
         return lines.joined(separator: " ")
     }
 
-    @ViewBuilder private func readMark(_ row: ThreadRow) -> some View {
-        if let mark = chatReadMark(row.summary) {
-            switch mark {
-            case .read:
-                Button(String(localized: "Mark as read", comment: "Chat menu: marks this chat and its unread tasks read"), pen: "envelope.open") { markChat(row.summary.id, mark) }
-            case .unread:
-                Button(String(localized: "Mark as unread", comment: "Chat menu: marks this chat unread"), pen: "envelope.badge") { markChat(row.summary.id, mark) }
-            }
-        }
-    }
-
-    private func markChat(_ id: String, _ mark: ChatReadMark) {
-        guard marking.insert(id).inserted else { return }
-        Task {
-            defer { marking.remove(id) }
-            let failure: SettingsFailure
-            if let engine = model.engine {
-                do throws(DaemonRequestError) {
-                    try await engine.supervisor.applyChatReadMark(mark)
-                    return
-                } catch {
-                    failure = settingsFailure(error)
-                }
-            } else {
-                failure = .unreachable
-            }
-            toast = ToastMessage(id: UUID(), text: failureWords(failure), systemImage: "exclamationmark.triangle", actionTitle: nil)
-        }
-    }
-
-    /// Copy link (item 3450): this app's own link to the chat (`dotnext://run/<id>`), on the pasteboard. No run a
-    /// link may carry, no item.
-    @ViewBuilder private func copyLink(_ row: ThreadRow) -> some View {
-        if let link: URL = PhoneRunLink.url(forRun: row.summary.latestRunId) {
-            Button(String(localized: "Copy link", comment: "Chat menu: copies the link that opens this chat"), pen: "link") {
-                UIPasteboard.general.string = link.absoluteString
-                toast = ToastMessage(
-                    id: UUID(), text: String(localized: "Link copied", comment: "Toast: the chat's link is on the pasteboard"),
-                    systemImage: "checkmark.circle", actionTitle: nil)
-            }
-            .accessibilityIdentifier("chats.copyLink")
-        }
-    }
-
     /// A row, with its check in select mode (a tap checks it there and opens nothing).
     @ViewBuilder private func selectableRow(_ row: ThreadRow) -> some View {
         if selecting {
@@ -716,24 +752,13 @@ struct ChatListView: View {
                         // A swipe hides the chat (item 2465): Delete stays in the menu, with its confirmation.
                         .swipeActions(edge: .trailing) {
                             if !selecting {
-                                Button { hide(row) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
+                                Button { actions.hide(row, notice: hiddenNotice) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
                                     .tint(Tone.glyph)
                             }
                         }
                         .contextMenu {
                             if !selecting {
-                                readMark(row).disabled(marking.contains(row.summary.id))
-                                Button {
-                                    newTitle = row.summary.title
-                                    renaming = row
-                                } label: { AppMenuLabel(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "pencil") }
-                                copyLink(row)
-                                Button {
-                                    model.perform(.pin(thread: row.summary.id, pinned: row.summary.pinnedAt == nil))
-                                } label: { AppMenuLabel(row.summary.pinnedAt != nil ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: row.summary.pinnedAt != nil ? "pin.slash" : "pin") }
-                                Button { beginSelecting(with: row) } label: { AppMenuLabel(String(localized: "Select", comment: "Chat list toolbar: checks chats to act on several"), systemImage: "checkmark.circle") }
-                                Button { hide(row) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
-                                Button(role: .destructive) { askOrDelete(row) } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
+                                actions.menu(row, hiddenNotice: hiddenNotice) { beginSelecting(with: row) }
                             }
                         }
                 }
@@ -789,8 +814,8 @@ struct UnhideButton: View {
 }
 
 /// A chats list's last row (item 3583): Show more chats while the Mac may hold older ones (item 2983), else, at the
-/// most it answers, a quiet note that only the latest stand here. The chats list and Hidden share it; `prefix`
-/// names its identifiers (`chats.showMore`, `hidden.showMore`, and the cap note's).
+/// most it answers, a quiet note that only the latest stand here. Home, Chats and Hidden share it. The prefix
+/// identifies the list for the button and the cap note.
 struct ChatListEnd: View {
     let footer: ChatListFooter
     let prefix: String
