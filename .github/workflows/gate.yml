@@ -741,8 +741,10 @@ jobs:
     # (three browser form tasks whose site took no request) that passes on GitHub's runner, so the job is back there
     # until that difference is understood. The dispatcher still serves the label first. An Intel Mac, as above.
     runs-on: macos-26-intel
-    # Room for one retry of the smoke tests below. A second failure still ends the job, inside this bound.
-    timeout-minutes: 50
+    # Room for one retry of the failed smoke tests below; a second failure ends the job. On main's push
+    # a green run takes 3 to 8 minutes; one that stood still held every merge for 47 (item 4403). A release and a run by
+    # hand play the eval references too.
+    timeout-minutes: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 15 || 50 }}
     env:
       DOT_HOME: ${{ github.workspace }}/.ci/home
       DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
