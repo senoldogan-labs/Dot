@@ -146,6 +146,12 @@ async def test_a_yes_with_the_box_lets_the_steps_of_its_kind_go_in_that_chat_alo
     answered: list[ApprovalRecord] = [r for r in records if r.decided_by == CHAT_PERMIT_DECIDER]
     assert len(answered) == 1 and "press-one" in answered[0].summary
     assert first["id"] in answered[0].note
+    # The page of the rules lists the yes, once, with its chat (item 4385).
+    chat: str = (await runtime.store.get_run(run_id)).thread_id
+    listed = (await client.get("/api/policy/yeses")).json()
+    assert [(yes["id"], yes["thread_id"], yes["summary"], yes["site"]) for yes in listed] == [
+        (first["id"], chat, first["summary"], None)
+    ]
     # Another chat asks again for the same kind.
     again = await client.post("/api/runs", json={"goal": "Send one more", "approvals": "ask"})
     elsewhere = await _card(client, seen)
@@ -153,6 +159,32 @@ async def test_a_yes_with_the_box_lets_the_steps_of_its_kind_go_in_that_chat_alo
     await client.post(f"/api/approvals/{elsewhere['id']}/decision", json={"approve": False})
     async with asyncio.timeout(_WAIT_S):
         await manager.wait(again.json()["id"])
+
+
+async def test_a_yes_taken_back_holds_no_more_and_leaves_the_others(
+    served: tuple[Runtime, RunManager, httpx.AsyncClient],
+) -> None:
+    """Item 4385: a yes was gone only with its chat. Taking one back takes the kind a voice task held with it too, and
+    neither another yes nor a site opened in every chat."""
+    runtime, _, client = served
+    store = runtime.store
+    kinds: tuple[str, str] = (
+        permit_key("browser_act", "browser_click", ["message_send"], "https://www.social.example/feed", "click 'Send'"),
+        permit_key("browser_act", "browser_click", ["publish"], "https://news.example/new", "click 'Post'"),
+    )
+    chat: str = (await store.create_thread("Launch", "ui")).id
+    await store.add_chat_permit(chat, kinds[0], "apr_send")
+    await store.add_chat_permit(chat, voice_kind(kinds[0]), "apr_send")
+    await store.add_chat_permit(chat, kinds[1], "apr_post")
+    await store.add_chat_permit(EVERY_CHAT, site_kind("social.example"), "apr_site")
+    listed = {yes["id"]: (yes["chat"], yes["site"]) for yes in (await client.get("/api/policy/yeses")).json()}
+    assert listed == {"apr_send": ("Launch", "www.social.example"), "apr_post": ("Launch", "news.example")}
+
+    left = await client.delete("/api/policy/yeses/apr_send")
+    assert [yes["id"] for yes in left.json()] == ["apr_post"]
+    assert [kind for kind, _ in await store.permits_of(chat)] == [kinds[1]]
+    await client.delete("/api/policy/yeses/apr_site")
+    assert [entry["site"] for entry in (await client.get("/api/policy/sites")).json()] == ["social.example"]
 
 
 async def test_the_box_is_refused_on_a_card_that_may_not_hold(

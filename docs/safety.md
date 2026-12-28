@@ -703,7 +703,8 @@ yolo and free mode are what keep runs off those files.
    have it send from the permitted webmail to whoever the mail names, unasked. A command's yes holds for its line, not
    for what the line reads: a line that runs a script (`./send.sh`, `python3 send.py`) or takes its recipient from a
    file does what that file says when it runs, and the run may change the file between two runs of the line. A yes is
-   kept until the chat is deleted; a rewind does not take it back. A step whose record masks a secret Dot holds never
+   kept until you take it back on **Settings › Access › How Dot asks** (item 4385; `GET /api/policy/yeses`,
+   `DELETE /api/policy/yeses/{approval_id}`) or the chat is deleted; a rewind does not take it back. A step whose record masks a secret Dot holds never
    matches, and is asked. **Always allow** tapped on the card of a run that no longer works in the daemon (it started
    again while the card stood) gives that step's yes alone.
 7. *The preset* decides everything that is left; in the approval mode `supervised` an action it allows still asks you

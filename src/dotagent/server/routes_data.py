@@ -52,7 +52,7 @@ from dotagent.memory.service import (
 from dotagent.memory.service import (
     set_owner_lines as write_owner_lines,
 )
-from dotagent.policy.chat_permits import EVERY_CHAT, site_kind, site_of_kind
+from dotagent.policy.chat_permits import EVERY_CHAT, reached_site, site_kind, site_of_kind
 from dotagent.policy.drafting import DraftedRule, rule_note, rule_reading
 from dotagent.proactive.brief import read_state
 from dotagent.scheduler import SCHEDULE_SOURCE
@@ -107,6 +107,7 @@ from dotagent.server.views import (
     ScheduleView,
     SearchQuery,
     SiteView,
+    StandingYesView,
     ThreadAutomation,
     TrashedNote,
     TrashView,
@@ -394,8 +395,39 @@ def _add_open_sites(router: APIRouter, ctx: ServerContext) -> None:
         return await _open_sites(ctx.runtime.store)
 
 
+async def _standing_yeses(store: Store) -> list[StandingYesView]:
+    return [
+        StandingYesView(
+            id=yes.id,
+            thread_id=yes.thread_id,
+            chat=yes.chat,
+            summary=yes.summary,
+            site=reached_site(yes.kind),
+            since=yes.since,
+        )
+        for yes in await store.standing_yeses()
+    ]
+
+
+def _add_standing_yeses(router: APIRouter, ctx: ServerContext) -> None:
+    """Register the owner's "Always allow" yeses in their chats (item 4385): listing them and taking one back."""
+
+    @router.get("/policy/yeses")
+    async def standing_yeses() -> list[StandingYesView]:
+        return await _standing_yeses(ctx.runtime.store)
+
+    @router.delete("/policy/yeses/{approval_id}")
+    async def take_back_yes(approval_id: str) -> list[StandingYesView]:
+        """Have Dot ask again for the steps of that yes, from every run's next step; answers what is left. It narrows:
+        one request from anywhere, and a yes that is not there is taken back already."""
+        await ctx.runtime.store.drop_yes(approval_id)
+        log.info("chat_permit_taken_back", approval_id=approval_id)
+        return await _standing_yeses(ctx.runtime.store)
+
+
 def rules_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
+    _add_standing_yeses(router, ctx)
     _add_open_sites(router, ctx)
     _add_list_rules(router, ctx)
     _add_add_rule(router, ctx)

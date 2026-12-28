@@ -137,6 +137,13 @@ def site_of_kind(kind: str) -> str | None:
     return kind.removeprefix(_SITE_KIND) if kind.startswith(_SITE_KIND) else None
 
 
+def reached_site(kind: str) -> str | None:
+    """The host the steps of a permit's ``kind`` reach (:func:`permit_key`, a voice task's too); ``None`` for steps that
+    reach no page."""
+    reach: str = kind.removeprefix("voice|").split("|", 2)[-1]
+    return reach.removeprefix("site:") if reach.startswith("site:") else None
+
+
 def may_open_site(flags: Collection[str], severity: str, source: str | None) -> bool:
     """Whether a site the owner gave Dot a free hand on answers a step of these ``flags`` (item 4371): every question,
     a deletion's and one of a run started by voice among them, but money's, a credential's, a password manager's fill's,

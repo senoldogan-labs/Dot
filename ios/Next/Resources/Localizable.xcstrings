@@ -2684,6 +2684,17 @@
         }
       }
     },
+    "A step": {
+      "comment": "Rules: an Always allow whose card is no longer kept",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir adım"
+          }
+        }
+      }
+    },
     "A task could not go on": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -3693,6 +3704,17 @@
         }
       }
     },
+    "Always allowed in one chat": {
+      "comment": "Rules: header of the kinds of step the owner chose Always allow for on a card",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tek sohbette hep izinli"
+          }
+        }
+      }
+    },
     "Always notify": {
       "comment": "Schedule edit: tells the owner how every firing ended",
       "localizations": {
@@ -4240,6 +4262,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Belli aralıklarla yeniden sor: /loop 30m <mesaj>"
+          }
+        }
+      }
+    },
+    "Ask again for %@": {
+      "comment": "VoiceOver, Rules: takes back an Always allow; the argument is what the step does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden sor: %@"
           }
         }
       }
@@ -31691,6 +31724,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'i sen kullanıyorsun. Görüntü yeniden canlı olana kadar dokunuşlar bir şey yapmaz."
+          }
+        }
+      }
+    },
+    "You chose Always allow for these on a card. Each holds in its chat alone. Take one back and Dot asks again from its next step.": {
+      "comment": "Rules: what an Always allow in a chat means",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bunlara bir kartta “Her zaman izin ver” dedin. Her biri yalnızca kendi sohbetinde geçerli. Geri aldığında Dot sonraki adımından itibaren yine sorar."
           }
         }
       }

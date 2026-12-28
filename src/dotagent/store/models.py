@@ -1244,6 +1244,18 @@ class ScheduleOptions(FrozenModel):
     made_by_run: RunMade | None
 
 
+class StandingYes(FrozenModel):
+    """A yes of the owner's that holds for the steps of ``kind`` in one chat (item 4385): ``id`` is its approval's,
+    ``chat`` the chat's title and ``summary`` what the card asked."""
+
+    id: str
+    thread_id: str
+    chat: str
+    kind: str
+    summary: str
+    since: float
+
+
 class ScheduleRecord(FrozenModel):
     id: str
     name: str

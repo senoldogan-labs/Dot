@@ -170,6 +170,15 @@ public struct OpenSite: Decodable, Sendable, Hashable, Identifiable {
     public var id: String { site }
 }
 
+/// An "Always allow" of the owner's in one chat (`StandingYesView`, item 4385).
+public struct StandingYes: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let chat: String
+    public let summary: String
+    public let site: String?
+    public let since: Double
+}
+
 extension DaemonAPI {
     public func rules() async throws(DaemonRequestError) -> [SavedRule] {
         try await get("/api/rules", query: [])
@@ -189,6 +198,22 @@ extension DaemonAPI {
     /// Has Dot ask again on `site`; answers what is left.
     public func closeSite(_ site: String) async throws(DaemonRequestError) -> [OpenSite] {
         try await send("DELETE", "/api/policy/sites/\(site)", body: nil)
+    }
+
+    /// The owner's "Always allow" yeses in their chats (item 4385), the newest first; `nil` on a Mac from before it.
+    public func standingYeses() async throws(DaemonRequestError) -> [StandingYes]? {
+        let route: String = "/api/policy/yeses"
+        do throws(DaemonRequestError) {
+            return try await get(route, query: [])
+        } catch {
+            if case .status(let asked, 404, _) = error, asked == route { return nil }
+            throw error
+        }
+    }
+
+    /// Has Dot ask again for the steps of the yes `id`; answers what is left.
+    public func takeBackYes(_ id: String) async throws(DaemonRequestError) -> [StandingYes] {
+        try await send("DELETE", "/api/policy/yeses/\(id)", body: nil)
     }
 
     public func setRule(_ id: String, enabled: Bool) async throws(DaemonRequestError) -> SavedRule {

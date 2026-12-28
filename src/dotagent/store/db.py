@@ -151,6 +151,7 @@ from dotagent.store.models import (
     SentMessage,
     ShownPage,
     SplitBot,
+    StandingYes,
     StepCount,
     StepRow,
     Supersession,
@@ -10585,6 +10586,36 @@ class Store:
             "SELECT kind, created_at FROM chat_permits WHERE thread_id = ? ORDER BY created_at DESC, kind", (thread_id,)
         )
         return [(str(row["kind"]), float(row["created_at"])) for row in rows]
+
+    async def standing_yeses(self) -> list[StandingYes]:
+        """The owner's yeses that hold for a kind of step in one chat (item 4385), the newest first, each with its
+        chat's title and what its card asked; both empty where the record is gone, as the yes holds all the same. The
+        kind a voice task holds beside it is the same yes."""
+        rows = await self._all(
+            "SELECT p.approval_id, p.thread_id, MIN(p.kind) AS kind, MAX(p.created_at) AS since,"
+            " COALESCE(t.title, '') AS chat, COALESCE(a.summary, '') AS summary FROM chat_permits AS p"
+            " LEFT JOIN threads AS t ON t.id = p.thread_id LEFT JOIN approvals AS a ON a.id = p.approval_id"
+            " WHERE p.thread_id != '' GROUP BY p.approval_id, p.thread_id ORDER BY since DESC, p.approval_id",
+            (),
+        )
+        return [
+            StandingYes(
+                id=str(row["approval_id"]),
+                thread_id=str(row["thread_id"]),
+                chat=str(row["chat"]),
+                kind=str(row["kind"]),
+                summary=str(row["summary"]),
+                since=float(row["since"]),
+            )
+            for row in rows
+        ]
+
+    @_writing
+    async def drop_yes(self, approval_id: str) -> None:
+        """Take back the yes ``approval_id`` for the steps of its kind in its chat (item 4385), a voice task's too; one
+        that is not there is gone already. A site opened in every chat is no such yes."""
+        await self._db.execute("DELETE FROM chat_permits WHERE approval_id = ? AND thread_id != ''", (approval_id,))
+        await self._db.commit()
 
     @_writing
     async def drop_chat_permit(self, thread_id: str, kind: str) -> None:

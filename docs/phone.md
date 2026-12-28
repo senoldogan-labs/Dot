@@ -960,7 +960,7 @@ a vault fill, a self-change, a typed shell command or a kept step), and its spok
 this kind go without asking in this chat, those of a task started by voice too when it is given on such a
 task's card, which has it for all but a deletion (item 4368). On a step on a page the button opens a
 menu (item 4371): **Steps like this, in this chat**, where policy lets the step hold, and **Everything on** the site,
-which asks Face ID and is listed, with **Ask again**, under Settings › Access › How Dot asks. Folded, the dock keeps the
+which asks Face ID. Both are listed, with **Ask again**, under Settings › Access › How Dot asks (item 4385). Folded, the dock keeps the
 mark of the service the step is on before its words (item 4369).
 **Allow all** stays in the arrow menu beside Allow once when other steps of
 the run wait. An open card has one heading, in the card

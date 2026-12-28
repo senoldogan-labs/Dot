@@ -454,6 +454,9 @@
             case ("GET", "/api/policy/free"): return (200, #"{"free":false}"#)
             case ("GET", "/api/policy/sites"): return (200, #"[{"site":"linkedin.com","since":1700000000.0}]"#)
             case ("DELETE", "/api/policy/sites/linkedin.com"): return (200, "[]")
+            case ("GET", "/api/policy/yeses"):
+                return (200, #"[{"id":"apr_yes","chat":"LinkedIn Agent","summary":"click 'Connect'","site":"www.linkedin.com","since":1700000000.0},{"id":"apr_mail","chat":"Press mails","summary":"Run: ./send.sh in ~/press","site":null,"since":1690000000.0}]"#)
+            case ("DELETE", "/api/policy/yeses/apr_yes"), ("DELETE", "/api/policy/yeses/apr_mail"): return (200, "[]")
             case ("GET", "/api/shell/sandbox"): return (200, #"{"sandbox":false}"#)
             case ("PUT", "/api/shell/sandbox"): return (200, #"{"sandbox":true}"#)
             case ("GET", "/api/judge"): return (200, #"{"provider":"none","key_name":"GOOGLE_API_KEY","key_set":true}"#)
