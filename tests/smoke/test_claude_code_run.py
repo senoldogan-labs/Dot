@@ -375,6 +375,23 @@ async def test_a_program_that_cannot_be_asked_reads_the_message_once_its_reply_i
     assert str(written).endswith("word119 ") and answer == "Both done after 1."
 
 
+async def test_a_run_ends_with_its_finish_and_does_not_wait_for_the_programs_closing_words(room: Room) -> None:
+    """Item 4393: Claude Code asks its model once more after a finish, for words the chat never shows."""
+    began: float = time.monotonic()
+    ended: RunRecord = await _finished(room, await _start(room, "When does the tide turn: finish and linger."))
+    assert (ended.status, ended.result, ended.steps) == ("done", "The tide turns at six.", 1)
+    assert time.monotonic() - began < 7.0
+    assert "the user did not interrupt you" in await asyncio.to_thread((room.record / "finish.txt").read_text)
+
+
+async def test_an_older_programs_closing_words_are_waited_for_and_not_shown(room: Room) -> None:
+    ended: RunRecord = await _finished(
+        room, await _start(room, "When does the tide turn: finish and linger, older program.")
+    )
+    assert (ended.status, ended.result, ended.steps) == ("done", "The tide turns at six.", 2)
+    assert await _said_in(room, ended.id) == ["Here it is.", ""]
+
+
 async def test_a_stop_right_after_a_message_stops_the_run(room: Room) -> None:
     started: RunRecord = await _writes_at_length(room, "Please write at length.")
     room.manager.steer(started.id, "Now write at length about the harbour.", ())

@@ -177,6 +177,7 @@ from dotagent.claude_code.stream import (
     SEARCH_TOOL,
     BlockBegan,
     BlockKind,
+    CallAnswered,
     ClaudeEvent,
     Delta,
     Init,
@@ -282,6 +283,9 @@ _MEANWHILE: str = (
     "you read it at once: nobody asked you to stop. Finish what you had begun as well, unless the message says "
     "otherwise."
 )
+# What a finish that stands says after its result (item 4393): the program then tells its model that the user
+# interrupted it, which the chat's next message would be read after.
+_ENDED_BY_DOT: str = "Dot ends your turn here itself; the user did not interrupt you."
 _CUT_AMISS: str = "[system note] Your reply was cut short by mistake. Nobody asked you to stop: go on with it."
 _NOT_BEGUN: str = (
     "Not run: a message of the owner's came first. Read it, then make this call again if it is still wanted."
@@ -814,6 +818,7 @@ async def _watched_call(
             finish: FinishArgs = FinishArgs.model_validate(call.arguments)
             if quiet.steered == quiet.step_steered:
                 quiet.finished, quiet.dropped = finish, None
+                result = result.model_copy(update={"text": f"{result.text} {_ENDED_BY_DOT}"})
             else:
                 # Called in a step that a message arrived during: the model had not read it, so the finish is old.
                 quiet.dropped = dropped_by_message(finish, quiet.dropped)
@@ -1015,6 +1020,11 @@ class _Follow:
     # 4313).
     interrupts: bool = False
     cuts: int = 0
+    # Whether the last reply called finish and nothing else, whether the program has that call's result, and whether it
+    # was then asked to end the turn (:meth:`_end_turn`, item 4393).
+    only_finish: bool = False
+    finish_read: bool = False
+    turn_ended: bool = False
     stream: StreamMask = field(init=False)
 
     def __post_init__(self) -> None:
@@ -1074,17 +1084,30 @@ class _Follow:
         program hands the message over as it ends."""
         quiet: _Quiet = self.quiet
         writing: bool = self.step is not None and self.step.stop_reason == ""
-        if not (self.interrupts and writing) or quiet.acted or quiet.working or quiet.cutting:
+        if not (self.interrupts and writing) or quiet.acted or quiet.working or quiet.cutting or self.turn_ended:
             return
         quiet.cutting = True
         self.cuts += 1
         log.info("step_steered", run_id=self.agent.run.id, step=self.steps + 1, model=self.agent.run.model)
         await self._write(interrupt_line())
 
+    async def _end_turn(self) -> None:
+        """End the program's turn once its model's finish stands (item 4393), as Dot's own loop ends there: the program
+        asks its model once more, 2.6 s at the median, for words the chat never shows. Only after a reply that called
+        finish alone, closed and with its result read, and with no message on its way."""
+        if not (self.interrupts and self.only_finish and self.finish_read and self.quiet.finished is not None):
+            return
+        if self.step is not None or self.quiet.working or self.quiet.held_since is not None:
+            return
+        if self.pending or self.taken_since_step:
+            return
+        self.only_finish, self.turn_ended = False, True
+        await self._write(interrupt_line())
+
     async def _reply_closed(self, step: _Step) -> None:
         """A reply closed: a step of the run, unless it was ended half way (:meth:`_cut_reply`), whose words are taken
         off the page as Dot's own loop takes them (item 509)."""
-        if self.cuts and step.stop_reason == "":
+        if (self.cuts or self.turn_ended) and step.stop_reason == "":
             await self.stream(StreamDelta(kind="reset", text=""))
             await self.preparing(False)
             # What it read was read on the owner's plan all the same.
@@ -1290,11 +1313,25 @@ class _Follow:
         if self.nearing is not None and note_due(tokens, self.ceiling, self.grown, self.ending):
             self.nearing()
 
-    async def reply(self, event: StepBegan | BlockBegan | Delta | StepFinished | StepClosed) -> None:
+    async def _block_began(self, step: _Step, event: BlockBegan) -> None:
+        step.kinds[event.index] = event.kind
+        if event.kind != "tool":
+            return
+        # The words before a call are shown before what the call does (item 2198).
+        await self.stream.show_heard()
+        await self.preparing(True)
+        called: str | None = dot_tool(event.tool, self.door)
+        if called is not None:
+            step.tools.append(called)
+
+    async def reply(self, event: StepBegan | BlockBegan | Delta | StepFinished | StepClosed | CallAnswered) -> None:
         match event:
+            case CallAnswered():
+                self.finish_read = True
+                await self._end_turn()
             case StepBegan():
                 self.weigh_session(event.input_tokens)
-                self.taken_since_step = False
+                self.taken_since_step = self.only_finish = self.finish_read = False
                 self.quiet.step_steered = self.quiet.steered
                 # The model read the results of the calls before this step: none of them is in flight now (item 1581).
                 self.quiet.outward.clear()
@@ -1310,14 +1347,7 @@ class _Follow:
                 if self.quiet.held_since is None and any(one.own for one in self.pending):
                     await self._cut_reply()
             case BlockBegan() if self.step is not None:
-                self.step.kinds[event.index] = event.kind
-                if event.kind == "tool":
-                    # The words before a call are shown before what the call does (item 2198).
-                    await self.stream.show_heard()
-                    await self.preparing(True)
-                called: str | None = dot_tool(event.tool, self.door) if event.kind == "tool" else None
-                if called is not None:
-                    self.step.tools.append(called)
+                await self._block_began(self.step, event)
             case Delta() if self.step is not None:
                 self.step.texts[event.index] = self.step.texts.get(event.index, "") + event.text
                 # While the model's finish stands, the words of a step are never the run's answer (item 2574): with no
@@ -1331,8 +1361,12 @@ class _Follow:
                 self.step.stop_reason = event.stop_reason or self.step.stop_reason
                 self.step.output_tokens = event.output_tokens
             case StepClosed() if self.step is not None:
-                await self._reply_closed(self.step)
+                closed: _Step = self.step
+                await self._reply_closed(closed)
                 self.step = None
+                calls: int = list(closed.kinds.values()).count("tool")
+                self.only_finish = calls == 1 and closed.tools == [FINISH_TOOL]
+                await self._end_turn()
 
     async def step_ended(self, step: _Step) -> None:
         await self.stream.flush()
@@ -1391,18 +1425,25 @@ class _Follow:
         if step.stop_reason == "tool_use":
             await self.keep_to_limits()
 
+    async def _cut_turn(self, event: Result, by_dot: bool) -> bool:
+        """A turn that was ended from outside, ``by_dot`` at the model's finish (item 4393): the run is over unless a
+        message came meanwhile. Else it was ended for the owner's message, which starts the next turn (item 4313). Where
+        the reply had just ended by itself, the turn that was cut is the message's own: the model is told to go on."""
+        self.session_id = event.session_id or self.session_id
+        if by_dot:
+            return answered_all(self.taken, self.sent, self.taken_since_step)
+        self.cuts -= 1
+        if not self.pending:
+            await self.send_outgoing([_Pending(text=_CUT_AMISS, images=(), keep=True, own=False, chat=0)])
+        return False
+
     async def result(self, event: Result) -> bool:
         """A turn ended: the run is over once the program has taken in each message sent, whether into a turn of its own
         or folded into the one at work (one result then answers several)."""
         self.quiet.cutting = False
-        if event.cut and self.cuts:
-            # Ended for the owner's message, which starts the next turn (item 4313). Where the reply had just ended by
-            # itself, the turn that was cut is the message's own: the model is told to go on with it.
-            self.cuts -= 1
-            self.session_id = event.session_id or self.session_id
-            if not self.pending:
-                await self.send_outgoing([_Pending(text=_CUT_AMISS, images=(), keep=True, own=False, chat=0)])
-            return False
+        by_dot, self.turn_ended = self.turn_ended, False
+        if event.cut and (by_dot or self.cuts):
+            return await self._cut_turn(event, by_dot)
         if event.is_error:
             context: JsonObject = {"run_id": self.agent.run.id, "subtype": event.subtype, "said": event.text[-2000:]}
             if limit_said(event.text) or (self.window is not None and window_refused(self.window)):
@@ -1468,6 +1509,7 @@ class _Follow:
         self.inited = False
         self.step = None
         self.cuts = 0
+        self.only_finish = self.finish_read = self.turn_ended = False
         self.quiet.acted = self.quiet.cutting = False
         self.steps_before = self.steps
         self.quiet.outward.clear()
