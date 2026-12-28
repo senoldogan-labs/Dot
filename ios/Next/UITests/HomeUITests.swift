@@ -48,6 +48,26 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(picked.isSelected)
     }
 
+    /// Item 4405: the search's own chips take the place of the filters, and no filter narrows the list unseen.
+    func testTheSearchTakesThePlaceOfTheFiltersAndGivesThemBack() {
+        continueAfterFailure = false
+        let app: XCUIApplication = launch("n2-home-at-work")
+        let working: XCUIElement = app.buttons["home.filter.working"]
+        XCTAssertTrue(working.waitForExistence(timeout: 15))
+        app.buttons["home.filter.all"].tap()
+        let every: XCUIElement = app.buttons["home.moreChats"].firstMatch
+        XCTAssertTrue(every.waitForExistence(timeout: 5))
+        working.tap()
+        XCTAssertTrue(every.waitForNonExistence(timeout: 5))
+        app.buttons["home.searchButton"].tap()
+        XCTAssertTrue(app.buttons["search.chip.all"].waitForExistence(timeout: 5))
+        XCTAssertFalse(working.exists, "one row of chips")
+        XCTAssertTrue(every.exists, "the list is every chat")
+        app.buttons["home.search.close"].tap()
+        XCTAssertTrue(working.waitForExistence(timeout: 5))
+        XCTAssertTrue(working.isSelected)
+    }
+
     func testHidingABranchNamesTheOwnersHiddenChats() {
         continueAfterFailure = false
         let app: XCUIApplication = launch("n2-home-at-work")

@@ -967,7 +967,7 @@ struct HomeList: View {
     @ViewBuilder private var chats: some View {
         offlineLine
         emergencyStop
-        filterChips
+        if !searching { filterChips }
         if emptyFilter == .all {
             // Dot's row is the way into a chat with Dot on a fresh home: it stays, and All's words stand under it.
             everyRow
@@ -975,9 +975,9 @@ struct HomeList: View {
         } else if let filter = emptyFilter {
             // It takes the room the page has left, so its words stand in the middle, as a whole page's do (item 3562).
             HomeFilterEmptyState(filter: filter)
-        } else if let chats = homeFilteredChats(model.homeFilter, bots: bots, groups: model.groups, muted: model.mutedBots) {
-            filteredChats(chats, filter: model.homeFilter)
-            if model.homeFilter == .working { stopEverything }
+        } else if let chats = homeFilteredChats(shownFilter, bots: bots, groups: model.groups, muted: model.mutedBots) {
+            filteredChats(chats, filter: shownFilter)
+            if shownFilter == .working { stopEverything }
             Spacer(minLength: 0)
         } else {
             everyRow
@@ -1063,10 +1063,14 @@ struct HomeList: View {
         }
     }
 
+    /// The filter the list stands under. While the search is open its own chips take the filters' place (item 4405), and
+    /// the list under them is every chat: no filter narrows it unseen. The chosen one is back as the search closes.
+    private var shownFilter: HomeFilter { searching ? .all : model.homeFilter }
+
     /// The filter whose list has nothing to show (item 3562): a narrower filter with no chats, or All when the home has
     /// no chats at all, only Dot stands and nothing waits in the outbox or an odd hidden row.
     private var emptyFilter: HomeFilter? {
-        let filter: HomeFilter = model.homeFilter
+        let filter: HomeFilter = shownFilter
         if let chats = homeFilteredChats(filter, bots: bots, groups: model.groups, muted: model.mutedBots) {
             return chats.isEmpty ? filter : nil
         }
@@ -1080,11 +1084,11 @@ struct HomeList: View {
         return linked && noChats && onlyDot && !hidden && model.pendingChats.isEmpty ? .all : nil
     }
 
-    /// The head of the Chats root (items 3616, 3810 and 4065): Dot's mark and the word Dot at the left. The round
+    /// The head of the Chats root (items 3616, 3810 and 4405): the word Dot at the left. The round
     /// search button stands at the right, which opens the search field at the foot and focuses it (`focusSearch`, as ⌘K
     /// does). Both stand in the navigation bar itself: drawn in the list, they left the bar empty above them.
     @ToolbarContentBuilder private var rootHead: some ToolbarContent {
-        RootTitle(title: String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"), marked: true)
+        RootTitle(title: String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"))
         ToolbarItem(placement: .topBarTrailing) {
             Button { focusSearch() } label: {
                 AppLabel(String(localized: "Search", comment: "Home: the search of bots, chats and messages"), systemImage: "magnifyingglass", textStyle: .body)
@@ -1384,6 +1388,7 @@ struct HomeList: View {
             Button(action: closeSearch) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill", textStyle: .body).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle()) }
             .labelStyle(.iconOnly)
             .accessibilityLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"))
+            .accessibilityIdentifier("home.search.close")
             .foregroundStyle(Tone.tertiary)
         }
         .padding(.leading, Space.m)

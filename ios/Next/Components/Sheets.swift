@@ -60,23 +60,19 @@ struct AgentAvatar: View {
 }
 
 /// The title of a root (Dot for the chats, Tasks, Settings; item 3810): large, at the left of the navigation bar, in the
-/// bar's own row, so nothing stands empty above it. The chats' has Dot's mark before the word (`marked`, item 4065). The
+/// bar's own row, so nothing stands empty above it. The word stands alone (item 4405). The
 /// bar's centred title gives way to it; the page still sets `navigationTitle`, which names the page to VoiceOver and to
 /// a pushed page's back button.
 struct RootTitle: ToolbarContent {
     let title: String
-    let marked: Bool
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            HStack(spacing: Space.xs) {
-                if marked { DotFace(size: 28, mark: true).accessibilityHidden(true) }
-                Text(title)
-                    .modifier(RootTitleType()).foregroundStyle(Tone.text)
-                    .lineLimit(1).fixedSize()
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("root.title")
-            }
+            Text(title)
+                .modifier(RootTitleType()).foregroundStyle(Tone.text)
+                .lineLimit(1).fixedSize()
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("root.title")
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
