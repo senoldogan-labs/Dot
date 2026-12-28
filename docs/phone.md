@@ -331,8 +331,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    Connect apps is a row of Settings (Connections), not a button at the foot of Chats (item 3804). Beside the bar the
    round write button, as high as the bar (item 3948), opens **New chat** (items 3951 and 3966): two tiles side by
    side, **New bot** and **New group chat**, each with faces of the bots' own family, then the bots, Dot first, each with
-   its face, its name and what it is for. A tap opens the bot's main chat (or its empty chat when it has none); a long
-   press offers **New chat**, the empty chat above it that makes nothing until a message is sent there. From six bots on,
+   its face, its name and what it is for. A tap opens an empty new chat with the bot, every time (item 4410): it makes
+   nothing until a message is sent there, and the bot's main chat stays its row on Chats. From six bots on,
    a search field finds one by its name or its purpose. A long press on the button
    opens Dot at once, as its row does (item 3573). There is no "+" on
    Chats.
