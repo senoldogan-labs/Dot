@@ -59,7 +59,7 @@ Dot runs with the owner's rights on their Mac. A change is judged by what it let
 
 - **The owner's own words.** A message they type starts trusted, and so does a spoken request. The microphone hears
   the room, so a run started by voice still waits for a tap before it sends a message, posts, puts a change live or
-  deletes, or for the one that said "always" to that kind in that chat
+  deletes, unless a tap on such a run's card said "always" to that kind in that chat, which no deletion offers
   ([Freedom](freedom.md#the-exceptions-with-the-code-that-makes-each)).
 - **The owner's own ordinary files.** In a run that read no outside content, reading and writing them runs under
   the default mode and preset; deleting one outside the workspace is a question. Secret stores and Dot's own files

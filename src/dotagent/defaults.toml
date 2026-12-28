@@ -535,7 +535,7 @@ yolo_taint_check = true
 # Free mode (item 922, the owner's word of 2026-11-02: "istediğimizde her türlü serbest mod"): true, no run asks you
 # anything but a payment (item 2140: every payment waits for your yes, in every mode), in every chat and every approval
 # mode: a message or mail sent for you, a public post and a project's change put live go unasked, in your chats and in
-# Dot's own, but in a run started by voice, which waits for your tap before them and before a deletion (item 2652). A refusal still stands (a research run stays
+# Dot's own, but in a run started by voice, which waits for your tap before them and before a deletion (item 2652, unless an "Always allow" of yours holds). A refusal still stands (a research run stays
 # read-only, the limits of a site's pace hold), and so does the main model's check of a yolo run that
 # read outside content (yolo_taint_check above). The phone switches it while the daemon runs (Settings › Access › How
 # Dot asks).

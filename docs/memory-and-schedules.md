@@ -610,7 +610,7 @@ fires every minute) is said with why, with what you typed still there.
 **Run now** (in a schedule's menu, `POST /api/schedules/<id>/run`, item 455) starts one of its runs at
 once, switched on or off, due or not; it does real work, as at its time, with the approvals its run takes, and its chat
 shows it, where Stop is. The run goes as a firing goes: unattended, with the schedule's own
-choices (a yolo schedule's run asks nothing but a payment, which is handed to you in every chat, items 2069 and 2140; one a run started by voice made also waits for your tap before a message, a post, a release or a deletion, item 2652), the digest of its earlier runs, in a
+choices (a yolo schedule's run asks nothing but a payment, which is handed to you in every chat, items 2069 and 2140; one a run started by voice made also waits for your tap before a message, a post, a release or a deletion, item 2652, unless an **Always allow** given on a voice task's card in the chat it runs in holds, item 4368), the digest of its earlier runs, in a
 chat of its own titled `<name> · <time> · by hand` (or in the schedule's chat, with "the same chat"), and its first
 message says it was started by hand.
 Nothing of when the schedule fires next nor of whether it is switched on changes: a one-time schedule is still due at

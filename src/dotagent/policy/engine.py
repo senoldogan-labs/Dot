@@ -206,9 +206,9 @@ VOICE_REASON: str = (
 def voice_guard(info: ActionInfo) -> Decision | None:
     """The owner's question for a step of a run started by voice that sends a message for them, posts in their name,
     puts a project's change live or deletes (item 2652), in every approval mode and free mode: never waived, never a
-    main model's to answer, never answered by voice; the owner's "Always allow" on such a card answers the steps of its
-    kind in that chat (item 4368, :mod:`dotagent.policy.chat_permits`); a refusal or a hand-off stands (the gate,
-    :meth:`dotagent.agent.gate.RunGate._decide_spent`). None for any other step."""
+    main model's to answer, never answered by voice; the owner's "Always allow" on such a card, never on a deletion's,
+    answers the steps of its kind in that chat (item 4368, :mod:`dotagent.policy.chat_permits`); a refusal or a
+    hand-off stands (the gate, :meth:`dotagent.agent.gate.RunGate._decide_spent`). None for any other step."""
     if not _intersect(info, _VOICE_FLAGS):
         return None
     return Decision(verdict="ask", source="voice", reason=VOICE_REASON, rule_id=None)

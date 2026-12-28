@@ -482,8 +482,8 @@ yolo and free mode are what keep runs off those files.
    a public post and a release go in `yolo` without a question, in every chat (item 860 asked a message, a mail and a
    post in your chats, and had the main model judge them in a schedule's run there; item 850 asked a message, a post
    and a release in a chat of Dot's own initiative), but in a run started by voice (a Talk session's, or a call's on the iPhone), which waits for your tap before them
-   and before a deletion (item 2652, [Freedom](freedom.md)), but for a kind you tapped **Always allow** for in that
-   chat (item 4368): so do its helpers, the runs that resume it or carry it on,
+   and before a deletion (item 2652, [Freedom](freedom.md)), but for a kind you tapped **Always allow** for on such
+   a run's card in that chat, never a deletion (item 4368): so do its helpers, the runs that resume it or carry it on,
    a run at work a queued spoken request is steered or moved into, or a note of it reaches (from that step on), the run
    that answers a reply to a mail it sent, and the firings of a schedule it made. Not
    reached: a run that resumes or carries on a spoken run whose record is gone (pruned), or carries one on behind more
@@ -673,7 +673,9 @@ yolo and free mode are what keep runs off those files.
    line in the same folder, as what a line does is not told by its program, and lines typed into a terminal or an
    AppleScript are never remembered, as their record does not say the folder they run in: the same command run again goes, the same command to another recipient or from another
    folder is asked. Five mails sent from one webmail go, whoever they are to; a step on another site is asked. Another
-   chat asks again. It answers the question of a task started by voice too (item 4368).
+   chat asks again. One given on the card of a task started by voice answers
+   such tasks too, but for a deletion, whose card has no **Always allow** there; one given on a typed task's card does
+   not (item 4368).
    No rule, model or run gives one, and none is given or used for money, a
    credential, a password manager's fill, Dot's own files, a hand-off, a question of the run's, a secret's card,
    or a step of a chat Dot opened on its own initiative:
@@ -1886,7 +1888,7 @@ among them), told a text by its length (`(42 chars)`) or masked a secret (`***`)
 tell apart are not one. This is the default approval mode, `ask`, and `supervised` asks before every change as well; in
 `auto` the questions of the policy are answered for you, and a `yolo` run asks nothing (item 443) but a payment, which
 every run asks, in every mode and free mode (item 2140), and, in a run started by voice, a message, a post, a release or
-a deletion (item 2652). In every mode that asks (item 429), money and credentials are
+a deletion (item 2652), unless an **Always allow** of yours holds (item 4368). In every mode that asks (item 429), money and credentials are
 handed to you on a card in the chat, and a message or a post in your
 name waits there for your yes in `supervised` and `ask`, for the main model's in `auto`. In a chat Dot opened on its
 own initiative, a message, a post or a release waits for your own yes in every mode but `yolo`, `auto` too (item 850),
@@ -1906,7 +1908,8 @@ and any other answer skips it (item 558).
 **Free mode** (item 922, `[policy] free`, Settings › Access › How Dot asks, `GET|PUT /api/policy/free`): on, no run asks
 anything but a payment (item 2140: every payment waits for your yes, free mode too), in every chat and every approval
 mode, from its next step: a message or mail sent for you, a public post and a release go unasked too (but in a run
-started by voice, which waits for your tap before them and before a deletion, item 2652), in your chats and in Dot's own, as a `yolo` run does; each step
+started by voice, which waits for your tap before them and before a deletion, item 2652,
+unless an **Always allow** of yours holds, item 4368), in your chats and in Dot's own, as a `yolo` run does; each step
 is recorded with why it would have asked. A refusal still stands (a research run stays read-only, the pace of a site
 holds), and so does the main model's check of a `yolo` run that read outside content when
 `yolo_taint_check` is on. A step of such a run that carries a secret out of the Mac is not refused in it (item 1097:

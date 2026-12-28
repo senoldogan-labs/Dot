@@ -2371,19 +2371,29 @@ func keyNotKeptToast(_ reason: String) -> ToastMessage {
 
 /// A transcript as the stream draws it, at its top and inside each folded run: no plan (a line of the ⋯ menu,
 /// item 3999), and nothing that an ask says itself (item 4269, the owner's report): the line of an ask that still waits,
-/// which the box over the composer holds, and the end of a run that waits on the owner and names no need. A question
+/// which the box over the composer holds, and the end of a run that waits on the owner and names no need; nor the line
+/// of a step the owner allowed (item 4370), which their tap has told them: a refusal and an answer keep theirs. A question
 /// of one answer asked while the run works has its card in the stream. The helpers are rows of the stream again (item 1909). Pure.
 func streamItems(_ items: [TranscriptItem]) -> [TranscriptItem] {
     items.compactMap { item in
         switch item {
         case .plan: return nil
         case .decision(let anchor) where anchor.choices.isEmpty && anchor.cardState == .open: return nil
+        case .decision(let anchor) where ownerAllowedStep(anchor): return nil
         case .ended(_, waitingEnd, let needs) where needs.isEmpty: return nil
         case .work(let fold):
             return .work(WorkFold(id: fold.id, seconds: fold.seconds, tally: fold.tally, items: streamItems(fold.items), startsOpen: fold.startsOpen))
         default: return item
         }
     }
+}
+
+/// Whether `anchor` is a step the owner allowed on its card, on this phone or elsewhere (item 4370). A question, a
+/// hand-off, a human check and a secret say something else when they end, and what the reviewer approved has its own
+/// switch (item 3541). Pure.
+func ownerAllowedStep(_ anchor: AskAnchor) -> Bool {
+    guard anchor.status == "approved", !["question", "handoff", "secret", humanCheckSeverity].contains(anchor.severity) else { return false }
+    return anchor.decider == .thisPhone || anchor.decider == .elsewhere
 }
 
 /// The plan a run keeps, from the transcript, a folded run's included; `nil` when it keeps none. Pure.

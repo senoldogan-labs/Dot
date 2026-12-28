@@ -807,7 +807,8 @@ open when one failed. Settings › Chat has two switches, each off until turned 
 under **Steps**, **Show working time** keeps the "Worked for" line, as a closed fold of the hidden steps, on a finished
 task in Hide all (Zen and Show steps off never draw it, and the Show all and Hide successful fold keeps its header
 either way), and under **Messages**, **Show what ran without asking** draws a line for each action the reviewer
-approved, in every way of showing the steps, as a refusal already shows; a step let through without asking draws none.
+approved, in every way of showing the steps, as a refusal already shows; a step let through without asking draws none,
+nor does one you allowed on its card (item 4370). One you denied, or that nobody answered in time, keeps its line.
 Beside **Show steps** stands **Fold steps** (item 3575), on until turned off and kept on the phone: a finished task's
 steps start folded under their "Worked for …" line; off, they start open. A stretch with a failed step starts open
 either way in Show all and Hide successful, the chat's own Show steps still says whether steps show at all, and the
@@ -938,7 +939,8 @@ The asks dock of Dot Next offers a waiting step's three choices in the open (ite
 **Deny**, which refuses the step, and **Always allow** — in Turkish **Bir kez izin ver**, **Reddet** and **Her zaman
 izin ver**. Always allow stands on the card only where policy lets the step hold (never for a payment, a credential,
 a vault fill, a self-change, a typed shell command or a kept step), and its spoken label keeps the scope: steps of
-this kind go without asking in this chat, those of a task started by voice too (item 4368). Folded, the dock keeps the
+this kind go without asking in this chat, those of a task started by voice too when it is given on such a
+task's card, which has it for all but a deletion (item 4368). Folded, the dock keeps the
 mark of the service the step is on before its words (item 4369).
 **Allow all** stays in the arrow menu beside Allow once when other steps of
 the run wait. An open card has one heading, in the card
@@ -1144,7 +1146,7 @@ on from the phone, as you asked (item 2125): the daemon takes the switch from a 
 (403 without it), which the phone's app sends once you said yes to what free mode means: Dot Next's Settings › Access ›
 How Dot asks opens a sheet that says it (no task asks you anything but a payment, which still waits for your yes; a
 mail or message sent for you, a post or a release included, in every chat and every mode until you switch it off, but
-in a task started by voice, which waits for your tap before them, item 2652) and asks Face ID or the passcode (item
+in a task started by voice, which waits for your tap before them, item 2652, unless an **Always allow** of yours holds, item 4368) and asks Face ID or the passcode (item
 2126). The Mac shows a notification naming the phone before free mode is on, which says that a payment is still asked
 (item 2496) (one `osascript` cannot show leaves free mode off; a banner macOS keeps back,
 under a Focus or with notifications off, Dot cannot know of), and the daemon log keeps every switch with who made it
