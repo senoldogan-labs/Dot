@@ -215,6 +215,28 @@ final class QuestionCardsTests: XCTestCase {
         XCTAssertEqual(next.view?.asks.map(\.id), ["apr_q", "apr_a"], "the question alone would have left")
     }
 
+    /// Item 4382: a run that ended with Dot itself is cancelled too, and its question waits on, on the dock and in the chat.
+    func testARunThatEndedWithDotKeepsItsOpenQuestionCard() {
+        let left: EventRecord = EventRecord(
+            id: 10, runId: "run_a", ts: 10, kind: "question_left",
+            data: [
+                "approval_id": .string("apr_1"), "severity": .string("question"), "summary": .string("Which plan?"), "stays": .bool(true),
+            ])
+        let ended: EventRecord = EventRecord(
+            id: 11, runId: "run_a", ts: 11, kind: "run_finished",
+            data: [
+                "status": .string("cancelled"), "result": .string("The daemon was shut down while this run was active."),
+                "end_reason": .string("daemon_shutdown"),
+            ])
+        var chat: ChatProjection = projection([record("apr_1")])
+        chat.view = threadView([record("apr_1")], status: "blocked")
+        for event in [left, ended] {
+            (chat, _) = ChatReducer.frame(chat, .event(event), connection: 3)
+        }
+        XCTAssertEqual(chat.view?.asks.map(\.id), ["apr_1"], "the card can still be answered")
+        XCTAssertEqual(chatPhase(of: chat.view), .waitingOnYou)
+    }
+
     /// Item 3580, the owner's report of 2026-12-20: stopping a run with an open question closes its card and drops
     /// the waiting mark at once, and after a relaunch from a view that still lists its ask.
     func testAStoppedRunClosesItsOpenQuestionCardAndLeavesNoWaitingMark() {

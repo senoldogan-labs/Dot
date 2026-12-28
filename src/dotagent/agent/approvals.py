@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from typing import Literal
 
 from dotagent.agent.declined import OWNER_DECIDERS
+from dotagent.agent.held_secrets import SECRET_SEVERITY
 from dotagent.agent.parking import KEPT_HERE, KEPT_OVERALL, Parking
 from dotagent.agent.question_cards import CardEnd, is_open
 from dotagent.core.cancel import uncancelled
@@ -25,6 +26,13 @@ log = get_logger(__name__)
 QUESTION_LEFT_EVENT: str = "question_left"
 # Who decides a question that nobody answered before its deadline.
 TIMEOUT_DECIDER: str = "timeout"
+# Who ends the wait for a card because the owner wrote in the chat instead (item 4382): the card stays on the chat, and
+# what they wrote is no answer to it.
+OWNER_WROTE_DECIDER: str = "owner_wrote"
+# Marks the ``question_left`` of a card the run waited for until then (item 4382): the owner was told of it already.
+STAYS_KEY: str = "stays"
+# The cards that hold a question of the run's and no step of its, by severity: they can be answered with the run over.
+QUESTION_SEVERITIES: frozenset[str] = frozenset({"question", SECRET_SEVERITY})
 # Whether a proof answers a payment's card (``dotagent.payments.keys.proves`` over the keys the owner registered).
 type PaymentProven = Callable[[ApprovalRecord, PaymentProof], Awaitable[bool]]
 # Whether Dot does not trust the Face ID key of the phone with this id yet (``dotagent.payments.keys.phone_key_waits``).
@@ -66,13 +74,33 @@ def _abandoned(approval_id: str, run_id: str) -> ApprovalOutcome:
     )
 
 
+def ends_wait(event: EventRecord) -> bool:
+    """Whether no run waits for the card of ``event`` any more: it was decided, or it stays on the chat and its run went
+    on (item 4382). Pure."""
+    return event.kind == "approval_decided" or (event.kind == QUESTION_LEFT_EVENT and event.data.get(STAYS_KEY) is True)
+
+
+def left_again(card: ApprovalRecord) -> JsonObject:
+    """The ``question_left`` of ``card``, which its run waited for until now (item 4382)."""
+    return {
+        "approval_id": card.id,
+        "tool": card.tool,
+        "summary": card.summary,
+        "severity": card.severity,
+        "args": card.args,
+        STAYS_KEY: True,
+    }
+
+
 class ApprovalBroker:
     """Creates approval records, waits for a decision, and wakes the waiting run when one arrives.
 
     Every record a run waits for ends up decided, whatever ends the wait: a person (through ``resolve``), the deadline,
     or the run itself. ``approval_requested`` is always followed by ``approval_decided``, so no UI keeps offering a
     question that nobody can answer any more. A question a run left (``leave``) holds nothing up: it stays open, after
-    the run too, until the user answers or skips it.
+    the run too, until the user answers or skips it. A question or a secret's card a run waited for becomes one of
+    those, with ``question_left`` in place of ``approval_decided``, when the daemon stops or the owner writes in the
+    chat instead (item 4382).
 
     ``timeout_s`` is how long a question waits for its answer. ``free`` is the owner's free mode (item 922, ``[policy]
     free``), which every run's gate reads as it decides a step: on, no run asks anything.
@@ -97,6 +125,7 @@ class ApprovalBroker:
         # The allowances of the payments the owner said yes to (item 2965), by id, until the click takes them: each is
         # taken once, so one yes makes one click at most.
         self._allowances: dict[str, PaymentAllowance] = {}
+        self._daemon_stops: bool = False
         self._card_refusals: dict[str, str] = {}  # item 3782: why a secret card refused a value, by approval id
 
     @property
@@ -154,7 +183,22 @@ class ApprovalBroker:
         or notifications."""
         return await self._store.of_a_review(await self._store.get_run(run_id))
 
-    async def request(self, run_id: str, tool: str, summary: str, severity: str, args: JsonObject) -> ApprovalOutcome:
+    def keep_questions(self) -> None:
+        """The daemon stops (item 4382): the questions and secret cards its runs wait for stay on their chats, as the
+        cards a run left, in place of expiring with the runs."""
+        self._daemon_stops = True
+
+    async def request(
+        self,
+        run_id: str,
+        tool: str,
+        summary: str,
+        severity: str,
+        args: JsonObject,
+        written: Callable[[], Awaitable[None]] | None = None,
+    ) -> ApprovalOutcome:
+        """Ask the owner and wait for what they decide. ``written`` returns once they wrote in the chat instead (item
+        4382): the wait ends then, undecided (:data:`OWNER_WROTE_DECIDER`), and the card stays on the chat."""
         if await self._asks_nobody(run_id):
             return await self.record_automatic(
                 run_id, tool, summary, severity, args, "denied", REVIEW_DECIDER, REVIEW_ASKS_NOBODY
@@ -185,15 +229,7 @@ class ApprovalBroker:
             )
             # Only the wait for the answer is the deadline: a store that timed out marking the run blocked, or
             # emitting the question, is that failure and not "no decision before the deadline" (item 1313).
-            try:
-                outcome = await asyncio.wait_for(future, timeout=self._timeout_s)
-            except TimeoutError:
-                outcome = ApprovalOutcome(
-                    approval_id=record.id,
-                    status="expired",
-                    decided_by=TIMEOUT_DECIDER,
-                    note="no decision before the deadline",
-                )
+            outcome = await self._answer(record.id, future, written)
         finally:
             self._waiting.pop(record.id, None)
             self._run_of.pop(record.id, None)
@@ -201,6 +237,49 @@ class ApprovalBroker:
             # ended, which nobody can answer. The store's own lock retries bound it.
             outcome = await uncancelled(self._end_wait(run_id, record, outcome))
         return outcome
+
+    async def _answer(
+        self, approval_id: str, future: asyncio.Future[ApprovalOutcome], written: Callable[[], Awaitable[None]] | None
+    ) -> ApprovalOutcome:
+        """What the wait for ``future`` comes to: the decision, also one that came with the other two; else that the
+        owner wrote instead (``written``), or that the deadline passed."""
+        writing: asyncio.Future[None] | None = None if written is None else asyncio.ensure_future(written())
+        waits: set[asyncio.Future[ApprovalOutcome] | asyncio.Future[None]] = {future}
+        if writing is not None:
+            waits.add(writing)
+        try:
+            await asyncio.wait(waits, timeout=self._timeout_s, return_when=asyncio.FIRST_COMPLETED)
+            if future.done():
+                return future.result()
+            if writing is not None and writing.done():
+                writing.result()
+                return ApprovalOutcome(
+                    approval_id=approval_id,
+                    status="expired",
+                    decided_by=OWNER_WROTE_DECIDER,
+                    note="the owner wrote in the chat instead",
+                )
+            return ApprovalOutcome(
+                approval_id=approval_id,
+                status="expired",
+                decided_by=TIMEOUT_DECIDER,
+                note="no decision before the deadline",
+            )
+        finally:
+            if writing is not None:
+                writing.cancel()
+            # Whoever waits for the card to be settled (:meth:`settled`) goes on, however the wait ended.
+            future.cancel()
+
+    async def _stays(self, record: ApprovalRecord, outcome: ApprovalOutcome) -> bool:
+        """Whether the card ``record`` stays on its chat past the wait that ended as ``outcome`` (item 4382): a
+        question or a secret's card, never an approval, whose step goes with its run; when the owner wrote instead, or
+        when the daemon stops under a run that no other run waits for."""
+        if outcome.status != "expired" or record.severity not in QUESTION_SEVERITIES:
+            return False
+        if outcome.decided_by == OWNER_WROTE_DECIDER:
+            return True
+        return self._daemon_stops and (await self._store.get_run(record.run_id)).parent_run_id is None
 
     async def _close_unwaited(self, run_id: str, creating: asyncio.Task[ApprovalRecord]) -> None:
         """Close the card of a wait that was cut as the card was being made: it is waited for, expired and told."""
@@ -221,8 +300,13 @@ class ApprovalBroker:
         """Store how the wait for ``record`` ended, unblock its run and close the card on the pages; returns what the
         run acts on. Each step runs whatever the one before it did (item 1313): a store that fails to keep the decision
         still unblocks the run and tells the screens the question is closed, and the failure goes on to the caller after
-        them."""
+        them. A card that outlives its wait (:meth:`_stays`) is left on the chat instead, with ``question_left``."""
+        left: bool = False
         try:
+            if await self._stays(record, outcome):
+                left = (await self._store.leave_pending(record.id)).status == "left"
+            if left:
+                return outcome
             # A decision made through ``resolve`` is stored already and stays as it is; the other endings are stored
             # here. The run acts on what is stored, also when the deadline passed while a person's decision was being
             # stored.
@@ -252,8 +336,10 @@ class ApprovalBroker:
             finally:
                 await self._bus.emit(
                     run_id,
-                    "approval_decided",
-                    {"approval_id": record.id, "status": outcome.status, "note": outcome.note},
+                    QUESTION_LEFT_EVENT if left else "approval_decided",
+                    left_again(record)
+                    if left
+                    else {"approval_id": record.id, "status": outcome.status, "note": outcome.note},
                     True,
                 )
         return outcome
@@ -636,6 +722,13 @@ class ApprovalBroker:
             future: asyncio.Future[ApprovalOutcome] | None = self._waiting.get(approval_id)
             if owner == run_id and future is not None and not future.done():
                 future.set_result(_abandoned(approval_id, run_id))
+
+    async def leave_cut_cards(self) -> None:
+        """Leave on their chats the questions and secret cards that runs cut off with their daemon waited for (item
+        4382), and tell the pages."""
+        for card in await self._store.cut_cards(QUESTION_SEVERITIES):
+            if (await self._store.leave_pending(card.id)).status == "left":
+                await self._bus.emit(card.run_id, QUESTION_LEFT_EVENT, left_again(card), True)
 
     async def expire_left(self, run_id: str) -> None:
         """Expire the questions a stopped run left for the owner and tell their pages (item 3580): a stopped run waits

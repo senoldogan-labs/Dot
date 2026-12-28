@@ -62,7 +62,7 @@ from dotagent.store.models import WORKING_STATUSES, EventRecord, OwnerWord, Proo
 from dotagent.tools.base import PreparedCall, RegisteredTool
 from dotagent.tools.context import ToolContext
 from dotagent.tools.help import FIND_HELP_TOOL
-from dotagent.tools.meta import ASK_USER_TOOL, MARK_PLAN_STEP_TOOL, UPDATE_PLAN_TOOL, USE_TOOLS_TOOL
+from dotagent.tools.meta import ASK_SECRET_TOOL, ASK_USER_TOOL, MARK_PLAN_STEP_TOOL, UPDATE_PLAN_TOOL, USE_TOOLS_TOOL
 from dotagent.tools.pages import SHOW_PAGE_TOOL
 from dotagent.tools.recall import RECALL_TOOL
 
@@ -137,11 +137,24 @@ async def origin_short_of_the_owner(runtime: Runtime, run: RunRecord) -> str | N
 # agent, show a notification or a page, ask the owner and end the run (item 552), which a second call does again.
 REPEATABLE_KINDS: frozenset[ActionKind] = READ_ONLY_KINDS - {"delegate", "meta"}
 # The ``meta`` tools that change nothing a second call would show twice: the plan and the groups of tools are set, not
-# added to, a skill, the schedules and the help are only read, and a question that the end of the daemon closed is
-# asked again.
+# added to, a skill, the schedules and the help are only read, and a question or a secret whose card did not outlive
+# the run (item 4382) is asked again.
 REPEATABLE_META_TOOLS: frozenset[str] = frozenset(
-    {UPDATE_PLAN_TOOL, MARK_PLAN_STEP_TOOL, USE_TOOLS_TOOL, SKILL_TOOL, "schedule_list", FIND_HELP_TOOL, ASK_USER_TOOL}
+    {
+        UPDATE_PLAN_TOOL,
+        MARK_PLAN_STEP_TOOL,
+        USE_TOOLS_TOOL,
+        SKILL_TOOL,
+        "schedule_list",
+        FIND_HELP_TOOL,
+        ASK_USER_TOOL,
+        ASK_SECRET_TOOL,
+    }
 )
+# How much of what a card asks tells the call that opened it.
+_TOLD_BY_CHARS: int = 60
+# The tools that ask on a card, which may outlive the call that opened it (item 4382).
+_CARD_TOOLS: frozenset[str] = frozenset({ASK_USER_TOOL, ASK_SECRET_TOOL})
 
 # Tools a second call adds to again whatever the kind of the call: a page shown by its path is a read of its file (item
 # 598), and a second call shows the page twice.
@@ -244,6 +257,15 @@ class InterruptedCall(FrozenModel):
     helper_run_id: str | None = None
 
 
+class OpenCard(FrozenModel):
+    """A card that outlived the run that waited for it (item 4382): the tool that opened it, what it asks, and whether
+    it asks for a website's login, whose title is Dot's and not in the call."""
+
+    tool: str
+    title: str
+    sign_in: bool
+
+
 class Resumption(FrozenModel):
     """What a resumed run takes over from the run it resumes: how that run stopped (a cut-off, or blocked, failed or
     continued), the calls it was in and its plan with its targets. ``automatic`` is true when the daemon
@@ -263,6 +285,9 @@ class Resumption(FrozenModel):
     stopped: tuple[str, ...] = ()
     # The proof checks of the run it goes on from (item 1853), which hold this run as they held that one.
     proof: tuple[ProofCheck, ...] = ()
+    # The questions and secret cards that still wait on the chat (item 4382), of the run it goes on from and of those
+    # that one went on from.
+    open_cards: tuple[OpenCard, ...] = ()
 
 
 def cut_off_by(run: RunRecord) -> CutOff | None:
@@ -419,8 +444,8 @@ def resumes_on_start(run: RunRecord, newest_run_id: str | None, calls: Sequence[
 
 # The ``meta`` tools whose finished step changed nothing a second run would do again: the plan and the groups of
 # tools are set, not added to, and a skill, the schedules and the help are only read. A question that was asked
-# (:data:`ASK_USER_TOOL`, repeatable when a cut left it unasked) is not one of them: the owner saw it.
-_QUIET_META_TOOLS: frozenset[str] = REPEATABLE_META_TOOLS - {ASK_USER_TOOL}
+# (:data:`_CARD_TOOLS`, repeatable when a cut left it unasked) is not one of them: the owner saw it.
+_QUIET_META_TOOLS: frozenset[str] = REPEATABLE_META_TOOLS - _CARD_TOOLS
 
 
 def _side_effect(step: ResultStep) -> bool:
@@ -462,7 +487,18 @@ def retries_on_transient_end(
     )
 
 
-def _call_line(call: InterruptedCall) -> str:
+def _opened(call: InterruptedCall, card: OpenCard) -> bool:
+    """Whether ``card`` is the one ``call`` opened: of its tool, with what it asks in the call's arguments, which are
+    kept by their start alone. One not told apart is asked again, and the new card takes the old one's place."""
+    if call.tool != card.tool:
+        return False
+    if card.sign_in:
+        return '"sign_in":true' in call.arguments
+    return dumps_compact(card.title[:_TOLD_BY_CHARS])[1:-1] in call.arguments
+
+
+def _call_line(call: InterruptedCall, cards: Sequence[OpenCard]) -> str:
+    """How ``call`` ended; ``cards`` are those that still wait on the chat."""
     if call.helper_run_id is not None:
         return f"- A helper's {call.tool} call was interrupted and may already have acted; check with the helper."
     head: str = f"- {call.tool} {call.arguments}"
@@ -473,6 +509,8 @@ def _call_line(call: InterruptedCall) -> str:
             return f"{head}: it finished and failed: {call.result}"
         case "not_started":
             return f"{head}: it had not started, so nothing of it ran."
+        case "cut_off" if any(_opened(call, card) for card in cards):
+            return f"{head}: its card still waits on the chat, so do not ask it again."
         case "cut_off" if repeatable(call):
             return f"{head}: it was cut off while it ran. It only reads, so it may run again."
         case "cut_off":
@@ -508,7 +546,14 @@ def resume_note(goal: str, resumption: Resumption) -> str:
     if resumption.calls:
         parts.append(
             "The calls it was in, which the conversation may show as interrupted:\n"
-            + "\n".join(_call_line(call) for call in resumption.calls)
+            + "\n".join(_call_line(call, resumption.open_cards) for call in resumption.calls)
+        )
+    if resumption.open_cards:
+        parts.append(
+            "Asked and still waiting for the user, on cards on the chat:\n"
+            + "\n".join(f"- {card.title}" for card in resumption.open_cards)
+            + "\nThe answer reaches you as a message, or starts this task again. Go on with what does not need it; if "
+            "nothing can, finish with success false and one line saying what waits on the card."
         )
     if resumption.plan.steps:
         parts.append(f"Its plan, which is your plan now:\n{plan_lines(resumption.plan)}")

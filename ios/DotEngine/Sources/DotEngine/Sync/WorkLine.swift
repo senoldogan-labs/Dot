@@ -97,7 +97,10 @@ public func workNow(of chat: ChatProjection, run: String, stopping: Bool) -> Wor
     let status: String? = record?.status
     if status == "queued" || (!events.isEmpty && events.allSatisfy { $0.kind == "run_queued" }) { return .queued }
     let asked: Set<String> = Set(events.filter { $0.kind == "approval_requested" }.compactMap { $0.data["approval_id"]?.string })
-    let decided: Set<String> = Set(events.filter { $0.kind == "approval_decided" }.compactMap { $0.data["approval_id"]?.string })
+    // A card that stays on the chat is waited for no more (item 4382): the run went on beside it.
+    let decided: Set<String> = Set(
+        events.filter { $0.kind == "approval_decided" || ($0.kind == "question_left" && $0.data["stays"]?.bool == true) }
+            .compactMap { $0.data["approval_id"]?.string })
     if !asked.subtracting(decided).isEmpty { return .waitingForYou }
     if let wait: Int = events.lastIndex(where: { $0.kind == "desktop_waiting_away" }),
         !events[wait...].contains(where: { $0.kind == "desktop_away" })

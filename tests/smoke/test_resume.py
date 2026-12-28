@@ -205,8 +205,8 @@ async def test_a_run_a_shutdown_cut_off_while_it_asked_goes_on_by_itself_with_it
     assert note.startswith(f"{_NOTE_START}: the Dot daemon was shut down while it ran.")
     assert "Before you repeat anything, check the current state of what was in progress" in note
     assert (
-        f"\n- {ASK_USER_TOOL} {dumps_compact(ask.arguments)}: it was cut off while it ran. It only reads, so it may "
-        "run again.\n"
+        f"\n- {ASK_USER_TOOL} {dumps_compact(ask.arguments)}: its card still waits on the chat, so do not ask it "
+        "again.\n"
     ) in note
     assert (
         "Its plan, which is your plan now:\n1. [done, not verified] Read data.csv\n"

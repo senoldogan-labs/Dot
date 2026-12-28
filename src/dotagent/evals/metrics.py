@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from pydantic import JsonValue
 
-from dotagent.agent.approvals import QUESTION_LEFT_EVENT
+from dotagent.agent.approvals import QUESTION_LEFT_EVENT, STAYS_KEY
 from dotagent.agent.plan import PLAN_EVENT, plan_from_event, unevidenced_done
 from dotagent.core.errors import EvalError
 from dotagent.core.types import JsonObject
@@ -233,7 +233,9 @@ def run_metrics(
         invalid_arguments=sum(1 for event in events if event.kind == "tool_call" and _has_broken_arguments(event)),
         stalls=sum(1 for event in events if event.kind == "stall"),
         compactions=sum(1 for event in events if event.kind == "compacted"),
-        unanswered_questions=sum(1 for event in events if event.kind in _UNANSWERED_KINDS),
+        unanswered_questions=sum(
+            1 for event in events if event.kind in _UNANSWERED_KINDS and event.data.get(STAYS_KEY) is not True
+        ),
         model_seconds=round(_seconds(model_calls(events)), 3),
         tool_seconds=round(_seconds(results), 3),
         acts=len(acts),
