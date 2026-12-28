@@ -565,6 +565,9 @@ async def test_a_task_started_by_voice_only_takes_away_from_a_schedule(runtime: 
         runtime, spoken, "schedule_change", {"schedule_id": typed.id, "skip_until": "2099-01-01T00:00"}
     )
     assert not paused.is_error, paused.text
+    # What it runs first is set as it was before the tool changed.
+    watched, _ = await _call(runtime, spoken, "schedule_change", {"schedule_id": typed.id, "watch": ["mail"]})
+    assert not watched.is_error, watched.text
     made, _ = await _call(
         runtime, spoken, "schedule_create", {"name": "Said", "goal": "Tell me what is new", "cron": "0 9 * * *"}
     )

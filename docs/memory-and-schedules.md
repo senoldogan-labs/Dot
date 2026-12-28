@@ -502,7 +502,8 @@ is refused. The model sets either with `schedule_create` and changes it with `sc
 does not name as it is and removes watched sources with an empty list and a check with `null` (items 2361 and 2657).
 The same tool moves a schedule to another time, switches it off or on and pauses it until a day, in place (item 4384):
 never its goal, chat or approvals. Of a schedule whose runs ask you less than the run that calls it, that run may only
-switch it off or pause it longer, and so may a task started by voice of one that was not made by voice.
+switch it off or pause it longer, and a task started by voice neither moves nor
+switches on one that was not made by voice.
 The fingerprints and the times of the quiet firings of the last month are kept in
 the store's key/value table (`scheduler.watch.<id>`) and go with the schedule. A state that cannot be read (written
 by another build, or damaged) is moved aside to `scheduler.watch.<id>.unreadable` and logged, and the next firing reads

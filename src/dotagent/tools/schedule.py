@@ -666,15 +666,17 @@ async def _refuse_looser(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInf
     (:func:`_only_takes_away`): its work would get done unasked, or more often, by a run that asks first, as a note to
     such a run would have it (item 957). The mode is the one a firing starts with: the schedule's own, its agent's, the
     configured one. A run started by voice asks before it sends, posts, puts live or deletes in every mode (item 2652),
-    so it changes no schedule but one made by voice, whose firings ask as it does."""
+    so it moves or switches on no schedule but one made by voice, whose firings ask as it does; what one runs first it
+    sets as it could before this tool."""
     if _only_takes_away(args, record, zone, time.time()):
         return
     made: RunMade | None = record.options.made_by_run
-    if await ctx.runtime.store.events_of_kind(ctx.run_id, SPOKEN_EVENT, 1) and not (made is not None and made.spoken):
+    held: bool = not args.sets_first and not (made is not None and made.spoken)
+    if held and await ctx.runtime.store.events_of_kind(ctx.run_id, SPOKEN_EVENT, 1):
         raise ToolInputError(
             "this task was started by voice, which asks the user before a message, a post or a deletion, and the runs "
-            "of this schedule do not: by voice it may be switched off or paused longer; any other change the user "
-            "writes in the chat or makes on their phone (Scheduled)",
+            "of this schedule do not: by voice it is not moved or switched on, and may be switched off or paused "
+            "longer; the user writes any other change in the chat or makes it on their phone (Scheduled)",
             {"schedule_id": record.id},
         )
     asks: ApprovalMode = "yolo" if ctx.runtime.approvals.free else ctx.approvals
