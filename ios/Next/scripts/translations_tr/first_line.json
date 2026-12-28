@@ -1,4 +1,4 @@
 {
-  "Before a task starts, a quick model call says in one line what Dot looks at first. That call sees your message alone, not Dot's tools. Off: you see Dot's own words first. Kept on your Mac.": "Görev başlamadan önce hızlı bir model çağrısı, Dot'un ilk neye baktığını tek cümleyle söyler. O çağrı yalnız mesajını görür, Dot'un araçlarını görmez. Kapalıyken önce Dot'un kendi sözlerini görürsün. Mac'inde saklanır.",
+  "Before a task starts, a quick model call says in one line what Dot looks at first. It sees your message and the exchange before it, not Dot's tools. Off: you see Dot's own words first. Kept on your Mac.": "Görev başlamadan önce hızlı bir model çağrısı, Dot'un ilk neye baktığını tek cümleyle söyler. O çağrı mesajını ve bir önceki yazışmayı görür, Dot'un araçlarını görmez. Kapalıyken önce Dot'un kendi sözlerini görürsün. Mac'inde saklanır.",
   "Say a first line at once": "Hemen bir ilk cümle söyle"
 }

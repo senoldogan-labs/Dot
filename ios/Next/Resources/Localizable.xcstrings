@@ -335,6 +335,17 @@
         }
       }
     },
+    "%@ is not a .ts.net address. Copy the link in Dot Pair.": {
+      "comment": "Pairing error on a Mac: the address is not under ts.net; the argument is the host",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bir .ts.net adresi değil. Dot Pair'daki linki kopyala."
+          }
+        }
+      }
+    },
     "%@ is not a .ts.net address. Scan the QR code in Dot Pair.": {
       "comment": "Pairing error: the address is not under ts.net; the argument is the host",
       "localizations": {
@@ -4662,13 +4673,13 @@
         }
       }
     },
-    "Before a task starts, a quick model call says in one line what Dot looks at first. That call sees your message alone, not Dot's tools. Off: you see Dot's own words first. Kept on your Mac.": {
+    "Before a task starts, a quick model call says in one line what Dot looks at first. It sees your message and the exchange before it, not Dot's tools. Off: you see Dot's own words first. Kept on your Mac.": {
       "comment": "Description of the Say a first line at once switch (item 4411)",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Görev başlamadan önce hızlı bir model çağrısı, Dot'un ilk neye baktığını tek cümleyle söyler. O çağrı yalnız mesajını görür, Dot'un araçlarını görmez. Kapalıyken önce Dot'un kendi sözlerini görürsün. Mac'inde saklanır."
+            "value": "Görev başlamadan önce hızlı bir model çağrısı, Dot'un ilk neye baktığını tek cümleyle söyler. O çağrı mesajını ve bir önceki yazışmayı görür, Dot'un araçlarını görmez. Kapalıyken önce Dot'un kendi sözlerini görürsün. Mac'inde saklanır."
           }
         }
       }

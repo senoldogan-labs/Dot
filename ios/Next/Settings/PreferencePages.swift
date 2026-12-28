@@ -734,7 +734,7 @@ struct ChatSettingsPage: View {
                         systemImage: "text.bubble", title: String(localized: "Say a first line at once", comment: "Settings switch: a quick line before a task's own words (item 4411)"),
                         description: nil, isOn: Binding(get: { firstWords }, set: { on in switchFirstWords(to: on, from: firstWords) }),
                         footnote: String(
-                            localized: "Before a task starts, a quick model call says in one line what Dot looks at first. That call sees your message alone, not Dot's tools. Off: you see Dot's own words first. Kept on your Mac.",
+                            localized: "Before a task starts, a quick model call says in one line what Dot looks at first. It sees your message and the exchange before it, not Dot's tools. Off: you see Dot's own words first. Kept on your Mac.",
                             comment: "Description of the Say a first line at once switch (item 4411)"))
                     .disabled(switchingFirstWords)
                     .accessibilityIdentifier("settings.firstWords")

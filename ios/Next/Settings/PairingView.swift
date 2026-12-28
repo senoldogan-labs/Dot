@@ -215,7 +215,9 @@ func pairingWords(_ problem: PairingProblem) -> String {
     case .address(.notHTTPS):
         String(localized: "The address must start with https://, or have no prefix at all.", comment: "Pairing error: not https")
     case .address(.notTailnet(let host)):
-        String(localized: "\(host) is not a .ts.net address. Scan the QR code in Dot Pair.", comment: "Pairing error: the address is not under ts.net; the argument is the host")
+        ProcessInfo.processInfo.isiOSAppOnMac
+            ? String(localized: "\(host) is not a .ts.net address. Copy the link in Dot Pair.", comment: "Pairing error on a Mac: the address is not under ts.net; the argument is the host")
+            : String(localized: "\(host) is not a .ts.net address. Scan the QR code in Dot Pair.", comment: "Pairing error: the address is not under ts.net; the argument is the host")
     case .address(.hasPort), .address(.hasPath), .address(.hasCredentials), .address(.malformed), .address(.empty), .address(.notBuildHost):
         String(localized: "Type your Mac's address on your Tailscale network, like mac.your-tailnet.ts.net.", comment: "Pairing error: the address is not a tailnet address")
     case .pairing(.malformedCode): String(localized: "The code is 8 letters and digits.", comment: "Pairing error: the code has the wrong length")
