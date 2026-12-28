@@ -12,8 +12,9 @@ import pytest
 from pydantic import ValidationError
 
 from dotagent.core.errors import PrecheckError, ToolInputError
+from dotagent.policy.engine import rule_fits
 from dotagent.scheduler.plans import UNSET_OPTIONS
-from dotagent.store.models import ScheduleCommand
+from dotagent.store.models import Behavior, RuleRecord, ScheduleCommand
 from dotagent.tools.schedule import ChangeArgs, CreateArgs, _change_tool, _create_tool, edited_plan, watch_edit
 
 GOAL: str = "Tell me when the price falls below 90."
@@ -178,3 +179,30 @@ async def test_a_check_that_is_not_there_is_refused_before_the_owner_is_asked(
         await _create_tool().prepare({"name": "Price", "goal": GOAL, "cron": "0 9 * * *", "precheck": "absent.sh"}, ctx)
     with pytest.raises(PrecheckError, match="not a file"):
         await _change_tool().prepare({"schedule_id": ID, "precheck": "absent.sh"}, ctx)
+
+
+@pytest.mark.parametrize(
+    ("behavior", "glob", "tool", "fits"),
+    [
+        ("handoff", "schedule_change", "schedule_watch", True),
+        ("ask", "schedule_change", "schedule_watch", True),
+        ("handoff", "schedule_watch", "schedule_watch", True),
+        # Nothing of what a schedule runs first is judged as ``schedule_change``, and a yes there is none here.
+        ("handoff", "schedule_watch", "schedule_change", False),
+        ("allow", "schedule_change", "schedule_watch", False),
+    ],
+)
+def test_a_stop_at_the_tool_holds_for_what_a_schedule_runs_first(
+    behavior: Behavior, glob: str, tool: str, fits: bool
+) -> None:
+    rule: RuleRecord = RuleRecord(
+        id="r",
+        position=0,
+        enabled=True,
+        behavior=behavior,
+        tool_glob=glob,
+        match_regex="",
+        description="",
+        created_at=0.0,
+    )
+    assert rule_fits(rule, tool, 'Watch mail before "Brief" runs') is fits

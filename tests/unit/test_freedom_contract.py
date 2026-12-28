@@ -450,7 +450,7 @@ class World:
 
 async def _schedule(schedule_id: str) -> Any:
     # A repeating schedule, as a real record is: schedule_change reads its cron before it asks (item 2657).
-    return SimpleNamespace(id=schedule_id, name="Morning brief", cron="0 8 * * *", options=UNSET_OPTIONS)
+    return SimpleNamespace(id=schedule_id, name="Morning brief", cron="0 8 * * *", enabled=True, options=UNSET_OPTIONS)
 
 
 async def _opened_by_the_owner(_thread_id: str) -> str:

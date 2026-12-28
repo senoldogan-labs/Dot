@@ -530,6 +530,9 @@ class ChangeArgs(ToolArgs):
         } | (_FIRST_FIELDS & self.model_fields_set)
         if not given:
             raise ValueError("give what changes: enabled, skip_until, cron, at, watch or precheck")
+        # Judged under a name of its own (:data:`SCHEDULE_WATCH_GRANT`), so that name covers all of such a call.
+        if self.sets_first and given - _FIRST_FIELDS:
+            raise ValueError("watch and precheck go in a call of their own")
         if self.cron is not None and self.at is not None:
             raise ValueError("give either cron or at, not both")
         if self.skip_until is not None and (self.enabled is False or self.at is not None):
@@ -540,13 +543,8 @@ class ChangeArgs(ToolArgs):
 
     @property
     def sets_first(self) -> bool:
-        """Whether the call sets what the schedule runs first."""
+        """Whether the call sets what the schedule runs first, which it then does alone."""
         return bool(_FIRST_FIELDS & self.model_fields_set)
-
-    @property
-    def only_first(self) -> bool:
-        """Whether that is all it changes."""
-        return self.sets_first and self.enabled is None and not (self.skip_until or self.cron or self.at)
 
 
 def watch_edit(args: ChangeArgs, record: ScheduleRecord) -> tuple[tuple[str, ...], str | None]:
@@ -585,26 +583,24 @@ def edited_plan(
     )
 
 
-def changed_plan(record: ScheduleRecord, args: ChangeArgs, from_outside: bool) -> ScheduleRequest:
-    """The plan of ``record`` with what ``args`` changes in it; its goal, chat and approvals stay. Only what it runs
-    first can hold a page's words (:func:`edited_plan`): a new time marks nothing, and no edit clears a mark."""
-    watch, precheck = watch_edit(args, record)
-    outside: bool = from_outside and args.sets_first
-    if args.cron is None and args.at is None:
-        return edited_plan(record, watch, precheck, outside)
-    marked: bool = record.options.from_outside or outside
+def moved_plan(record: ScheduleRecord, args: ChangeArgs) -> ScheduleRequest:
+    """The plan of ``record`` at the new time ``args`` gives; its goal, chat, approvals and what it runs first stay. A
+    time carries no words of a page, so it marks nothing, and no edit clears a mark (item 4267)."""
     return ScheduleRequest(
         name=record.name,
         goal=record.goal,
         cron=args.cron,
         at=args.at,
         mode="research" if record.mode == "research" else "task",
-        options=record.options.model_copy(update={"watch": watch, "precheck": precheck, "from_outside": marked}),
+        options=record.options,
     )
 
 
-def _skipped_to(record: ScheduleRecord, cron: str | None, until: str, zone: ZoneInfo, now: float) -> float:
-    """The first firing of ``cron`` from the local time ``until`` on."""
+def _skipped_to(record: ScheduleRecord, args: ChangeArgs, until: str, zone: ZoneInfo, now: float) -> float:
+    """The first firing from the local time ``until`` on of the schedule ``record`` as ``args`` leave it."""
+    cron: str | None = args.cron or record.cron
+    if not record.enabled and args.enabled is not True:
+        raise ToolInputError("this schedule is switched off: give enabled true beside skip_until", {"id": record.id})
     if cron is None:
         raise ToolInputError("skip_until belongs to a repeating schedule", {"schedule_id": record.id})
     moment: float = local_moment(until, zone, now)
@@ -641,26 +637,29 @@ def _first_words(args: ChangeArgs, record: ScheduleRecord) -> str:
     return f"Watch {', '.join(watch)} before {named} runs" if watch else f"Run {named} every firing"
 
 
+def _turns_on(args: ChangeArgs, record: ScheduleRecord) -> bool:
+    """Whether the schedule is on once the call is done: as asked, else on when it is or has a new single time to run
+    at, as one that ran is off."""
+    return args.enabled if args.enabled is not None else record.enabled or args.at is not None
+
+
 def _change_words(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInfo, ctx: ToolContext) -> str:
     """What the call does, in one line for the card; a time the schedule cannot keep is refused here."""
     now: float = time.time()
     parts: list[str] = []
-    if args.enabled is not None:
-        parts.append("switch it on" if args.enabled else "switch it off")
+    if args.enabled is not None or _turns_on(args, record) != record.enabled:
+        parts.append("switch it on" if _turns_on(args, record) else "switch it off")
     if args.cron is not None or args.at is not None:
         timing: Timing = plan_timing(args.cron, args.at, zone, ctx.runtime.config.scheduler.min_interval_s, now)
         parts.append(f"run it at {describe_timing(timing, zone)}")
     if args.skip_until is not None:
-        following: float = _skipped_to(record, args.cron or record.cron, args.skip_until, zone, now)
-        parts.append(f"no run before {format_local(following, zone)}")
-    if args.sets_first:
-        parts.append(_first_words(args, record))
+        parts.append(f"no run before {format_local(_skipped_to(record, args, args.skip_until, zone, now), zone)}")
     return f'Change schedule "{record.name}" ({record.id}): {"; ".join(parts)}'
 
 
 async def _classify_change(args: ChangeArgs, ctx: ToolContext) -> ActionInfo:
     record: ScheduleRecord = await ctx.runtime.store.get_schedule(args.schedule_id)
-    if not args.only_first and ctx.agent_id is not None:
+    if not args.sets_first and ctx.agent_id is not None:
         held: tuple[str, ...] = (await ctx.runtime.store.get_agent(ctx.agent_id)).tools
         if held and SCHEDULE_CHANGE_TOOL not in held:
             raise ToolInputError(
@@ -676,7 +675,6 @@ async def _classify_change(args: ChangeArgs, ctx: ToolContext) -> ActionInfo:
         _check_first(args, record)
         if args.precheck is not None:
             await asyncio.to_thread(ready_check, args.precheck)
-    if args.only_first:
         return _action(SCHEDULE_WATCH_GRANT, _first_words(args, record), "low")
     zone: ZoneInfo = await schedule_zone(record.options, ctx.runtime.schedule_zone)
     return _action(SCHEDULE_CHANGE_TOOL, _change_words(args, record, zone, ctx), "low")
@@ -688,22 +686,24 @@ async def _run_change(args: ChangeArgs, ctx: ToolContext) -> ToolResult:
     fallback: ZoneInfo = ctx.runtime.schedule_zone
     record: ScheduleRecord = await store.get_schedule(args.schedule_id)
     zone: ZoneInfo = await schedule_zone(record.options, fallback)
-    if args.cron is not None or args.at is not None or args.sets_first:
-        plan: ScheduleRequest = changed_plan(record, args, await read_outside(ctx))
-        # A new single time is one to run at: a one-time schedule that ran is switched on again with it.
-        on: bool = args.enabled if args.enabled is not None else record.enabled or args.at is not None
-        record = await edit_schedule(store, config, fallback, record.id, plan, on, time.time())
-    elif args.enabled is not None:
-        record = (
-            await enable_schedule(store, config, fallback, record.id, time.time())
-            if args.enabled
-            else await disable_schedule(store, record.id)
-        )
-    if args.skip_until is not None:
-        # Asked for before it is moved: a schedule switched off has to fit among those that are on.
-        record = await enable_schedule(store, config, fallback, record.id, time.time())
-        following: float = _skipped_to(record, record.cron, args.skip_until, zone, time.time())
-        await store.set_schedule_enabled(record.id, True, following)
+    now: float = time.time()
+    # Read again before anything is written: the card may have waited past the day, or the schedule changed meanwhile.
+    skipped_to: float | None = (
+        None if args.skip_until is None else _skipped_to(record, args, args.skip_until, zone, now)
+    )
+    on: bool = _turns_on(args, record)
+    if args.sets_first:
+        watch, precheck = watch_edit(args, record)
+        plan: ScheduleRequest = edited_plan(record, watch, precheck, await read_outside(ctx))
+        record = await edit_schedule(store, config, fallback, record.id, plan, on, now)
+    elif args.cron is not None or args.at is not None:
+        record = await edit_schedule(store, config, fallback, record.id, moved_plan(record, args), on, now)
+    elif on:
+        record = await enable_schedule(store, config, fallback, record.id, now)
+    else:
+        record = await disable_schedule(store, record.id)
+    if skipped_to is not None:
+        await store.set_schedule_enabled(record.id, True, skipped_to)
         record = await store.get_schedule(record.id)
     await tell_schedules_changed(ctx.runtime.bus)
     return ok(f"Changed: {render_schedule(record, zone)}")

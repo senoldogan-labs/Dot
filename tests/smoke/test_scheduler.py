@@ -104,6 +104,7 @@ from dotagent.store.models import (
     ThreadRecord,
 )
 from dotagent.store.stats import StuckWork, collect_stuck
+from dotagent.tools import schedule as schedule_tools
 from dotagent.tools.base import PreparedCall, ToolResult
 from dotagent.tools.context import ToolContext
 from dotagent.tools.registry import tools_for_mode
@@ -503,6 +504,34 @@ async def test_a_run_moves_pauses_and_resumes_a_schedule_in_place(runtime: Runti
 
     with pytest.raises(ToolInputError, match="not in the future"):
         await _prepare(runtime, run, "schedule_change", {"schedule_id": schedule_id, "skip_until": "2020-01-01T00:00"})
+    # What it runs first is judged under a name of its own, so nothing else goes with it, an empty time neither.
+    beside: JsonObject
+    for beside in ({"skip_until": ""}, {"enabled": True}, {"cron": "0 7 * * *"}):
+        with pytest.raises(ToolInputError, match="a call of their own"):
+            await _prepare(runtime, run, "schedule_change", {"schedule_id": schedule_id, "watch": ["mail"], **beside})
+
+
+async def test_a_pause_switches_on_only_what_it_says_it_does(runtime: Runtime, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4384, from its review: a schedule that is off is switched on by a pause only when the call and its card say
+    so, and a day that passed while the card waited changes nothing."""
+    run: RunRecord = await _chat_run(runtime)
+    record: ScheduleRecord = await _schedule(runtime, _cron("Brief", "0 9 * * *"))
+    await runtime.store.set_schedule_enabled(record.id, False, None)
+    pause: JsonObject = {"schedule_id": record.id, "skip_until": "2099-01-01T00:00"}
+    with pytest.raises(ToolInputError, match="switched off"):
+        await _prepare(runtime, run, "schedule_change", pause)
+    asked, ctx = await _prepare(runtime, run, "schedule_change", {**pause, "enabled": True})
+    assert "switch it on; no run before" in asked.action.summary
+    # The card stood until after the day.
+    late: float = datetime(2099, 1, 2, tzinfo=runtime.schedule_zone).timestamp()
+    with monkeypatch.context() as patched:
+        patched.setattr(schedule_tools.time, "time", lambda: late)
+        with pytest.raises(ToolInputError, match="not in the future"):
+            await asked.run(ctx)
+    assert not (await runtime.store.get_schedule(record.id)).enabled
+    assert not (await asked.run(ctx)).is_error
+    paused: ScheduleRecord = await runtime.store.get_schedule(record.id)
+    assert paused.enabled and paused.next_run_at == datetime(2099, 1, 1, 9, tzinfo=runtime.schedule_zone).timestamp()
 
 
 async def test_the_model_makes_a_schedule_that_runs_a_check_first(runtime: Runtime) -> None:
