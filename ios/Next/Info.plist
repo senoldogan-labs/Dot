@@ -67,9 +67,9 @@
 	<string>Dot opens your photo library when you choose a photo or video to attach.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Dot turns your voice into the words of a message on this iPhone when you press the microphone or call Dot.</string>
-	<key>NSSupportsFrequentLiveActivityUpdates</key>
-	<true/>
 	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
 	<key>NSUserActivityTypes</key>
 	<array>
