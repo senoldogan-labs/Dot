@@ -1,7 +1,8 @@
 """Who Dot is to its owner (item 420): the name the owner calls it by and the owner's own name, kept in ``[assistant]``
 and changed live from Dot Next. Until the owner gives a name of their own, the owner's name is the first word of the
 full name macOS keeps for their account. ``[assistant]`` also keeps developer mode (item 3020), which the
-phone reads to show the technical controls or leaves them out."""
+phone reads to show the technical controls or leaves them out. The switch of Dot's first line (``[agent] first_words``,
+item 4411) is changed live here too."""
 
 import os
 import pwd
@@ -45,26 +46,34 @@ def called_lines(name: str) -> tuple[str, ...]:
 class AssistantView(FrozenModel):
     """``name``: what the owner calls Dot; ``owner``: the name the owner gave, empty when none; ``mac_name``: the first
     name of the owner's account on this Mac, the owner's name until they give one; ``developer_mode``: whether the web
-    and the phone show the technical controls (item 3020)."""
+    and the phone show the technical controls (item 3020); ``first_words``: whether a task the owner starts in a chat
+    says a first line before its own words (item 4411)."""
 
     name: str
     owner: str
     mac_name: str | None
     developer_mode: bool
+    first_words: bool
 
 
 class Assistant:
-    """The names and developer mode in use now: the config's at the daemon's start, then as the owner changes them."""
+    """The names, developer mode and the first line's switch in use now: the config's at the daemon's start, then as the
+    owner changes them."""
 
-    def __init__(self, config: AssistantConfig, mac_name: str | None) -> None:
+    def __init__(self, config: AssistantConfig, mac_name: str | None, first_words: bool) -> None:
         self._name: str = config.name
         self._owner: str = config.owner
         self._mac_name: str | None = mac_name
         self._developer_mode: bool = config.developer_mode
+        self._first_words: bool = first_words
 
     def view(self) -> AssistantView:
         return AssistantView(
-            name=self._name, owner=self._owner, mac_name=self._mac_name, developer_mode=self._developer_mode
+            name=self._name,
+            owner=self._owner,
+            mac_name=self._mac_name,
+            developer_mode=self._developer_mode,
+            first_words=self._first_words,
         )
 
     def name(self) -> str:
@@ -83,3 +92,10 @@ class Assistant:
 
     def set_developer_mode(self, on: bool) -> None:
         self._developer_mode = on
+
+    def first_words(self) -> bool:
+        """Whether a task the owner starts in a chat says a first line before its own words (item 4411)."""
+        return self._first_words
+
+    def set_first_words(self, on: bool) -> None:
+        self._first_words = on

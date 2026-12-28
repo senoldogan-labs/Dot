@@ -147,7 +147,13 @@ async def test_the_names_are_kept_in_the_config_file_and_said_to_the_model(tmp_p
         _client(address) as client,
     ):
         first: dict[str, object] = (await client.get("/assistant")).json()
-        assert first == {"name": "Dot", "owner": "", "mac_name": first["mac_name"], "developer_mode": False}
+        assert first == {
+            "name": "Dot",
+            "owner": "",
+            "mac_name": first["mac_name"],
+            "developer_mode": False,
+            "first_words": True,
+        }
         named: httpx.Response = await client.put("/assistant", json={"name": "  Miro ", "owner": "Ada"})
         assert named.status_code == 200, named.text
         assert named.json()["name"] == "Miro" and named.json()["owner"] == "Ada"
@@ -189,6 +195,17 @@ async def test_developer_mode_is_off_at_first_and_a_change_is_kept_in_the_config
         off: httpx.Response = await client.put("/assistant", json={"developer_mode": False})
         assert off.json()["developer_mode"] is False
         assert load_config(config_path()).assistant.developer_mode is False
+
+
+async def test_a_tasks_first_line_is_switched_off_at_once_and_kept_in_the_config_file(tmp_path: Path) -> None:
+    """Item 4411: `PUT /api/assistant` with ``first_words`` alone switches the line for the next task and writes
+    ``[agent] first_words``; the names stay as they are."""
+    async with _daemon(tmp_path, "", 'name = "Miro"\n') as (runtime, _m, _f, address), _client(address) as client:
+        assert (await client.get("/assistant")).json()["first_words"] is True
+        off: httpx.Response = await client.put("/assistant", json={"first_words": False})
+        assert off.status_code == 200 and off.json()["first_words"] is False and off.json()["name"] == "Miro"
+        assert runtime.assistant.first_words() is False
+        assert load_config(config_path()).agent.first_words is False
 
 
 # ----- the first steps (item 811) and the chat that is gone (item 810) -------------------------------------------

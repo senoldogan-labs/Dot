@@ -37,7 +37,12 @@ def test_a_change_with_a_blank_name_a_control_character_or_too_long_a_name_is_re
 def test_a_change_strips_its_names_and_a_blank_owner_forgets_the_given_name() -> None:
     assert AssistantRequest.model_validate({"name": "  Miro "}).name == "Miro"
     assert AssistantRequest.model_validate({"owner": "  "}).owner == ""
-    assert AssistantRequest.model_validate({}).model_dump() == {"name": None, "owner": None, "developer_mode": None}
+    assert AssistantRequest.model_validate({}).model_dump() == {
+        "name": None,
+        "owner": None,
+        "developer_mode": None,
+        "first_words": None,
+    }
 
 
 def test_a_name_the_config_file_holds_with_a_control_character_is_refused_as_the_api_refuses_it() -> None:

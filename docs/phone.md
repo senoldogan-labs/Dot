@@ -836,6 +836,8 @@ task in Hide all (Zen and Show steps off never draw it, and the Show all and Hid
 either way), and under **Messages**, **Show what ran without asking** draws a line for each action the reviewer
 approved, in every way of showing the steps, as a refusal already shows; a step let through without asking draws none,
 nor does one you allowed on its card (item 4370). One you denied, or that nobody answered in time, keeps its line.
+There too, **Say a first line at once** (item 4411) is the Mac's switch of the quick line a task says before its own
+words; a Mac before it shows no such row.
 Beside **Show steps** stands **Fold steps** (item 3575), on until turned off and kept on the phone: a finished task's
 steps start folded under their "Worked for …" line; off, they start open. A stretch with a failed step starts open
 either way in Show all and Hide successful, the chat's own Show steps still says whether steps show at all, and the
@@ -1098,6 +1100,8 @@ modifier is off, down for one key or locked, and Voice Control finds **Finish** 
 sizes the name and status stand on a row of their own, and with Reduce Motion the pointer flashes instead of shrinking
 and the picture zooms at once (item 4124).
 
+Dot Pair's whole link pasted in the address field fills the address and the code, and one tap pairs; on a Mac, which
+cannot scan its own screen, the fields stand at once with no scan button (item 4412).
 A pairing code, which Dot Pair shows with its QR code, is eight characters in two groups (Crockford's base32, typed in
 any case, with or without the dash), good for ten minutes and for one use; a
 new code takes the place of the one before; wrong tries leave a live code good, and after five from one source (or ten

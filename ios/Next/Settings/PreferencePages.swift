@@ -669,6 +669,11 @@ struct ChatSettingsPage: View {
     @AppStorage(PrefKey.showHomeDay) private var showHomeDay: Bool = false
     @AppStorage(PrefKey.movingFaces) private var movingFaces: Bool = true
     @AppStorage(PrefKey.foldSteps) private var foldSteps: Bool = true
+    /// The Mac's switch of a task's first line (item 4411); `nil` until the Mac says, and on a Mac before the switch,
+    /// where the row is left out.
+    @State private var firstWords: Bool?
+    @State private var switchingFirstWords: Bool = false
+    @State private var firstWordsProblem: SettingsFailure?
     private var reactions: ReactionPreferences { model.reactionPreferences }
 
     var body: some View {
@@ -724,7 +729,18 @@ struct ChatSettingsPage: View {
                     description: nil, isOn: $movingFaces,
                     footnote: String(localized: "Off: Dot's mascot and every bot's face stand still, as they do under Reduce Motion.", comment: "Description of the Moving faces switch (item 3548)"))
                 .accessibilityIdentifier("settings.movingFaces")
+                if let firstWords {
+                    ToggleRow(
+                        systemImage: "text.bubble", title: String(localized: "Say a first line at once", comment: "Settings switch: a quick line before a task's own words (item 4411)"),
+                        description: nil, isOn: Binding(get: { firstWords }, set: { on in switchFirstWords(to: on, from: firstWords) }),
+                        footnote: String(
+                            localized: "Before a task starts, a quick model call says in one line what Dot looks at first. That call sees your message alone, not Dot's tools. Off: you see Dot's own words first. Kept on your Mac.",
+                            comment: "Description of the Say a first line at once switch (item 4411)"))
+                    .disabled(switchingFirstWords)
+                    .accessibilityIdentifier("settings.firstWords")
+                }
             }
+            if let firstWordsProblem { FailureBanner(failure: firstWordsProblem, retry: nil) }
             GroupedSection(header: String(localized: "Today", comment: "Chat settings section: the day in a new chat and on Home"), footer: nil) {
                 ToggleRow(
                     systemImage: "sun.max", title: String(localized: "Show the day in a new chat", comment: "Settings switch: a new chat with Dot shows the day (item 3553)"),
@@ -756,7 +772,25 @@ struct ChatSettingsPage: View {
             }
         }
         .task { reactions.load(model) }
+        .task { firstWords = await model.readAssistant().value?.firstWords }
         .onDisappear { reactions.closed() }
+    }
+
+    /// The switch moves at once, then follows the Mac's answer; a refusal puts it back and says why.
+    private func switchFirstWords(to on: Bool, from before: Bool) {
+        firstWords = on
+        switchingFirstWords = true
+        Task {
+            switch await model.write({ api throws(DaemonRequestError) in try await api.setFirstWords(on) }) {
+            case .success(let saved):
+                firstWords = saved.firstWords
+                firstWordsProblem = nil
+            case .failure(let box):
+                firstWords = before
+                firstWordsProblem = box.failure
+            }
+            switchingFirstWords = false
+        }
     }
 }
 

@@ -4662,6 +4662,17 @@
         }
       }
     },
+    "Before a task starts, a quick model call says in one line what Dot looks at first. That call sees your message alone, not Dot's tools. Off: you see Dot's own words first. Kept on your Mac.": {
+      "comment": "Description of the Say a first line at once switch (item 4411)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev başlamadan önce hızlı bir model çağrısı, Dot'un ilk neye baktığını tek cümleyle söyler. O çağrı yalnız mesajını görür, Dot'un araçlarını görmez. Kapalıyken önce Dot'un kendi sözlerini görürsün. Mac'inde saklanır."
+          }
+        }
+      }
+    },
     "Being checked": {
       "comment": "Chat: a work order's row: Dot is checking the answer",
       "localizations": {
@@ -12703,6 +12714,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inde Dot Pair'i aç ve “Bu Mac'te ayarla” bölümünden %@ uygulamasını bağla."
+          }
+        }
+      }
+    },
+    "In Dot Pair, choose Copy link and paste it here.": {
+      "comment": "Pairing screen on a Mac: where the address is",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot Pair'da Linki kopyala'yı seç ve buraya yapıştır."
           }
         }
       }
@@ -22463,6 +22485,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kaydediliyor…"
+          }
+        }
+      }
+    },
+    "Say a first line at once": {
+      "comment": "Settings switch: a quick line before a task's own words (item 4411)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hemen bir ilk cümle söyle"
           }
         }
       }

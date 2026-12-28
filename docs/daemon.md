@@ -123,7 +123,8 @@ refusal when that cannot answer.
 The name you call Dot by and your own (`[assistant] name` and `owner`, `GET` and `PUT /api/assistant`, item 420) are
 given in Dot Next's Settings › Profile; your name is the first name of your account on this Mac until you give one, and
 the model is told both. The same route keeps developer mode (`[assistant] developer_mode`, item 3020), switched in
-Settings › General.
+Settings › General, and the switch of a task's first line (`first_words`, kept as `[agent] first_words`, item 4411), in
+Settings › Chat.
 
 A message is on **Auto** (item 495), which names no mode: its words settle its mode, research, which only reads, when
 they ask only to look ("stay read-only", "don't change anything", "just research", "salt okunur kal", "hiçbir şeyi
