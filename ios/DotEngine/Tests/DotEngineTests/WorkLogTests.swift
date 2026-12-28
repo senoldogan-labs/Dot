@@ -400,8 +400,8 @@ final class WorkLogTests: XCTestCase {
             "a model service's words are the harness's too, not the run's report")
     }
 
-    /// The helpers a run started are no row of its transcript (item 2677, the owner's shot of 2026-12-05): the capsule's
-    /// helpers segment counts them and opens each one's chat; the call that delegated stays among the steps.
+    /// The helpers a run started are no row of its transcript (item 2677, the owner's shot of 2026-12-05): the
+    /// call that delegated stays among the steps, and those at work stand under the chat (item 4407).
     func testTheHelpersOfARunAreNoRowAndAReactionFollowUpDrawsNoOwnersMessage() {
         let helper: HelperView = HelperView(
             runId: "run_h", parentRunId: "run_a", threadId: "thr_h", agentId: nil, title: "Check the tests", status: "running", startedAt: 2,
@@ -445,8 +445,8 @@ final class WorkLogTests: XCTestCase {
 
     func testToolKindsReadDotsAndTheClaudePlansNames() {
         XCTAssertEqual(["read_file", "Read", "shell", "Bash", "edit_file", "Write", "grep", "Glob", "wait_until", "browser_open", "safari_read", "WebFetch",
-            "screen_click", "delegate", "Task", "remember"].map { ToolKind.of($0) },
-            [.read, .read, .command, .command, .edit, .edit, .search, .search, .wait, .web, .web, .web, .screen, .helper, .helper, .other])
+            "screen_click", "delegate", "Task", "message_agent", "agents_now", "remember"].map { ToolKind.of($0) },
+            [.read, .read, .command, .command, .edit, .edit, .search, .search, .wait, .web, .web, .web, .screen, .helper, .helper, .helper, .other, .other])
     }
 
     /// A run's every interim answer is held against its result (item 4253): splitting both whole each time was most of
@@ -494,6 +494,9 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(now([started, shell, result(3, "c1", ok: true)]), .typing, "its result back: the model is asked again")
         let handoff: EventRecord = event(4, "tool_call", ["call_id": .string("c2"), "tool": .string("delegate"), "args": .object(["agent": .string("Ada"), "goal": .string("g")])])
         XCTAssertEqual(now([started, handoff]), .handoff(agent: "Ada"))
+        let part: EventRecord = event(4, "tool_call", ["call_id": .string("c2"), "tool": .string("delegate"), "args": .object(["goal": .string("Read the calendar")])])
+        guard case .tool(let job)? = now([started, part]) else { return XCTFail("a plain helper has no name: the line says its job") }
+        XCTAssertEqual(job.target, "Read the calendar")
         let finish: EventRecord = event(5, "tool_call", ["call_id": .string("c3"), "tool": .string("finish"), "args": .object([:])])
         XCTAssertEqual(now([started, finish]), .typing, "finish is said by the answer, not the line")
         let ask: EventRecord = event(6, "approval_requested", ["approval_id": .string("apr_1")])

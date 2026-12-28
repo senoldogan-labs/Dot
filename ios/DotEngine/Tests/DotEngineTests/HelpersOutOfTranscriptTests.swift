@@ -3,9 +3,10 @@ import XCTest
 
 @testable import DotEngine
 
-/// The helpers are no rows of the chat (item 2677, the owner's shot of 2026-12-05: "Message from Research Desk",
-/// "Message from Copy Editor" and "2 helpers · 2 done · 3m 54s" stood in the transcript). The capsule's helpers segment
-/// counts them while they work and opens each one's chat; a work order's report, Dot's note to the run, still stands.
+/// The helpers are no rows among the chat's messages (item 2677, the owner's shot of 2026-12-05: "Message from Research Desk",
+/// "Message from Copy Editor" and "2 helpers · 2 done · 3m 54s" stood in the transcript). Those at work stand
+/// under it (`HandOverTests`, item 4407), and the Helpers sheet lists them all; a work order's report, Dot's note to the
+/// run, still stands.
 final class HelpersOutOfTranscriptTests: XCTestCase {
     private func helper(_ run: String, agent: String?) -> HelperView {
         HelperView(

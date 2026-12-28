@@ -487,7 +487,7 @@ final class ChatUITests: XCTestCase {
         let plan: XCUIElement = chatMenuLine(app, "chat.plan")
         XCTAssertTrue(plan.label.contains("1 of 3 done"), plan.label)
         let helpers: XCUIElement = app.buttons["chat.helpers"]
-        XCTAssertTrue(helpers.label.contains("1 of 2 done"), helpers.label)
+        XCTAssertTrue(helpers.label.contains("1 working"), helpers.label)
         XCTAssertLessThan(plan.frame.midY, helpers.frame.midY, "the plan first")
         let menu: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         menu.name = "plan-menu"
@@ -846,15 +846,19 @@ final class ChatUITests: XCTestCase {
         }
     }
 
-    /// Item 1880: the helpers are no card in the stream; the ⋯ menu's Helpers line opens their sheet, where a
-    /// working helper's row says what it does in plain words beside its state, clock and model.
+    /// Items 1880 and 4407: a helper at work stands as a row under the chat, with its Stop, and one that ended does not;
+    /// the ⋯ menu's Helpers line opens the sheet of them all, where a working helper's row says what it does in plain
+    /// words beside its state and clock.
     func testTheHelpersLiveInTheMenuNotInTheStream() {
         let app: XCUIApplication = launch("n2-chat")
         XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "helpers ·")).firstMatch.exists, "no helper card in the stream")
-        XCTAssertFalse(app.buttons["helpers.group"].exists, "no helpers' row in the stream (item 2677)")
+        let standing: XCUIElementQuery = app.buttons.matching(identifier: "chat.helper.row")
+        XCTAssertTrue(standing.firstMatch.waitForExistence(timeout: 5), "the helper at work stands under the chat")
+        XCTAssertEqual(standing.count, 1, "the one that ended does not")
+        XCTAssertTrue(standing.firstMatch.label.hasPrefix("Clinic Scheduler, Working"), standing.firstMatch.label)
+        XCTAssertGreaterThanOrEqual(app.buttons["chat.helper.stop"].frame.height, leastTarget)
         let people: XCUIElement = chatMenuLine(app, "chat.helpers")
-        XCTAssertTrue(people.label.contains("1 of 2 done"), people.label)
+        XCTAssertTrue(people.label.contains("1 working"), people.label)
         XCTAssertTrue(people.isHittable, people.label)
         people.tap()
         // The sheet can take more than 5 s to stand after the menu line on a slow runner (run 51586252810): the
@@ -871,10 +875,10 @@ final class ChatUITests: XCTestCase {
         for engine in ["Claude Code", "claude_code", "Opus", "opus", "Medium"] {
             XCTAssertFalse(row.label.contains(engine), "no provider, model or level: \(row.label)")
         }
-        // The plain helper beside it is named by its role.
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'helper.row' AND label BEGINSWITH %@", "Helper,")).firstMatch.exists)
-        // The one helper row (owner 2026-11-28): the same row as the stream's group, its Stop the row's glyph on a 44 pt
-        // target beside it, level with the row's first line.
+        // The plain helper beside it is headed by its job (item 4407).
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'helper.row' AND label BEGINSWITH %@", "Read the calendar for next week,")).firstMatch.exists)
+        // The one helper row (owner 2026-11-28): its Stop is the row's glyph on a 44 pt target beside it, level with the
+        // row's first line.
         XCTAssertEqual(row.identifier, "helper.row")
         let stop: XCUIElement = app.buttons["helper.stop"].firstMatch
         XCTAssertTrue(stop.exists, "a working helper can be stopped from the sheet")
@@ -936,14 +940,13 @@ final class ChatUITests: XCTestCase {
         }
     }
 
-    /// Item 2019: the helper's chat shows its steps as the chat that started it does unless it chose itself. The stream
-    /// has no helpers row (item 2677), so the ⋯ menu's Helpers sheet opens it, with the parent's Show steps on or off.
+    /// Item 2019: the helper's chat shows its steps as the chat that started it does unless it chose itself: the ⋯ menu's
+    /// Helpers sheet opens it, with the parent's Show steps on or off.
     func testAHelperShowsItsStepsAsItsParent() {
         for parentShows in [false, true] {
             let overrides: String = "<dict><key>thr_fixture</key><\(parentShows)/></dict>"
             let app: XCUIApplication = launch("n2-chat", defaults: ["-toolCallMode", "showAll", "-showSteps", "YES", "-stepsOverrides", overrides])
             XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10))
-            XCTAssertFalse(app.buttons["helpers.group"].exists, "no helpers' row in the stream (\(parentShows))")
             chatMenuLine(app, "chat.helpers").tap()
             let row: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'helper.row' AND label BEGINSWITH %@", "Clinic Scheduler")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -974,9 +977,11 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(step.exists, "the steps are hidden")
         line.tap()
         XCTAssertTrue(step.waitForExistence(timeout: 3), "a tap shows the steps")
-        XCTAssertTrue(
-            app.buttons.matching(NSPredicate(format: "identifier == 'tools.row' AND label BEGINSWITH %@", "A helper finished")).firstMatch.exists,
-            "the helper's row")
+        // The helper at work is drawn once, as its row under the chat, not a second time as the step that asked (item 4407).
+        XCTAssertTrue(app.buttons["chat.helper.row"].firstMatch.exists, "the helper's row")
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "identifier == 'tools.row' AND label BEGINSWITH %@", "Clinic Scheduler")).firstMatch.exists,
+            "the helper is not drawn twice")
         // Item 4036: the rows stand 30 pt apart, each answering a tap over all of it.
         XCTAssertGreaterThanOrEqual(step.frame.height, 30 - 0.01, "a step row answers over its whole pitch")
         XCTAssertLessThan(step.frame.height, 40, "a run of steps is not mostly empty")
@@ -1147,13 +1152,13 @@ final class ChatUITests: XCTestCase {
     }
 
     /// Item 3954: no strip of chips stands under the header of a chat whose run has two helpers; the ⋯ menu's Helpers opens
-    /// the list of them, and a row of it the helper's chat.
+    /// the list of them all, and a row of it the helper's chat.
     func testAChatsHelpersAreReachedFromTheMenuAlone() {
         let app: XCUIApplication = launch("n2-chat")
         XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.scrollViews["switcher"].exists, "no strip of the helpers' chats under the header")
         chatMenuLine(app, "chat.helpers").tap()
-        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Clinic Scheduler")).firstMatch
+        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'helper.row' AND label CONTAINS %@", "Clinic Scheduler")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the list names the bot at work")
         // Only a chat pushed in the sheet has a way back named after the list; the sheet's own bar has its close alone.
         let back: XCUIElement = app.navigationBars.buttons["Helpers"]
@@ -1243,7 +1248,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "a row closes the sheet")
         XCTAssertEqual(app.buttons["botChat.menu"].value as? String, "Something in it waits for you or is unread", "the ⋯ wears its dot")
         chatMenuLine(app, "chat.helpers").tap()
-        let helper: XCUIElement = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Clinic Scheduler")).firstMatch
+        let helper: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'helper.row' AND label CONTAINS %@", "Clinic Scheduler")).firstMatch
         XCTAssertTrue(helper.waitForExistence(timeout: 5), "the list names the bot at work")
         helper.tap()
         XCTAssertTrue(app.navigationBars.buttons["Helpers"].waitForExistence(timeout: 5), "the helper's chat opens in the sheet")
@@ -1446,7 +1451,7 @@ final class ChatUITests: XCTestCase {
     }
 
     /// Item 1909, after another coding agent's work log: consecutive tool calls are one line in plain words, the helpers
-    /// are no row of it (item 2677: the ⋯ menu's Helpers sheet holds them), and while the run waits one quiet line says
+    /// are no part of it (item 2677; those at work stand under it, item 4407), and while the run waits one quiet line says
     /// on what, with Details and no Stop of its own (the pill has it).
     func testTheWorkLogGroupsToolsLeavesTheHelpersOutAndSaysWhatItWaitsOn() {
         // The queue's fixture: its run waits in `wait_until` and writes nothing meanwhile. It opens its queue's sheet:
@@ -1461,7 +1466,6 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.buttons["waiting.details"].exists)
         // The wait is a wait_until: the X that ends it stands beside Details (item 2754).
         XCTAssertTrue(app.buttons["waiting.end"].exists, "a wait_until at work has the X that ends it")
-        XCTAssertFalse(app.buttons["helpers.group"].exists, "no helpers' row at the stream's end")
         let shotWaiting: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shotWaiting.name = "work-log-waiting"
         shotWaiting.lifetime = .keepAlways

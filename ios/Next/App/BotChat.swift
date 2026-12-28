@@ -603,8 +603,8 @@ struct TaskHeader: ToolbarContent {
 struct HeaderPanels {
     /// How far the newest run's plan got; `nil` when it keeps none, and the menu then has no Plan line (item 3999).
     let plan: PlanProgress?
-    /// How many of the newest run's helpers ended, of all of them; `nil` when it started none.
-    let helpers: PlanProgress?
+    /// How many of the chat's helpers work now, whichever run asked for them (item 4407).
+    let helpersAtWork: Int
     let openPlan: () -> Void
     let openHelpers: () -> Void
     let openGallery: () -> Void
@@ -845,16 +845,16 @@ private struct PanelMenuLines: View {
             .accessibilityIdentifier("chat.plan")
         }
         let title: String = String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers")
+        let working: String? = panels.helpersAtWork == 0
+            ? nil : String(localized: "\(panels.helpersAtWork) working", comment: "Chat menu, under Helpers: how many of the chat's helpers work now; the argument is how many")
         Button(action: panels.openHelpers) {
-            if let helpers = panels.helpers {
-                AppMenuDetailLabel(
-                    title, detail: helpers.countWords,
-                    systemImage: "person.2")
+            if let working {
+                AppMenuDetailLabel(title, detail: working, systemImage: "person.2")
             } else {
                 AppMenuLabel(title, systemImage: "person.2")
             }
         }
-        .accessibilityLabel(panels.helpers.map { menuLineWords(title, detail: $0.countWords) } ?? title)
+        .accessibilityLabel(working.map { menuLineWords(title, detail: $0) } ?? title)
         .accessibilityIdentifier("chat.helpers")
         Button(action: panels.openGallery) { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") }
         Button(action: panels.openFiles) { AppMenuLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder") }

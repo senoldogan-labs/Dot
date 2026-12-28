@@ -17,7 +17,7 @@ public enum WorkNow: Sendable, Equatable {
     case callWait(CallWaitReason)
     /// A call at work, said with what it is about ("Running gh repo view").
     case tool(HelperStep)
-    /// Work handed to an agent, by its name when the call names one.
+    /// Work handed to an agent, by its name. A plain helper has none: its call is said with its job (`tool`).
     case handoff(agent: String)
     /// What the run's newest message said it does next, while that step's calls run (item 1131): its first line.
     case told(String)
@@ -171,7 +171,7 @@ private func callAtHand(_ events: [EventRecord]) -> WorkNow {
     // The model is asked again once the last of the step's calls came back: it is typing.
     guard let first: EventRecord = open.first(where: { !unsaidTools.contains($0.data["tool"]?.string ?? "") }) else { return .typing }
     guard let call: HelperStep = helperStep(of: first) else { return .typing }
-    if handoffTools.contains(call.tool) { return .handoff(agent: first.data["args"]?["agent"]?.string ?? "") }
+    if handoffTools.contains(call.tool), let agent: String = first.data["args"]?["agent"]?.string, !agent.isEmpty { return .handoff(agent: agent) }
     return .tool(call)
 }
 

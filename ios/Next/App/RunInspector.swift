@@ -296,11 +296,11 @@ struct RunInspector: View {
                 header: InspectorPart.helpers.title, badge: helpers.count.formatted(.number.locale(locale)), footer: nil,
                 open: isOpen(.helpers)
             ) {
-                // The one helper row of the app (owner 2026-11-28): as the stream's group draws it.
+                // The one helper row of the app (owner 2026-11-28), as it stands under the chat.
                 ForEach(helpers, id: \.runId) { helper in
                     HelperRowView(
                         line: helperRowLine(helperRowFacts(helper, stopsAsked: []), agents: model.agents),
-                        open: { openedHelper = helper.threadId }, stop: nil)
+                        place: "helper", open: { openedHelper = helper.threadId }, stop: nil)
                 }
             }
         }
@@ -356,7 +356,7 @@ struct RunInspector: View {
 
     @ViewBuilder private var backgroundSection: some View {
         let commands: [TerminalView] = visibleReads.terminals.filter { $0.background && !$0.ended && !stopped.contains($0.id) }
-        let others: [DotEngine.BackgroundWork] = (view?.background ?? []).filter { $0.kind != "command" }
+        let others: [BackgroundWork] = (view?.background ?? []).filter { $0.kind != "command" }
         if !commands.isEmpty || !others.isEmpty {
             FoldSection(
                 icon: .symbol("terminal"),

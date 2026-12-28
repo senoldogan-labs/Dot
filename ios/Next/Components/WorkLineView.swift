@@ -21,10 +21,7 @@ func workLineWords(_ now: WorkNow, wordsInSight: Bool) -> String? {
     case .tool(let step) where ToolKind.of(step.tool) == .command:
         step.line.isEmpty ? String(localized: "Working", comment: "Status word: a run is at work") : middleCut(step.line, 90)
     case .tool(let step): callPhrase(step)
-    case .handoff(let agent):
-        agent.isEmpty
-            ? String(localized: "Handed to a helper", comment: "Work line: work handed to a helper (plain words: never 'subagent' or 'delegate')")
-            : String(localized: "Waiting for \(agent)", comment: "Work line: work handed to an agent; the argument is its name")
+    case .handoff(let agent): String(localized: "Waiting for \(agent)", comment: "Work line: work handed to an agent; the argument is its name")
     case .told(let words): middleCut(words, 90)
     case .writing:
         wordsInSight ? nil : String(localized: "Writing", comment: "Work line: the run is writing its words, which stay hidden until they are whole")

@@ -28,7 +28,7 @@ extension HelperPhase {
     }
 }
 
-/// One helper as every helper row draws it (owner 2026-11-28: the in-chat group, This chat › Helpers and the Agents
+/// One helper as every helper row draws it (owner 2026-11-28: under the chat, This chat › Helpers and the Helpers
 /// sheet are one row): its facts, the face it wears (`look`, its bot's, `nil` for the face of its id's hue) and, where
 /// the row shows it, what it does now as a quiet third line.
 struct HelperRowLine: Identifiable, Equatable, Sendable {
@@ -40,10 +40,10 @@ struct HelperRowLine: Identifiable, Equatable, Sendable {
     var id: String { facts.id }
 }
 
-/// Who works on a helper as its row names it (item 2760): the bot's name the daemon sent, else the role word of a plain
-/// helper. Never its provider or model.
+/// What heads a helper's row (items 2760 and 4407): the bot's name the daemon sent, else a plain helper's job, and its
+/// role word when it has none. Never its provider or model.
 func helperName(_ facts: HelperRowFacts) -> String {
-    facts.name ?? String(localized: "helper.role", defaultValue: "Helper", comment: "Helper row: who works on a helper that is no bot of the owner's")
+    facts.headline.isEmpty ? String(localized: "helper.role", defaultValue: "Helper", comment: "Helper row: who works on a helper that is no bot of the owner's") : facts.headline
 }
 
 /// The look of the bot `id` among `agents`; `nil` for one that is no bot (a plain helper's run) or has none.
@@ -51,24 +51,23 @@ func lookOf(_ id: String, in agents: [AgentSummary]) -> AgentLook? {
     agents.first { $0.record.id == id }?.record.look
 }
 
-/// The row of `facts` with no step line (the in-chat group and This chat, the owner's reference). Pure.
+/// The row of `facts` with no step line (This chat, the owner's reference). Pure.
 func helperRowLine(_ facts: HelperRowFacts, agents: [AgentSummary]) -> HelperRowLine {
     HelperRowLine(facts: facts, look: lookOf(facts.actorId, in: agents), doing: nil)
 }
 
-/// The row of `facts` with what it does now as its third line (the Agents sheet): its step, "Starting…" before its
-/// first, none once it ended. Pure.
+/// The row of `facts` with what it does now as its last line (under the chat and in the Helpers sheet): its step,
+/// "Starting…" before its first, none once it ended. Pure.
 func helperRowLineWithStep(_ facts: HelperRowFacts, agents: [AgentSummary]) -> HelperRowLine {
     let doing: String? = facts.step.map { stepWords(tool: $0.tool, target: $0.target) } ?? (facts.phase.isLive ? ChatStatus.starting.word : nil)
     return HelperRowLine(facts: facts, look: lookOf(facts.actorId, in: agents), doing: doing)
 }
 
-/// The line over the Agents sheet of a group chat (item 2896): how many of its members work at once, so that the rows
-/// under it read as side by side. `nil` while fewer than two work: one member at work needs no such line. Pure.
-func membersTogetherWords(_ helpers: [HelperView], stopsAsked: Set<String> = []) -> String? {
-    let working: Int = helpers.filter { helperRowFacts($0, stopsAsked: stopsAsked).phase.isLive }.count
-    guard working >= 2 else { return nil }
-    return String(localized: "\(working) members are working at the same time", comment: "Agents sheet of a group chat: over the rows, how many of the team's members work at once; the argument is how many")
+/// The line over the helpers of a chat, under the chat and in the sheet (items 2896 and 4407): how many work at once.
+/// `nil` while fewer than two do: one needs no such line. Pure.
+func helpersAtWorkWords(_ count: Int) -> String? {
+    guard count >= 2 else { return nil }
+    return String(localized: "\(count) helpers at work", comment: "Over the rows of a chat's helpers: how many work at once, two or more; the argument is how many")
 }
 
 /// The elapsed time of a run in the app's one duration shape ("41 dk 15 sn", §19).
@@ -76,14 +75,16 @@ func elapsedWords(from start: Date, to end: Date) -> String {
     durationWords(Int(end.timeIntervalSince(start)), locale: .current)
 }
 
-/// The one helper row (the owner's reference of 2026-11-28, the in-chat group; item 2760, who works on it): the face of
-/// the bot at work with a dot in its state's ink at its corner, its name on one line, "· Working" in that ink, a live
-/// tabular clock and a chevron that opens its chat; under them, in grey, the job; where given, what it does now in the
-/// same grey. No provider, model or level. A row that can stop its helper (`stop`, the Agents sheet) ends in a Stop
-/// glyph of the row's scale in the secondary ink, a 44 pt target, as the app's other stops are drawn (no filled red
-/// square). At the accessibility sizes the name takes three lines and the clock its own.
+/// The one helper row (the owner's reference of 2026-11-28; item 2760, who works on it): the face of the bot at work with
+/// a dot in its state's ink at its corner, its name on one line, "· Working" in that ink, a live tabular clock and a
+/// chevron that opens its chat; under them, in grey, the job and, where given, what it does now. A plain helper's job
+/// heads its row on two lines, its state under it (item 4407). No provider, model or level. A row that can stop its
+/// helper (`stop`) ends in a Stop glyph of the row's scale in the secondary ink, a 44 pt target, as the app's other stops
+/// are drawn (no filled red square). At the accessibility sizes the name takes three lines and the clock its own.
 struct HelperRowView: View {
     let line: HelperRowLine
+    /// Where the row stands, for the tests: `helper` in a sheet, `chat.helper` under a chat, which a sheet may cover.
+    let place: String
     let open: () -> Void
     /// `nil`: the row cannot stop its helper.
     let stop: (() -> Void)?
@@ -105,10 +106,10 @@ struct HelperRowView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         // At the accessibility sizes the status takes its own line: beside the name it squeezed the
-                        // name into broken wraps ("Yardı / mcı").
-                        if large {
+                        // name into broken wraps ("Yardı / mcı"). So it does under a job, which is longer than a name.
+                        if large || facts.job == nil {
                             Text(name).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
-                                .lineLimit(3).truncationMode(.tail)
+                                .lineLimit(large ? 3 : 2).truncationMode(.tail).multilineTextAlignment(.leading)
                             Text(facts.phase.word).textRole(.footnote).foregroundStyle(helperInk(facts.phase))
                                 .lineLimit(2)
                         } else {
@@ -120,9 +121,9 @@ struct HelperRowView: View {
                                     .lineLimit(1).fixedSize().layoutPriority(1)
                             }
                         }
-                        if !facts.title.isEmpty {
+                        if let job = facts.job {
                             // At the accessibility sizes the goal wraps whole: two lines still cut it on a small phone.
-                            Text(facts.title).textRole(.label).foregroundStyle(Tone.tertiary)
+                            Text(job).textRole(.label).foregroundStyle(Tone.tertiary)
                                 .lineLimit(large ? nil : 1).truncationMode(.tail)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -147,15 +148,15 @@ struct HelperRowView: View {
             .accessibilityLabel(helperSpokenWords(line))
             .accessibilityHint(String(localized: "Opens the helper's chat", comment: "VoiceOver hint of a helper row"))
             .accessibilityAddTraits(.isButton)
-            .accessibilityIdentifier("helper.row")
-            if let stop, facts.phase.isLive { RowStop(name: name, identifier: "helper.stop", stop: stop) }
+            .accessibilityIdentifier(place + ".row")
+            if let stop, facts.phase.isLive { RowStop(name: name, identifier: place + ".stop", stop: stop) }
         }
     }
 }
 
 /// What VoiceOver says of a helper's row: who, how it stands, its job, what it does now. Pure.
 func helperSpokenWords(_ line: HelperRowLine) -> String {
-    [helperName(line.facts), line.facts.phase.word, line.facts.title, line.doing].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    [helperName(line.facts), line.facts.phase.word, line.facts.job, line.doing].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
 }
 
 /// The Stop of a row whose work goes on: a glyph of the row's scale in the secondary ink on a 44 pt target, never a
@@ -228,7 +229,7 @@ struct HelperSheetRow: View {
         HStack(alignment: .top, spacing: 0) {
             Button(action: open) {
                 WorkRow(
-                    faceId: facts.actorId, look: line.look, title: helperName(facts), detail: facts.title,
+                    faceId: facts.actorId, look: line.look, title: helperName(facts), detail: facts.job,
                     state: facts.phase.word, stateInk: helperInk(facts.phase), doing: line.doing
                 ) { HelperClock(start: facts.startedAt, end: facts.endedAt) }
             }
@@ -260,59 +261,45 @@ struct SheetCard<Content: View>: View {
     }
 }
 
-/// What still works for a chat after its run ended (plan §18): helpers released by a wait, background commands, loops.
-enum BackgroundKind: Equatable, Sendable {
-    case subagent
-    case command
-    case loop
-
-    var word: String {
-        switch self {
-        case .subagent: String(localized: "Helper", comment: "Background work kind: a helper agent")
-        case .command: String(localized: "Command", comment: "Background work kind: a shell command still running")
-        case .loop: String(localized: "Loop", comment: "Background work kind: a repeating task of the chat")
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .subagent: "person.2"
-        case .command: "terminal"
-        case .loop: "arrow.triangle.2.circlepath"
-        }
-    }
-}
-
-struct BackgroundWork: Identifiable, Equatable, Sendable {
-    let id: String
-    let title: String
-    let kind: BackgroundKind
-}
-
-/// One item of the background work sheet: icon, title, kind, chevron.
-struct BackgroundWorkRow: View {
-    let work: BackgroundWork
-    let open: () -> Void
+/// The helpers of a chat at work, under its live line and whether or not a run of the chat's own works (item 4407, the
+/// owner's word of 2026-12-29): a row for each, a tap to its chat and its Stop. A group chat may have many members at work
+/// and stays a chat: three rows stand (`mostHelperRows`), and the line over them says how many work and opens the sheet
+/// that lists them all.
+struct ChatHelpers: View {
+    let atWork: HelpersAtWork
+    let agents: [AgentSummary]
+    /// The runs whose Stop the owner pressed here.
+    let stopsAsked: Set<String>
+    let open: (HelperView) -> Void
+    let stop: (HelperView) -> Void
+    let openAll: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: Space.s) {
-                Symbol(name: work.kind.symbol, context: .row).foregroundStyle(Tone.secondary).iconSlot()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(work.title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
-                    Text(work.kind.word).textRole(.label).foregroundStyle(Tone.tertiary)
+        VStack(alignment: .leading, spacing: 0) {
+            if let words = helpersAtWorkWords(atWork.count) {
+                Button(action: openAll) {
+                    HStack(spacing: Space.xs) {
+                        Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).tabularNumbers()
+                        Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: Metric.hit)
+                    .contentShape(Rectangle())
                 }
-                Spacer(minLength: Space.xs)
-                Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)
+                .buttonStyle(.plain)
+                .accessibilityLabel(words)
+                .accessibilityHint(String(localized: "Opens the list of this chat's helpers", comment: "VoiceOver hint of the line over the helpers at work in a chat"))
+                .accessibilityIdentifier("chat.helpersAtWork")
             }
-            .padding(.vertical, Space.s)
-            .frame(minHeight: Metric.hit)
-            .contentShape(Rectangle())
+            ForEach(atWork.rows, id: \.runId) { helper in
+                HelperRowView(
+                    line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: stopsAsked), agents: agents),
+                    place: "chat.helper", open: { open(helper) }, stop: { stop(helper) })
+                    .transition(.opacity)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([work.title, work.kind.word].joined(separator: ", "))
-        .accessibilityAddTraits(.isButton)
+        .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: atWork.rows.map(\.runId))
     }
 }
 

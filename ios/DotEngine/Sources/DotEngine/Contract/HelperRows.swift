@@ -28,7 +28,7 @@ public func helperPhase(_ status: String) -> HelperPhase {
 
 /// What one helper row shows, in no language yet (the app puts the words on it): who works on it (item 2760, the owner's
 /// shots of 2026-12-07: a row read "Work order · Anthropic · claude-sonnet-5-5 · High"), as `name`, the bot's name the
-/// daemon sent (`nil` for a plain helper, which the app names by its role), and `actorId`, whose face it wears (the bot's,
+/// daemon sent (`nil` for a plain helper, headed by its job), and `actorId`, whose face it wears (the bot's,
 /// or for a plain helper its run's own, as the web's rows); its job (`title`); how it stands, its clock's start and end
 /// (`endedAt` `nil` while it works) and the step it is at while it works. Never its provider, model or level.
 public struct HelperRowFacts: Sendable, Equatable, Identifiable {
@@ -41,10 +41,15 @@ public struct HelperRowFacts: Sendable, Equatable, Identifiable {
     public let startedAt: Date
     public let endedAt: Date?
     public let step: HelperStep?
+
+    /// What the row is headed by: the bot's name, else the job, which tells one plain helper from another (item 4407).
+    public var headline: String { name ?? title }
+    /// The job under the headline; `nil` where it is the headline.
+    public var job: String? { name == nil || title.isEmpty ? nil : title }
 }
 
-/// The facts of `helper`'s row: the in-chat group, This chat › Helpers and the Agents sheet all draw these, so the three
-/// say the same (owner 2026-11-28). A live helper whose Stop the owner pressed (`stopsAsked` holds its run) is
+/// The facts of `helper`'s row: the rows under the chat, This chat › Helpers and the Helpers sheet all draw these, so the
+/// three say the same (owner 2026-11-28). A live helper whose Stop the owner pressed (`stopsAsked` holds its run) is
 /// `.stopping` until its status says it ended; an ended one's clock stops at its end (its start when the daemon gave
 /// none). Pure.
 public func helperRowFacts(_ helper: HelperView, stopsAsked: Set<String>) -> HelperRowFacts {
@@ -55,6 +60,23 @@ public func helperRowFacts(_ helper: HelperView, stopsAsked: Set<String>) -> Hel
     return HelperRowFacts(
         id: helper.runId, thread: helper.threadId, name: helperWorkerName(helper), actorId: helper.agentId ?? helper.runId,
         title: helper.shortTitle, phase: phase, startedAt: started, endedAt: ended, step: read.isLive ? helper.step : nil)
+}
+
+/// The helpers of a chat at work, as they stand under it (item 4407): the rows drawn and how many work in all.
+public struct HelpersAtWork: Sendable, Equatable {
+    public let rows: [HelperView]
+    public let count: Int
+}
+
+/// The most rows of helpers a chat draws: a group chat with a dozen members at work stays a chat, and the sheet has them
+/// all.
+public let mostHelperRows: Int = 3
+
+/// The helpers among a chat's `helpers` that work, whichever run asked for them and whether or not one works now. The
+/// first to begin stand, so that a row keeps its place until its own helper ends. Pure.
+public func helpersAtWork(_ helpers: [HelperView]) -> HelpersAtWork {
+    let working: [HelperView] = helpers.filter { helperPhase($0.status).isLive }.sorted { ($0.startedAt, $0.runId) < ($1.startedAt, $1.runId) }
+    return HelpersAtWork(rows: Array(working.prefix(mostHelperRows)), count: working.count)
 }
 
 /// Who works on `helper` by name (item 2760): the bot's name the daemon sent with it (its `run_queued`'s `agent_name`,

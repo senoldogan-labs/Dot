@@ -337,6 +337,8 @@ struct ChatScreen: View {
     @State private var routeToast: RoutedSend?
     /// The tasks' runs the owner stopped from here (item 4046): Stop is not offered for them a second time.
     @State private var stoppedTasks: Set<String> = []
+    /// The helpers' runs the owner stopped from their rows here and in the Helpers sheet: each says so until it ends.
+    @State private var stoppedHelpers: Set<String> = []
     /// Bumped each time the waiting line's detail opens (item 3569): `EndHoldFollow` then brings the box's row above
     /// what floats over the composer, once the row has grown.
     @State private var waitingReveal: Int = 0
@@ -427,11 +429,6 @@ struct ChatScreen: View {
     /// It says nothing of where a message goes (`composerSteers`).
     private var stops: Bool { (activeRun != nil && !stopping) || !stoppedTasks.isSuperset(of: tasksAtWork) }
     private var helpers: [HelperView] { view?.helpers ?? [] }
-    /// The helpers the chat's newest run started (item 1880): the ⋯ menu counts these, never an older run's.
-    private var newestRunHelpers: [HelperView] {
-        guard let run = ownRuns.last else { return [] }
-        return helpers.filter { $0.parentRunId == run.id }
-    }
     /// The tool mode the owner chose (Settings › Appearance); Hide all, the web's "What it is doing", until they choose.
     private var chosenMode: DotEngine.ToolCallMode { .picked(toolModeRaw, developerMode: model.developerMode) }
     /// "Show steps" for this chat: its own where its This chat sheet set it, else the chat that started it (a helper's),
@@ -938,8 +935,12 @@ struct ChatScreen: View {
             readingPlace.drawn = (finding == nil ? window : .all).drawn(drawn.blocks).map(\.id)
         }
         // A long chat draws its newest blocks (item 2633); Find in chat looks through every one.
-        let blocks: [TranscriptBlock] = Array((finding == nil ? window : .all).drawn(drawn.blocks))
-        let hidden: Bool = blocks.count < drawn.blocks.count
+        let windowed: ArraySlice<TranscriptBlock> = (finding == nil ? window : .all).drawn(drawn.blocks)
+        let hidden: Bool = windowed.count < drawn.blocks.count
+        // A helper at work is drawn once, as its row under the chat (item 4407): a block of its call alone gives way.
+        let atWork: HelpersAtWork = helpersAtWork(helpers)
+        let underChat: Set<String> = Set(atWork.rows.map(\.runId))
+        let blocks: [TranscriptBlock] = windowed.filter { !$0.standsUnderChat(underChat) }
         let ids: [String] = blocks.map(\.id)
         // The follow's part of the rule is `TailHold`'s: read here, every change of `pinned` would draw the screen again.
         let split: Int = TranscriptWindow.tailStart(ids, held: tailFrom, following: false)
@@ -1024,6 +1025,14 @@ struct ChatScreen: View {
                                 face: workFace, toggle: { stepsShown.toggle() }, wordsInSight: streaming)
                         }
                     }
+                    if !atWork.rows.isEmpty {
+                        ChatHelpers(
+                            atWork: atWork, agents: model.agents, stopsAsked: stoppedHelpers, open: { openTask($0.threadId) },
+                            stop: { helper in
+                                stoppedHelpers.insert(helper.runId)
+                                model.perform(.stopHelper(path: helper.stop, run: helper.runId, thread: thread))
+                            }, openAll: { panel = .agents })
+                    }
                     ChatDrafts(thread: thread)
                 }
                 .scrollTargetLayout()
@@ -1086,8 +1095,7 @@ struct ChatScreen: View {
         }
         // A row opened or closed by the owner stays where it is: the follow stops (see `transcriptPinned`).
         .environment(\.transcriptPinned, $pinned)
-        .modifier(HoldsReading(hold: hold, working: activeRun?.id))
-        .environment(\.waitingRun, activeRun?.id)
+        .modifier(TellsRows(hold: hold, working: activeRun?.id, helpersUnderChat: underChat))
         .scrollDismissesKeyboard(.interactively)
         .onScrollPhaseChange { _, now, context in
             if FrameMeter.measuresScrolls { FrameMeter.scrolls.scrollPhase(now) }
@@ -1967,9 +1975,11 @@ struct ChatScreen: View {
         let back: Set<String> = stopsRefused(of: stoppedTasks.union(stopping ? [run].compactMap { $0 } : []), by: refused)
         if let run, back.contains(run) { stopping = false }
         stoppedTasks.subtract(back)
+        stoppedHelpers.subtract(stopsRefused(of: stoppedHelpers, by: refused))
     }
 
-    /// Opens a task's thread: nothing for this screen's own, back for the chat that pushed it, else pushed.
+    /// Opens the thread of a task, or of a helper from its row: nothing for this screen's own, back for the chat that
+    /// pushed it, else pushed.
     private func openTask(_ task: String) {
         panel = nil
         if task == thread { return }
@@ -2182,8 +2192,7 @@ struct ChatScreen: View {
     private var headerPanels: HeaderPanels {
         HeaderPanels(
             plan: newestPlan.map { PlanProgress(steps: $0.steps, runState: $0.state) },
-            helpers: newestRunHelpers.isEmpty
-                ? nil : PlanProgress(done: newestRunHelpers.filter { !helperState($0.status).isLive }.count, total: newestRunHelpers.count),
+            helpersAtWork: helpersAtWork(helpers).count,
             openPlan: { panel = .plan }, openHelpers: { panel = .agents }, openGallery: { panel = .gallery }, openFiles: { panel = .inspector },
             around: AroundChat(
                 chats: chatsAttention, wearsDot: chatsMarked || (!drawsNoTaskCount && tasksMarkMenu(view?.tasks, open: thread)),
@@ -2320,7 +2329,7 @@ struct ChatScreen: View {
             PlanSheet(steps: seen?.steps ?? [], runState: seen?.state ?? .unknown)
                 .fittedInspectorSheet(title: String(localized: "Plan", comment: "Inspector section: the run's plan"), close: { self.panel = nil })
         case .agents:
-            LiveAgentsSheet(thread: thread, members: botChat?.team != nil, close: { self.panel = nil })
+            LiveAgentsSheet(thread: thread, stopping: $stoppedHelpers, close: { self.panel = nil })
         case .tasks:
             TasksSheet(thread: thread, open: { openTask($0) }, close: { self.panel = nil })
         case .taskResult:
@@ -2461,13 +2470,17 @@ private struct ScrollJumpFollow<Content: View>: View {
     }
 }
 
-/// Hands the rows the chat's hold (item 4375), which knows the run at work.
-private struct HoldsReading: ViewModifier {
+/// Hands the rows what they read of the chat: its hold (item 4375), which knows the run at work, that run, and the
+/// helpers that stand under the chat (item 4407).
+private struct TellsRows: ViewModifier {
     let hold: TranscriptHold
     let working: String?
+    let helpersUnderChat: Set<String>
 
     func body(content: Content) -> some View {
         content.environment(\.transcriptHold, hold)
+            .environment(\.waitingRun, working)
+            .environment(\.helpersUnderChat, helpersUnderChat)
             .onChange(of: working, initial: true) { _, run in hold.working = run }
     }
 }

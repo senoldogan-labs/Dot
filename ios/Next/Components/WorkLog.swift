@@ -16,6 +16,9 @@ extension EnvironmentValues {
     @Entry var openedSteps: OpenedSteps? = nil
     /// The chat's run at work, whose `wait_until` row has the X that ends the wait (item 2754); `nil` with none at work.
     @Entry var waitingRun: String? = nil
+    /// The helpers' runs that stand as rows under the chat: the step that asked for one is not drawn beside its row, and
+    /// takes its place again once the helper ended (item 4407).
+    @Entry var helpersUnderChat: Set<String> = []
 }
 
 /// What the transcript stacks: one item, or consecutive steps (tool calls and the model's thinking) drawn as one tight
@@ -63,6 +66,13 @@ enum TranscriptBlock: Identifiable {
 
     static func of(_ items: [TranscriptItem]) -> [TranscriptBlock] { of(items, sources: [:]) }
 
+    /// Whether nothing of the block is drawn: each of its steps asked for a helper that stands under the chat, among
+    /// `helpers`. Pure.
+    func standsUnderChat(_ helpers: Set<String>) -> Bool {
+        guard case .steps(let rows) = self else { return false }
+        return rows.allSatisfy { if case .tool(let entry) = $0 { entry.standsUnderChat(helpers) } else { false } }
+    }
+
     /// A step's file chips inherit the block's chat. Never group steps across two runs.
     static func of(_ items: [TranscriptItem], sources: [String: TranscriptFileSource]) -> [TranscriptBlock] {
         var blocks: [TranscriptBlock] = []
@@ -86,6 +96,11 @@ enum TranscriptBlock: Identifiable {
         default: false
         }
     }
+}
+
+extension ToolEntry {
+    /// Whether the helper this call asked for stands as a row under the chat, among `helpers`. Pure.
+    func standsUnderChat(_ helpers: Set<String>) -> Bool { handOver?.run.map(helpers.contains) ?? false }
 }
 
 /// One line of a stretch of steps: a step, or consecutive tool calls said as one "Ran 3 commands and read 2 files" (items
@@ -268,6 +283,7 @@ struct WorkToolRow: View {
     @Environment(\.transcriptPinned) private var transcriptPinned
     @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
     @Environment(\.waitingRun) private var waitingRun: String?
+    @Environment(\.helpersUnderChat) private var helpersUnderChat: Set<String>
 
     init(entry: ToolEntry) { self.init(entry: entry, startsOpen: false) }
 
@@ -278,14 +294,10 @@ struct WorkToolRow: View {
     }
 
     private var detail: String {
-        [entry.args, entry.output].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        [entry.args, stepOutput(entry)].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
-    /// The first line of what a helper that is done brought back.
-    private var helperSaid: String {
-        guard entry.kind == .helper, entry.state == .done else { return "" }
-        return plainWords(entry.output.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
-    }
+    private var handedDetail: String { entry.handOver.map(handOverDetail) ?? "" }
 
     /// The run whose wait this row's X ends: a `wait_until` at work, in the chat's run at work (item 2754).
     private var endsWaitOf: String? {
@@ -293,6 +305,10 @@ struct WorkToolRow: View {
     }
 
     var body: some View {
+        if !entry.standsUnderChat(helpersUnderChat) { row }
+    }
+
+    private var row: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 transcriptPinned?.wrappedValue = false
@@ -302,13 +318,13 @@ struct WorkToolRow: View {
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: Space.xs) {
-                        if entry.kind == .helper {
-                            HelperCallLine(entry: entry)
+                        if let handed = entry.handOver {
+                            HandOverLine(handed: handed)
                         } else {
                             line
                             Spacer(minLength: Space.xs)
                         }
-                        if entry.state == .failed {
+                        if entry.handOver.map({ $0.phase == .failed }) ?? (entry.state == .failed) {
                             // In ink, as every notice of a chat (items 3806 and 4312): a failed step is not the task's end.
                             Symbol(name: "xmark", context: .status).foregroundStyle(Tone.secondary)
                         } else if entry.state == .steered {
@@ -322,9 +338,9 @@ struct WorkToolRow: View {
                     }
                     .padding(.vertical, Space.xxs)
                     .frame(minHeight: Metric.stepRow)
-                    if !helperSaid.isEmpty {
+                    if !handedDetail.isEmpty {
                         // Under the line and not in it, so that the line's marks stand level with its title.
-                        Text(helperSaid).textRole(.label).foregroundStyle(Tone.secondary)
+                        Text(handedDetail).textRole(.label).foregroundStyle(Tone.secondary)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                             .multilineTextAlignment(.leading)
                             .iconSlotIndent()
@@ -383,6 +399,8 @@ struct WorkToolRow: View {
 
     private var accessibilityWords: String {
         let line: String = toolLine(entry)
+        // The line of work handed over says itself how the helper stands.
+        if entry.handOver != nil { return line }
         let words: String = isExperimentalTool(entry.tool) ? "\(line), \(ExperimentalBadge.label)" : line
         switch entry.state {
         case .running: return String(localized: "\(words), running", comment: "VoiceOver: a tool call at work; the argument is its line")
@@ -426,22 +444,34 @@ struct StepFileChips: View {
     }
 }
 
-/// A call that handed work to a helper, as its row says it (item 3999): the job in ink and, once it came back, the first
-/// words of what it said under it, how long it took and a ✓; its clock runs while the helper works.
-private struct HelperCallLine: View {
-    let entry: ToolEntry
+/// A call that handed work to a helper, as its row says it (items 3999 and 4407): the bot asked, or a plain helper's job,
+/// how the helper stands and how long it has worked, with a ✓ once it is done. It says the state of the helper's own run,
+/// not of the call, which comes back at once when it does not wait.
+private struct HandOverLine: View {
+    let handed: HandOver
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     var body: some View {
+        let large: Bool = dynamicTypeSize.isAccessibilitySize
+        // At work it wears its state's ink; an end is told in the quiet one, a failure too, as every step's is.
+        let ink: Color? = handed.phase.flatMap { $0.isLive ? helperInk($0) : nil }
+        let layout: AnyLayout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.xxs))
         HStack(spacing: Space.xs) {
-            Symbol(name: "person.2", context: .tool).foregroundStyle(entry.state == .running ? Tone.live : Tone.secondary)
+            Symbol(name: "person.2", context: .tool).foregroundStyle(ink ?? Tone.secondary)
                 .iconSlot()
-            Text(entry.target.isEmpty ? toolLine(entry) : shortTitle(entry.target))
-                .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HelperClock(start: Date(timeIntervalSince1970: entry.startedAt), end: entry.endedAt.map(Date.init(timeIntervalSince1970:)))
-            if entry.state == .done { Symbol(name: "checkmark", context: .status).foregroundStyle(ChangeTone.addedSign) }
+            layout {
+                Text(handOverName(handed)).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
+                    .lineLimit(large ? 4 : 1)
+                Text(large ? handOverState(handed) : "· " + handOverState(handed)).textRole(.footnote)
+                    .foregroundStyle(ink ?? Tone.tertiary)
+                    .lineLimit(1).fixedSize().layoutPriority(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let start = handed.startedAt {
+                HelperClock(start: Date(timeIntervalSince1970: start), end: handed.endedAt.map(Date.init(timeIntervalSince1970:)))
+            }
+            if handed.phase == .done { Symbol(name: "checkmark", context: .status).foregroundStyle(ChangeTone.addedSign) }
         }
         .multilineTextAlignment(.leading)
     }
@@ -599,14 +629,6 @@ struct PlanProgress: Equatable, Sendable {
         self.runState = steps.isEmpty ? .unknown : runState
         let indices = steps.indices.filter { steps[$0].status == "in_progress" }
         activeStep = indices.count == 1 ? indices[0] + 1 : nil
-    }
-
-    /// The existing count on the Helpers line, which does not describe a plan stage.
-    init(done: Int, total: Int) {
-        self.done = done
-        self.total = total
-        runState = .unknown
-        activeStep = nil
     }
 
     var stateWords: String? {

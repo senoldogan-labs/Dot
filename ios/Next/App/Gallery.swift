@@ -26,7 +26,7 @@ enum GalleryPage: String, CaseIterable, Identifiable, Sendable {
         case .feedback: String(localized: "Empty, loading, notices, toast", comment: "Component gallery (debug builds): a heading or sample text")
         case .transcript: String(localized: "Transcript", comment: "Component gallery (debug builds): a heading or sample text")
         case .choiceDelivery: String(localized: "What should I research?", comment: "Component gallery (debug builds): a heading or sample text")
-        case .helpers: String(localized: "Helpers and background work", comment: "Component gallery (debug builds): a heading or sample text")
+        case .helpers: String(localized: "Helpers", comment: "Component gallery (debug builds): a heading or sample text")
         case .chrome: String(localized: "Composer and floating control", comment: "Component gallery (debug builds): a heading or sample text")
         case .symbols: String(localized: "Symbols", comment: "Component gallery (debug builds): a heading or sample text")
         case .liveCard: String(localized: "Live Activity", comment: "Component gallery (debug builds): a heading or sample text")
@@ -264,7 +264,7 @@ private struct TranscriptGallery: View {
         SpeakerLine(agent: "Dot")
         ToolGroup(summary: String(localized: "Worked for 2m 14s · 5 steps · 1 failed", comment: "Component gallery (debug builds): a heading or sample text"), calls: Samples.toolCalls, startsOpen: true)
         ToolGroup(summary: String(localized: "Worked for 48s · 4 steps", comment: "Component gallery (debug builds): a heading or sample text"), calls: Samples.computerUse, startsOpen: false)
-        HelperGroup(helpers: Samples.helpers, open: { _ in })
+        GalleryHelpers()
         AnswerText(text: Samples.answer())
         CodeBlock(language: "python", code: Samples.code)
         ChoiceGallery(deliveryWalk: false)
@@ -369,17 +369,19 @@ private struct HelpersGallery: View {
         GroupedSection(header: String(localized: "Helpers", comment: "Title of the sheet of a chat's helpers"), footer: nil) {
             VStack(spacing: 0) {
                 ForEach(Samples.helpers(now: .now), id: \.runId) { helper in
-                    HelperRowView(line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: []), agents: []), open: {}, stop: {})
+                    HelperRowView(line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: []), agents: []), place: "helper", open: {}, stop: {})
                 }
             }
             .padding(.horizontal, Space.groupedGutter)
         }
-        GroupedSection(header: String(localized: "Background work", comment: "Title of the sheet of what still works for a chat"), footer: nil) {
-            VStack(spacing: 0) {
-                ForEach(Samples.backgroundWork) { work in BackgroundWorkRow(work: work, open: {}) }
-            }
-            .padding(.horizontal, Space.groupedGutter)
-        }
+    }
+}
+
+/// The sample helpers at work, as they stand under a chat (item 4407).
+private struct GalleryHelpers: View {
+    var body: some View {
+        ChatHelpers(
+            atWork: helpersAtWork(Samples.helpers(now: .now)), agents: [], stopsAsked: [], open: { _ in }, stop: { _ in }, openAll: {})
     }
 }
 
@@ -404,7 +406,7 @@ struct SampleChatScreen: View {
                 UserBubble(text: String(localized: "Book me the dentist for next week, afternoons if you can.", comment: "Sample owner message in the placeholder screen of wave N0"))
                 SpeakerLine(agent: "Dot")
                 ToolGroup(summary: String(localized: "Worked for 2m 14s · 4 steps", comment: "Work-log group summary (sample)"), calls: Samples.computerUse, startsOpen: true)
-                HelperGroup(helpers: Samples.helpers, open: { _ in })
+                GalleryHelpers()
                 AnswerText(text: Samples.booking())
                 Notice(tone: .warn, message: String(localized: "Dot waits for you: pay the 20 € deposit?", comment: "Sample notice: Dot waits for a payment approval"), dismiss: nil)
             }

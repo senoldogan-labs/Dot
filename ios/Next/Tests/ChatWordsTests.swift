@@ -313,7 +313,6 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(stretchWords(all, locale: english), "Ran 5 commands, edited 2 files and 3 other steps", "the changes first, a file once")
         XCTAssertEqual(stretchWords(all, locale: turkish), "5 komut çalıştırdı, 2 dosya düzenledi ve 3 adım daha")
         XCTAssertEqual(stretchWords(reads, locale: english), "Read 1 file and used 1 tool", "files read once, no rest with two kinds")
-        XCTAssertEqual(stretchWords([call("m", "message_agent", "", .done), reads[0]], locale: english), "Handed over 1 job and read 1 file")
         XCTAssertEqual(stretchWords([thought, call("c", "shell", "npm test", .done)], locale: english), "Ran npm test", "one call says its row")
         XCTAssertEqual(stretchWords([thought], locale: english), "Checking the dates", "the newest heading")
         XCTAssertEqual(stretchWords([thought, thought, thought], locale: turkish), "Düşünce (×3)")
@@ -422,8 +421,8 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertTrue(workLineMoves(.typing))
     }
 
-    /// Item 2760 (the owner's shots of 2026-12-07): a helper's row names who works on it, the bot's name or a plain
-    /// helper's role word, never its provider or model.
+    /// Item 2760 (the owner's shots of 2026-12-07): a helper's row names who works on it, never its provider or model: a
+    /// bot's by its name, a plain helper's by its job (item 4407), said once.
     func testAHelpersRowNamesWhoWorksOnItNeverItsEngine() {
         func helper(_ name: String?) -> HelperView {
             HelperView(
@@ -435,7 +434,8 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(helperName(named), "Sitcom Writer-Director")
         XCTAssertEqual(named.actorId, "agent_scout", "the bot's face")
         let plain: HelperRowFacts = helperRowFacts(helper(nil), stopsAsked: [])
-        XCTAssertEqual(helperName(plain), String(localized: "helper.role", defaultValue: "Helper", comment: "Helper row: who works on a helper that is no bot of the owner's"))
+        XCTAssertEqual(helperName(plain), "Check the launch date")
+        XCTAssertEqual(helperSpokenWords(helperRowLine(plain, agents: [])), "Check the launch date, " + HelperPhase.working.word)
         XCTAssertEqual(plain.actorId, "a", "a plain helper wears its run's face")
         for facts in [named, plain] {
             let said: String = [helperName(facts), facts.title].joined(separator: " ")
@@ -443,21 +443,10 @@ final class ChatWordsTests: XCTestCase {
         }
     }
 
-    /// Item 2896: the Agents sheet of a group chat says how many members work at once, only while two or more do; a member
-    /// that ended, or whose Stop was pressed, is not one of them.
-    func testAGroupChatsAgentsSheetSaysHowManyMembersWorkAtOnce() {
-        func member(_ run: String, _ status: String) -> HelperView {
-            HelperView(
-                runId: run, parentRunId: "lead", threadId: "t\(run)", agentId: "agent_\(run)", agentName: run, title: "Part \(run)", status: status,
-                startedAt: 0, finishedAt: nil, provider: "anthropic", model: "claude-sonnet-5-5", effort: nil, step: nil, blocking: false, stop: "")
-        }
-        XCTAssertNil(membersTogetherWords([]))
-        XCTAssertNil(membersTogetherWords([member("a", "running")]), "one member at work needs no such line")
-        XCTAssertNil(membersTogetherWords([member("a", "running"), member("b", "done")]), "an ended member is not at work")
-        let three: [HelperView] = [member("a", "running"), member("b", "running"), member("c", "queued")]
-        let count: Int = three.count
-        XCTAssertEqual(membersTogetherWords(three), String(localized: "\(count) members are working at the same time", comment: "Agents sheet of a group chat: over the rows, how many of the team's members work at once; the argument is how many"))
-        XCTAssertNil(membersTogetherWords(three, stopsAsked: ["a", "b"]), "members being stopped no longer work")
+    /// Items 2896 and 4407: the line over the helpers says how many work at once, only while two or more do.
+    func testTheLineOverTheHelpersSaysHowManyWork() {
+        XCTAssertNil(helpersAtWorkWords(1), "one helper at work needs no such line")
+        XCTAssertTrue(helpersAtWorkWords(2)?.contains("2") ?? false)
     }
 
     /// Item 1931 and the owner's report of 2026-11-27: only a lasting problem is told, never a reconnection that mends or
@@ -596,7 +585,6 @@ final class ChatWordsTests: XCTestCase {
         for words in [line, callPhrase(HelperStep(tool: "delegate", target: "", line: "", at: 0)), dotToolWords("delegate") ?? ""] + rows {
             for word in banned { XCTAssertFalse(words.lowercased().contains(word), "\(word) in \(words)") }
         }
-        XCTAssertFalse(BackgroundKind.subagent.word.lowercased().contains("subagent"))
     }
 
     /// Item 2025: a new chat's outbox key is never opened as a stream (the daemon would answer 404 and the chat read as
