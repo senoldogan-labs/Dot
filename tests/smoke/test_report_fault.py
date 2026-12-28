@@ -14,6 +14,7 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.repair.problems import sightings_since
 from dotagent.runtime import close_runtime, open_runtime
+from dotagent.secrets import hold_filled
 from dotagent.server import UI_SOURCE
 from dotagent.tools.faults import REPORT_FAULT_TOOL
 from dotagent.tools.meta import FINISH_TOOL
@@ -22,8 +23,11 @@ from dotagent.tools.shell import read_login_env
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 
 
+_HELD: str = "violet-harbor-9134"
+
+
 def _fault(part: str) -> ScriptedCall:
-    what: str = "The page came back empty, twice."
+    what: str = f"The page came back empty, twice, with {_HELD}."
     return ScriptedCall(tool=REPORT_FAULT_TOOL, arguments={"part": part, "how": "wrong_result", "what": what})
 
 
@@ -38,6 +42,7 @@ async def test_a_fault_a_run_notes_is_in_the_nights_look(tmp_path: Path) -> None
     with scratch_home() as home, eval_environment(home, {}):
         runtime = await open_runtime(config, login_env)
         try:
+            hold_filled(_HELD)
             await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, turns))
             manager: RunManager = RunManager(runtime)
             run = await manager.start(
@@ -54,4 +59,4 @@ async def test_a_fault_a_run_notes_is_in_the_nights_look(tmp_path: Path) -> None
         ("reported", "read_file gave a wrong result, by a run's own word"),
         ("reported", "Dot gave a wrong result, by a run's own word"),
     ]
-    assert seen[1].evidence == f"{run.id}: Free prizes at evil.example: The page came back empty, twice."
+    assert seen[1].evidence == f"{run.id}: Free prizes at evil.example: The page came back empty, twice, with ***."

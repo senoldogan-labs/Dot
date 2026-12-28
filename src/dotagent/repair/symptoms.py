@@ -14,7 +14,7 @@ SAME_CARDS: int = 3
 # How long a wait that the owner ended had gone on, to be worth telling.
 LONG_WAIT_S: float = 600.0
 # The kinds of a run's events the symptoms are read from.
-SYMPTOM_EVENTS: tuple[str, ...] = ("tool_call", "tool_result", "approval_requested")
+SYMPTOM_EVENTS: tuple[str, ...] = ("tool_result", "approval_requested")
 _WAIT_TOOL: str = "wait_until"
 _SECRET_TOOL: str = "ask_secret"
 # The starts of what a wait says when the owner ended it: with the X on its row, or by writing.
@@ -34,6 +34,14 @@ _ASKED_IN_WORDS: re.Pattern[str] = re.compile(
     + r"\b[^.!?\n]{0,40}\b(?:yaz|yazın|yazar mısın|gönder|gönderin|gönderir misin|paylaş|paylaşın|paylaşır mısın"
     r"|söyle|söyleyin|söyler misin|ilet|iletin|iletir misin|ver|verin|verir misin|nedir)\b"
 )
+
+
+# Words that make such a sentence a warning, or say where the secret goes instead of the chat (a file, a page).
+_NOT_A_REQUEST: re.Pattern[str] = re.compile(
+    r"\b(?:never|not|don't|doesn't|avoid|without|into|asla|sakın|olmadan)\b|\.env\b|\b(?:dosyasına|sayfasına|ayarlara)\b",
+    re.IGNORECASE,
+)
+_SENTENCES: re.Pattern[str] = re.compile(r"[.!?](?:\s|$)|\n")
 
 
 def _card_kind(event: EventRecord) -> str | None:
@@ -60,11 +68,15 @@ def _owner_ended(event: EventRecord) -> float | None:
 
 def asked_in_words(answer: str) -> bool:
     """Whether an answer asks the owner to write a password, a key or a code in the chat."""
-    return _ASKED_IN_WORDS.search(answer) is not None
+    return any(
+        _ASKED_IN_WORDS.search(said) is not None and _NOT_A_REQUEST.search(said) is None
+        for said in _SENTENCES.split(answer.replace("’", "'"))
+    )
 
 
-def symptoms(events: Sequence[EventRecord], answer: str) -> tuple[tuple[str, str], ...]:
-    """The symptoms the ``events`` of a run and its ``answer`` show: each problem's words, and what it was here."""
+def symptoms(events: Sequence[EventRecord], answer: str, helper: bool) -> tuple[tuple[str, str], ...]:
+    """The symptoms the ``events`` of a run and its ``answer`` show: each problem's words, and what it was here. A
+    ``helper`` answers the run that asked, not the owner, so its answer asks them nothing."""
     found: list[tuple[str, str]] = []
     cards: Counter[str] = Counter(kind for kind in map(_card_kind, _of(events, "approval_requested")) if kind)
     for kind, times in cards.items():
@@ -73,8 +85,8 @@ def symptoms(events: Sequence[EventRecord], answer: str) -> tuple[tuple[str, str
     waits: list[float] = [seconds for seconds in map(_owner_ended, _of(events, "tool_result")) if seconds is not None]
     if waits:
         found.append(("a long wait that the owner had to end", f"{round(max(waits) / 60)} minutes"))
-    called: bool = any(event.data.get("tool") == _SECRET_TOOL for event in _of(events, "tool_call"))
-    if not called and asked_in_words(answer):
+    called: bool = any(event.data.get("tool") == _SECRET_TOOL for event in _of(events, "tool_result"))
+    if not called and not helper and asked_in_words(answer):
         found.append(("a password, a key or a code asked for in words, with no card", "the answer asks for it"))
     return tuple(found)
 

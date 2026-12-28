@@ -214,17 +214,17 @@ def test_what_the_owner_put_up_with_is_read_from_the_runs_record() -> None:
     }
     paid: dict[str, JsonValue] = {"tool": "browser_act", "args": {"kind": "browser_click", "flags": ["financial"]}}
     asked: list[EventRecord] = [_event("approval_requested", card)] * 3
-    assert symptoms(asked, "Done.") == (
+    assert symptoms(asked, "Done.", False) == (
         ("asked the same again and again: browser_act (browser_click, message_send)", "3 cards of one kind"),
     )
-    assert symptoms([*asked[:2], *[_event("approval_requested", paid)] * 4], "Done.") == ()
+    assert symptoms([*asked[:2], *[_event("approval_requested", paid)] * 4], "Done.", False) == ()
 
     def wait(text: str, seconds: float) -> EventRecord:
         return _event("tool_result", {"tool": "wait_until", "ok": True, "text": text, "ran_s": seconds})
 
     ended: str = "The owner wrote while you waited; their message follows this result."
-    assert symptoms([wait(ended, 1320.0)], "") == (("a long wait that the owner had to end", "22 minutes"),)
-    assert symptoms([wait(ended, LONG_WAIT_S - 1), wait("The condition held after 40 min", 2400.0)], "") == ()
+    assert symptoms([wait(ended, 1320.0)], "", False) == (("a long wait that the owner had to end", "22 minutes"),)
+    assert symptoms([wait(ended, LONG_WAIT_S - 1), wait("The condition held after 40 min", 2400.0)], "", False) == ()
 
 
 @pytest.mark.parametrize(
@@ -238,12 +238,17 @@ def test_what_the_owner_put_up_with_is_read_from_the_runs_record() -> None:
         ("Şifreni kimseye verme.", False),
         ("I saved the new password. Tell me if anything else is needed.", False),
         ("The password field was filled from the vault.", False),
+        ("Never share your password with anyone.", False),
+        ("Don’t paste your API key in the chat.", False),
+        ("To set it up, paste your API key into `.env`.", False),
+        ("I could not sign in. Give me the password.", True),
     ],
 )
 def test_an_answer_that_asks_for_a_secret_in_words_is_told_from_one_that_speaks_of_it(answer: str, asks: bool) -> None:
     assert asked_in_words(answer) == asks
-    called: list[EventRecord] = [_event("tool_call", {"tool": "ask_secret"})]
-    assert symptoms(called, answer) == ()
+    called: list[EventRecord] = [_event("tool_result", {"tool": "ask_secret"})]
+    assert symptoms(called, answer, False) == ()
+    assert symptoms([], answer, True) == (), "a helper's answer goes to the run that asked"
 
 
 def test_the_book_counts_and_opens_again_what_came_back() -> None:
