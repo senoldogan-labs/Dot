@@ -381,7 +381,7 @@ private struct HelpersGallery: View {
 private struct GalleryHelpers: View {
     var body: some View {
         ChatHelpers(
-            atWork: helpersAtWork(Samples.helpers(now: .now)), agents: [], stopsAsked: [], open: { _ in }, stop: { _ in }, openAll: {})
+            atWork: helpersAtWork(Samples.helpers(now: .now), stopsAsked: []), agents: [], stopsAsked: [], open: { _ in }, stop: { _ in }, openAll: {})
     }
 }
 

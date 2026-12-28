@@ -158,11 +158,12 @@ final class HandOverTests: XCTestCase {
         let old: HelperView = helper("run_h1", agent: nil, title: "One", status: "running", parent: "run_a", at: 1, ended: nil)
         let done: HelperView = helper("run_h2", agent: nil, title: "Two", status: "done", parent: "run_b", at: 2, ended: 3)
         let new: HelperView = helper("run_h3", agent: "Scout", title: "Three", status: "blocked", parent: "run_b", at: 4, ended: nil)
-        XCTAssertEqual(helpersAtWork([new, done, old]), HelpersAtWork(rows: [old, new], count: 2))
+        XCTAssertEqual(helpersAtWork([new, done, old], stopsAsked: []), HelpersAtWork(rows: [old, new], count: 2))
         let team: [HelperView] = (1...6).map { helper("run_\($0)", agent: "Bot \($0)", title: "Part", status: "queued", parent: "run_a", at: Double(7 - $0), ended: nil) }
-        XCTAssertEqual(helpersAtWork(team).rows.map(\.runId), ["run_6", "run_5", "run_4"])
-        XCTAssertEqual(helpersAtWork(team).count, 6)
-        XCTAssertEqual(helpersAtWork([done]).count, 0)
+        XCTAssertEqual(helpersAtWork(team, stopsAsked: []).rows.map(\.runId), ["run_6", "run_5", "run_4"])
+        XCTAssertEqual(helpersAtWork(team, stopsAsked: []).count, 6)
+        XCTAssertEqual(helpersAtWork([done], stopsAsked: []).count, 0)
+        XCTAssertEqual(helpersAtWork([new, old], stopsAsked: ["run_h1"]), HelpersAtWork(rows: [old, new], count: 1), "one being stopped no longer works")
     }
 
     /// A plain helper's headline is its job, which is not said a second time under it; a bot's is its name over its job.

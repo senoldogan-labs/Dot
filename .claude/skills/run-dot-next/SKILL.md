@@ -42,7 +42,7 @@ A scene name is one of:
 - a chat fixture (`n2-…`): `ChatFixture` in `ios/Next/App/Fixtures.swift`;
 - a settings fixture (`settings-home`, `settings-access`, `settings-mac`, …): `SettingsFixture` in
   `ios/Next/Settings/SettingsFixture.swift`;
-- `chat`, `chat-agents`: the gallery's sample chat.
+- `chat`, `chat-agents`, `chat-background`: the gallery's sample chat.
 
 `LaunchScene.named` in `DotNextApp.swift` is the full list. A name it does not know opens the app normally, which
 for an unpaired simulator is the pairing screen: if that is what you see, the name is wrong. `settings` and

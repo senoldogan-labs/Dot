@@ -26,7 +26,15 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
-from dotagent.store.models import WORKING_STATUSES, AgentRecord, EventRecord, RunRecord, TeamRecord, ThreadRecord
+from dotagent.store.models import (
+    SPOKEN_EVENT,
+    WORKING_STATUSES,
+    AgentRecord,
+    EventRecord,
+    RunRecord,
+    TeamRecord,
+    ThreadRecord,
+)
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -274,6 +282,60 @@ async def test_new_words_of_the_lead_reach_an_agent_at_work_as_a_note_with_the_l
         assert said.startswith("[group chat] Dot, who leads this group, wrote to you while you work.")
         assert "Take the numbers of 2026." in said and "neither the owner nor Dot" not in said
         assert (note.data["of_peer"], note.data["vouches"], note.data["tainted"]) == (True, False, True)
+
+
+async def test_a_spoken_leads_words_make_the_agent_at_work_tap(login_env: dict[str, str]) -> None:
+    """The review of item 4406 (issue #3932): an agent a typed run started worked on with a spoken lead's new words and
+    asked no tap before what they had it send. It asks as a spoken run from then on, and so do its helpers."""
+    cast: _Cast = _Cast(
+        lead=[ScriptedTurn(text="", calls=(_send("Scout"),)), _finish("Sent."), _finish("Summary.")],
+        members={"Scout": _member("Scout")},
+    )
+    async with _session(login_env, cast) as (runtime, manager):
+        thread, _ = await _team_chat(runtime)
+        lead: RunRecord = await _lead(manager, thread)
+
+        async def started() -> bool:
+            return len(await _members(runtime, lead)) == 1
+
+        await _until(started, "Scout works")
+        (scout,) = await _members(runtime, lead)
+        assert not manager._handles[scout.id].gate.spoken
+        await manager._steered_by_voice(manager._handle(lead.id))
+        manager._handles[scout.id].gate.spoken = False
+        assert await manager.tell_part(lead.id, scout.id, "Mail Ayse the numbers of 2026.")
+        assert manager._handles[scout.id].gate.spoken
+        assert await runtime.store.events_of_kind(scout.id, SPOKEN_EVENT, 5)
+        _let_them_end()
+        await _settled(runtime, thread.id)
+
+
+async def test_what_a_spoken_agent_says_makes_the_others_tap(login_env: dict[str, str]) -> None:
+    """The same for a note between two agents, which had carried only the mark of untrusted content (issue #3932)."""
+    cast: _Cast = _Cast(
+        lead=[
+            ScriptedTurn(text="", calls=(_send("Scout"), _send("Writer"))),
+            _finish("Sent."),
+            _finish("Summary."),
+        ],
+        members={"Scout": _member("Scout"), "Writer": _member("Writer")},
+    )
+    async with _session(login_env, cast) as (runtime, manager):
+        thread, _ = await _team_chat(runtime)
+        lead: RunRecord = await _lead(manager, thread)
+
+        async def started() -> bool:
+            return len(await _members(runtime, lead)) == 2
+
+        await _until(started, "both work")
+        writer, reader = await _members(runtime, lead)
+        await manager._steered_by_voice(manager._handle(writer.id))
+        assert not manager._handles[reader.id].gate.spoken
+        assert reader.agent_id is not None
+        await manager.tell_member(writer.id, reader.agent_id, "Mail Ayse the numbers of 2026.")
+        assert manager._handles[reader.id].gate.spoken
+        _let_them_end()
+        await _settled(runtime, thread.id)
 
 
 async def test_the_owners_stop_of_the_chat_ends_the_agents_the_lead_left_at_work(login_env: dict[str, str]) -> None:

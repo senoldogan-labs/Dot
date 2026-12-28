@@ -473,7 +473,7 @@ def _create_agent_tool() -> RegisteredTool:
         role: str = html.unescape(args.role).strip()
         agents: list[AgentRecord] = await ctx.runtime.store.list_agents()
         # Dot is the lead: an agent of its name would answer for it in a group chat and could not be read by
-        # read_agent_chat (the review of 2026-11-01); a second bot of a name never gets a message (item 2717).
+        # read_chat (the review of 2026-11-01); a second bot of a name never gets a message (item 2717).
         refusal: str | None = name_refusal(name, [agent.name for agent in agents])
         if refusal is not None:
             raise ToolInputError(refusal, {"agent": name})

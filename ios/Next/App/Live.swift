@@ -1616,7 +1616,7 @@ struct LiveAgentsSheet: View {
                     title: String(localized: "No helpers", comment: "Helpers sheet empty state: the chat started no helper"), systemImage: "person.2",
                     detail: String(localized: "Helpers Dot starts for this chat show here.", comment: "Helpers sheet empty state detail"), actionTitle: nil, action: {})
             } else {
-                SheetCard(header: helpersAtWorkWords(helpersAtWork(helpers).count)) {
+                SheetCard(header: helpersAtWorkWords(helpersAtWork(helpers, stopsAsked: stopping).count)) {
                     ForEach(helpers, id: \.runId) { helper in
                         HelperSheetRow(
                             line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: stopping), agents: model.agents),

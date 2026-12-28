@@ -1053,6 +1053,13 @@ def _enters[**P, R](
     return entered
 
 
+def _asks_less(reader: RunHandle, writer: RunHandle) -> bool:
+    """Whether ``reader`` asks the owner less than ``writer`` does now: a note would have it do unasked what the writer
+    asks first."""
+    order: tuple[ApprovalMode, ...] = APPROVALS_STRICTEST_FIRST
+    return order.index(reader.gate.approval_mode_now()) > order.index(writer.gate.approval_mode_now())
+
+
 class RunManager:
     """Owns the live runs of one process. At most ``max_concurrent_runs`` execute at the same time (0: any number).
 
@@ -3361,14 +3368,17 @@ class RunManager:
         except asyncio.QueueShutDown as exc:
             raise RunConflict("the run is not active", {"run_id": run_id}) from exc
 
-    def peer_note(self, run_id: str, text: str, taints: bool) -> None:
-        """Hand the running agent ``run_id`` a note from another agent of its group chat (item 2895), which it reads
-        before its next step as it reads a steer, and a run about to end reads first (:meth:`RunInbox.asks`). It is
-        Dot's words around an agent's, which no one's instruction: it clears no mark and says nothing to the reviewer,
-        and it never cuts a model call short, so that two agents writing to each other do not abort each other's
-        calls. ``taints`` marks the reading run when the writer read content third parties can author. Refused like a
-        steer to a run that has ended."""
+    async def peer_note(self, writer_run_id: str, run_id: str, text: str, taints: bool) -> None:
+        """Hand the running agent ``run_id`` a note of the run ``writer_run_id`` of its group chat (item 2895), which it
+        reads before its next step as it reads a steer, and a run about to end reads first (:meth:`RunInbox.asks`). It
+        is Dot's words around an agent's, which no one's instruction: it clears no mark and says nothing to the
+        reviewer, and it never cuts a model call short, so that two agents writing to each other do not abort each
+        other's calls. ``taints`` marks the reading run when the writer read content third parties can author. A writer
+        that asks as a run started by voice carries spoken words on, so its reader asks as one from then on, as the
+        reader of :meth:`note_chat` does (issue #3932). Refused like a steer to a run that has ended."""
         handle: RunHandle = self._handle(run_id)
+        if await self._marked_spoken(writer_run_id):
+            await self._steered_by_voice(handle)
         try:
             handle.inbox.put_nowait(
                 UserInput(
@@ -3434,7 +3444,7 @@ class RunManager:
             raise RunConflict(refusal, {"run_id": from_run_id, "agent": names})
         writer: str = (await store.get_agent(sender.agent_id)).name
         tainted: bool = (held := self._handles.get(from_run_id)) is not None and held.gate.tainted
-        self.peer_note(target.id, message_note(writer, text), tainted)
+        await self.peer_note(from_run_id, target.id, message_note(writer, text), tainted)
         self._peers.sent(from_run_id, to_agent_id, target.id)
         log.info("agent_told", run_id=from_run_id, to_run_id=target.id, chat_id=member[0])
 
@@ -3443,7 +3453,12 @@ class RunManager:
         at work on a part it sent (item 4406): the lead's own words (:func:`lead_note`), read before the agent's next
         step and marked as the lead is. Whether it reached the run: ``False`` when that run has ended or ends. A
         message that says nothing (:func:`is_chatter`), or one to a run that has taken in the most notes, is refused
-        with a ``RunConflict``; the lead's own messages are not counted, as no agent answers one."""
+        with a ``RunConflict``; the lead's own messages are not counted, as no agent answers one. So is one to an agent
+        that asks the owner less than the lead does now: it would do unasked what the lead asks first."""
+        lead: RunHandle = self._handle(from_run_id)
+        agent: RunHandle | None = self._handles.get(to_run_id)
+        if agent is None:
+            return False
         if is_chatter(text):
             raise RunConflict("that message says nothing the agent lacks: write what it needs", {"run_id": to_run_id})
         if not self._peers.has_room(to_run_id):
@@ -3452,8 +3467,14 @@ class RunManager:
                 "send the rest as its next part",
                 {"run_id": to_run_id},
             )
+        if _asks_less(agent, lead):
+            raise RunConflict(
+                "that agent began under looser approvals than this run's, so it would do unasked what this run asks "
+                "first: wait for its reply, which comes as a note, and send the rest as its next part",
+                {"run_id": to_run_id},
+            )
         try:
-            self.peer_note(to_run_id, lead_note(text), self._handle(from_run_id).gate.tainted)
+            await self.peer_note(from_run_id, to_run_id, lead_note(text), lead.gate.tainted)
         except RunConflict:
             return False
         self._peers.took(to_run_id)
@@ -3474,7 +3495,7 @@ class RunManager:
             if not self._peers.has_room(other.id):
                 continue
             try:
-                self.peer_note(other.id, note, tainted)
+                await self.peer_note(run.id, other.id, note, tainted)
             except RunConflict:
                 continue
             self._peers.took(other.id)
@@ -3526,7 +3547,7 @@ class RunManager:
             return None
         asks: ApprovalMode = sender.gate.approval_mode_now()
         reader_asks: ApprovalMode = target.gate.approval_mode_now()
-        if APPROVALS_STRICTEST_FIRST.index(reader_asks) > APPROVALS_STRICTEST_FIRST.index(asks):
+        if _asks_less(target, sender):
             raise PolicyDenied(
                 f"the run at work in that chat works in {reader_asks}, which asks you less than this run's {asks}: a "
                 "note would have it do unasked what this run asks first. Say it in this chat instead",

@@ -938,7 +938,7 @@ struct ChatScreen: View {
         let windowed: ArraySlice<TranscriptBlock> = (finding == nil ? window : .all).drawn(drawn.blocks)
         let hidden: Bool = windowed.count < drawn.blocks.count
         // A helper at work is drawn once, as its row under the chat (item 4407): a block of its call alone gives way.
-        let atWork: HelpersAtWork = helpersAtWork(helpers)
+        let atWork: HelpersAtWork = helpersAtWork(helpers, stopsAsked: stoppedHelpers)
         let underChat: Set<String> = Set(atWork.rows.map(\.runId))
         let blocks: [TranscriptBlock] = windowed.filter { !$0.standsUnderChat(underChat) }
         let ids: [String] = blocks.map(\.id)
@@ -2192,7 +2192,7 @@ struct ChatScreen: View {
     private var headerPanels: HeaderPanels {
         HeaderPanels(
             plan: newestPlan.map { PlanProgress(steps: $0.steps, runState: $0.state) },
-            helpersAtWork: helpersAtWork(helpers).count,
+            helpersAtWork: helpersAtWork(helpers, stopsAsked: stoppedHelpers).count,
             openPlan: { panel = .plan }, openHelpers: { panel = .agents }, openGallery: { panel = .gallery }, openFiles: { panel = .inspector },
             around: AroundChat(
                 chats: chatsAttention, wearsDot: chatsMarked || (!drawsNoTaskCount && tasksMarkMenu(view?.tasks, open: thread)),

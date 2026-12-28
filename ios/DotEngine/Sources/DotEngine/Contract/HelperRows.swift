@@ -62,7 +62,8 @@ public func helperRowFacts(_ helper: HelperView, stopsAsked: Set<String>) -> Hel
         title: helper.shortTitle, phase: phase, startedAt: started, endedAt: ended, step: read.isLive ? helper.step : nil)
 }
 
-/// The helpers of a chat at work, as they stand under it (item 4407): the rows drawn and how many work in all.
+/// The helpers of a chat at work, as they stand under it (item 4407): the rows drawn, and how many work in all, but
+/// for those being stopped.
 public struct HelpersAtWork: Sendable, Equatable {
     public let rows: [HelperView]
     public let count: Int
@@ -73,10 +74,11 @@ public struct HelpersAtWork: Sendable, Equatable {
 public let mostHelperRows: Int = 3
 
 /// The helpers among a chat's `helpers` that work, whichever run asked for them and whether or not one works now. The
-/// first to begin stand, so that a row keeps its place until its own helper ends. Pure.
-public func helpersAtWork(_ helpers: [HelperView]) -> HelpersAtWork {
+/// first to begin stand, so that a row keeps its place until its own helper ends. One whose Stop the owner pressed
+/// (`stopsAsked` holds its run) keeps its row, which says so, and is counted no more. Pure.
+public func helpersAtWork(_ helpers: [HelperView], stopsAsked: Set<String>) -> HelpersAtWork {
     let working: [HelperView] = helpers.filter { helperPhase($0.status).isLive }.sorted { ($0.startedAt, $0.runId) < ($1.startedAt, $1.runId) }
-    return HelpersAtWork(rows: Array(working.prefix(mostHelperRows)), count: working.count)
+    return HelpersAtWork(rows: Array(working.prefix(mostHelperRows)), count: working.count { !stopsAsked.contains($0.runId) })
 }
 
 /// Who works on `helper` by name (item 2760): the bot's name the daemon sent with it (its `run_queued`'s `agent_name`,
