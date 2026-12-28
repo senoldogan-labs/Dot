@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from dotagent.agent.human_checks import CheckToPass, LeftCheck
+from dotagent.config import ResumeMode
 from dotagent.policy.payment_allow import PaymentAllowance
 from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo, ApprovalMode
@@ -124,6 +125,10 @@ class Spawner(Protocol):
     def answers_reach_runs(self) -> bool:
         """Whether the user's answer to a question a run left reaches the run while it works (item 508): true in the
         daemon, false in a ``dotx`` command, whose runs no other process steers."""
+        ...
+
+    def resume_mode(self) -> ResumeMode:
+        """Whether Dot goes on by itself with a run that ended short of its goal, as the owner last set it."""
         ...
 
     @property

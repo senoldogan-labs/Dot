@@ -102,8 +102,9 @@ from dotagent.agent.loop import (
     uncalled_finish,
 )
 from dotagent.agent.narration import SameCall, opencode_call, tell_call
+from dotagent.agent.plan import PLAN_EVENT, plan_event_data
 from dotagent.agent.prompt import PromptInputs, PromptSection, prompt_sections
-from dotagent.agent.resume import steps_not_held_note
+from dotagent.agent.resume import RESUMED_EVENT, resumed_event_data, steps_not_held_note
 from dotagent.agent.streammask import STREAM_WINDOW_S, StreamMask, delta_event, said_in_harness
 from dotagent.browser.safety import UrlVerdict, browser_host, check_url, host_matches, url_flags
 from dotagent.browser.snapshot import fence_untrusted
@@ -114,6 +115,7 @@ from dotagent.core.errors import (
     HandedOff,
     JsonParseError,
     OpenCodeError,
+    OpenCodeLimitError,
     PolicyDenied,
     RunCancelled,
     ToolInputError,
@@ -297,6 +299,10 @@ FREE_TIER_REFUSED: str = (
 )
 
 
+# The type OpenCode gives the error of a free model whose free use is spent (seen 2026-12-24, HTTP 429).
+_FREE_USE_SPENT: str = "provider.free-limit"
+
+
 def _chat_path(thread_id: str) -> Path:
     return opencode_dir() / "chats" / f"{thread_id}.json"
 
@@ -322,10 +328,12 @@ def free_tier_refused(error: JsonObject) -> bool:
 
 
 def agent_failed(text: str, error: JsonObject) -> OpenCodeError:
-    """The error that ends a run whose agent failed: Zen's free tier's refusal said as what it is, anything else in
-    OpenCode's words."""
+    """The error that ends a run whose agent failed: Zen's free tier's refusal said as what it is, the end of its free
+    use as an error of its own (item 4365), anything else in OpenCode's words."""
     if free_tier_refused(error):
         return OpenCodeError(FREE_TIER_REFUSED, {"error": error})
+    if get_str(error, "type") == _FREE_USE_SPENT:
+        return OpenCodeLimitError(f"OpenCode's agent failed: {text}", {"error": error})
     return OpenCodeError(f"OpenCode's agent failed: {text}", {"error": error})
 
 
@@ -1435,14 +1443,26 @@ def _without_browser(runtime: Runtime, tools: ToolRegistry) -> ToolRegistry:
     return ToolRegistry(tools={name: tool for name, tool in tools.tools.items() if group_of(name) != BROWSER_GROUP})
 
 
+async def _emit_opening(agent: AgentRun) -> None:
+    """Emit the opening events of ``agent``'s run before OpenCode's server and session start: the run it goes on from
+    with its plan, as the other ways do (item 4365), and what the message came with, which stands under it at once
+    (item 967)."""
+    runtime: Runtime = agent.runtime
+    run_id: str = agent.run.id
+    if agent.opening.resumed is not None:
+        await runtime.bus.emit(run_id, RESUMED_EVENT, resumed_event_data(agent.opening.resumed), True)
+        if agent.opening.resumed.plan.steps:
+            await runtime.bus.emit(run_id, PLAN_EVENT, plan_event_data(agent.opening.resumed.plan), True)
+    if agent.opening.files:
+        await runtime.bus.emit(run_id, ATTACHMENTS_EVENT, {"files": attachment_summary(agent.opening.files)}, True)
+
+
 async def run_in_opencode(agent: AgentRun) -> RunOutcome:
     """Run ``agent``'s run as OpenCode's own agent (module docstring)."""
     started: float = time.monotonic()
     runtime: Runtime = agent.runtime
     run = agent.run
-    # What the message came with stands under it at once (item 967), before OpenCode's server and session start.
-    if agent.opening.files:
-        await runtime.bus.emit(run.id, ATTACHMENTS_EVENT, {"files": attachment_summary(agent.opening.files)}, True)
+    await _emit_opening(agent)
     ref: ModelRef = parse_model_ref(run.model)
     provider: OpenCodeProvider = await _server_of(runtime, ref)
     # The agent works in the sandbox of the run's commands, a server of its own (item 677): outside yolo, and in every

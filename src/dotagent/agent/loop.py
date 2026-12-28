@@ -259,6 +259,7 @@ from dotagent.agent.scaffold import (
     surface_for,
     surface_for_tools,
 )
+from dotagent.agent.standby_programs import next_program
 from dotagent.agent.stepmodel import (
     STEP_ROUTE_FAILED_EVENT,
     STEP_ROUTED_EVENT,
@@ -4076,7 +4077,8 @@ async def _to_standby(
 
     ``None`` when ``error`` says nothing about the model being unable to answer, or when no standby model is left that
     is available (each one the run has not worked on lacks its key, is paused, or is OpenCode's agent or the Claude
-    plan, which take no step of Dot's: item 1124): the run then ends with ``error``. A
+    plan, which take no step of Dot's: item 1124): the run then ends with ``error``, and a task of the owner's goes on
+    there as a run of its own (item 4365). A
     standby model that cannot take the run over (:func:`_fitted`) is passed over; when every available one is, the
     run fails with a :class:`ConfigError` whose message, the run's result, says why for each."""
     runtime: Runtime = agent.runtime
@@ -4710,6 +4712,15 @@ def _wait_budget(
     return left_s, _WaitState(unreachable_since=unreachable_since, spent_since=spent_since, asked_again=asked_again)
 
 
+async def _goes_elsewhere(agent: AgentRun) -> bool:
+    """Whether the run ends once its model is spent, rather than wait, as another run takes its work: the push asks the
+    next model of ``[code_review]`` after a review's run, and a task of the owner's goes on on a standby that works in
+    its own program (item 4365)."""
+    if await agent.runtime.store.of_a_review(agent.run):
+        return True
+    return await next_program(agent.runtime, agent.run, agent.spawner.resume_mode()) is not None
+
+
 async def _wait_unreachable_model(
     agent: AgentRun,
     ref: ModelRef,
@@ -4720,12 +4731,11 @@ async def _wait_unreachable_model(
     state: _WaitState | None,
 ) -> _WaitState:
     """Wait through a spent quota or lost connection, but not for a standby that never took the step, nor for the quota
-    or rate of a review's model or of its helpers': the push asks the next model of ``[code_review]`` once this one
-    ends."""
+    or rate of a run that ends for another to go on (:func:`_goes_elsewhere`)."""
     if state is None:
         raise error
     spent: str | None = _spent(error)
-    if spent is not None and await agent.runtime.store.of_a_review(agent.run):
+    if spent is not None and await _goes_elsewhere(agent):
         raise error
     if not (spent is not None or _connection_broke(error)):
         raise error

@@ -94,7 +94,9 @@ helpers = []
 # rate-limit or key error, a refused access (HTTP 403, or OpenRouter's 404 for a model its privacy settings leave no
 # provider of), a missing key, a stop by its service's content filter, or replies that stay empty (item 1889). Without one
 # that can take the run over such an error ends the run. A model that declines the task is not moved from: the run ends
-# with its words and the owner restarts it on a model they pick (item 1889). Set in this file only.
+# with its words and the owner restarts it on a model they pick (item 1889). One that works whole runs in its own program
+# ("claude_code:sonnet", an OpenCode model) goes on with a task of the owner's as a run of its own, once the credits,
+# window, quota or rate of the task's model are spent (item 4365). Set in this file only.
 standby = []
 # A model that answered with such an error is left out of the helpers and the standby models for the time its provider
 # named (at most a day), or for this many seconds (at most 86400); a call it answers, or a new key, ends that.

@@ -27,7 +27,7 @@ MODEL_SWITCHED_EVENT: str = "model_switched"
 # schedule keeps the new one (item 1307).
 SCHEDULE_EFFORT_EVENT: str = "schedule_effort_changed"
 _NO_KEY: str = "no key"
-# Why OpenCode's agent and the Claude plan stand by for nothing: each works a whole run in its own program, and no step
+# Why OpenCode's agent and the Claude plan take over no step: each works a whole run in its own program, and no step
 # of Dot's own loop can be asked of it (llm/types.py WHOLE_RUN_AGENTS).
 _WHOLE_RUN: str = "it works whole runs only, and cannot take over a step"
 

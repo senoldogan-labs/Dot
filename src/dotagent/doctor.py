@@ -81,7 +81,7 @@ from dotagent.llm.ollama import RETIRED, OllamaProvider, Retirement
 from dotagent.llm.opencode_go import GoUsage, OpenCodeGoProvider
 from dotagent.llm.openrouter import KeyStatus, OpenRouterProvider, listed_id
 from dotagent.llm.router import ModelRef, ModelRouter, parse_model_ref
-from dotagent.llm.types import ChatProvider, ModelInfo
+from dotagent.llm.types import WHOLE_RUN_AGENTS, ChatProvider, ModelInfo
 from dotagent.mcp.builtin import builtin_servers, switch_of, web_research_installed
 from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.types import LeftOutTool
@@ -288,10 +288,12 @@ async def _models_row(
     router: ModelRouter,
     served: Mapping[str, Served],
     down: Mapping[str, str],
+    programs: Mapping[str, CheckResult],
 ) -> CheckResult:
     """Each helper or standby model and whether it can answer: its provider has a key and serves it to that key, as
     :func:`_check_model` checks a model (the pauses of the running daemon are not seen from here). One that cannot
-    answer is worth a warning, never a failure."""
+    answer is worth a warning, never a failure. ``programs`` are the rows of the programs, by provider, in which a
+    standby goes on with a task as a run of its own (item 4365); a helper is none."""
     if not models:
         return _result(name, True, False, f"none ({setting} is empty)")
     try:
@@ -304,8 +306,14 @@ async def _models_row(
     states: dict[str, str] = {
         model: f"{model} ready" if check.ok else check.detail for model, check in checks.items()
     } | {entry.model: unavailable_text(entry, time.time()) for entry in roster.unavailable}
+    ready: bool = any(check.ok for check in checks.values())
+    for model in states:
+        row: CheckResult | None = programs.get(parse_model_ref(model).provider)
+        if row is not None:
+            states[model] = f"{model} goes on with a task as a run of its own" if row.ok else f"{model}: {row.detail}"
+            ready = ready or row.ok
     in_order: list[str] = [states[label] for label in dict.fromkeys(parse_model_ref(model).label for model in models)]
-    return _result(name, any(check.ok for check in checks.values()), False, "; ".join(in_order))
+    return _result(name, ready, False, "; ".join(in_order))
 
 
 def _has_secret(variable: str) -> bool:
@@ -405,6 +413,22 @@ async def _opencode_row(config: AppConfig, required: bool) -> CheckResult:
         return _result("opencode", False, required, exc.message)
     refused: str | None = refusal(program, said)
     return _result("opencode", refused is None, required, refused or f"{program}: {said.strip()}")
+
+
+def whole_run_program(model: str) -> bool:
+    """Whether ``model`` works whole runs in a program of its own."""
+    return model.partition(":")[0] in WHOLE_RUN_AGENTS
+
+
+async def _standby_programs(config: AppConfig) -> dict[str, CheckResult]:
+    """The rows of the programs ``[models] standby`` counts on, by provider: a missing one is no pass here."""
+    named: set[str] = {model.partition(":")[0] for model in config.models.standby}
+    programs: dict[str, CheckResult] = {}
+    if "claude_code" in named:
+        programs["claude_code"] = await _claude_code_row(config, True)
+    if "opencode" in named:
+        programs["opencode"] = await _opencode_row(config, True)
+    return programs
 
 
 def _antigravity_login_row(config: AntigravityConfig, required: bool) -> CheckResult:
@@ -1145,11 +1169,12 @@ async def _service_checks(config: AppConfig) -> list[CheckResult]:
         results.append(await _opencode_row(config, "opencode" in used))
         results.append(await _check_memory(router, config, down))
         results.append(await _main_row(router, config.models.main, served, down))
-        for name, setting, models in (
-            ("helpers", "[models] helpers", config.models.helpers),
-            ("standby", "[models] standby", config.models.standby),
+        programs: dict[str, CheckResult] = await _standby_programs(config)
+        for name, setting, models, whole in (
+            ("helpers", "[models] helpers", config.models.helpers, {}),
+            ("standby", "[models] standby", config.models.standby, programs),
         ):
-            results.append(await _models_row(name, setting, models, config.providers, router, served, down))
+            results.append(await _models_row(name, setting, models, config.providers, router, served, down, whole))
         # Last of the model rows: a retirement is learned from the answer a model gets, so the rows of the main
         # model, helpers and standby too, are asked before it is read (item 1309).
         results.extend(_retired_rows(config))
@@ -1201,6 +1226,8 @@ def _waiting_limits(config: AppConfig) -> tuple[tuple[str, float], ...]:
         ("openrouter api", _PROBE_TIMEOUT_S),
         ("claude code version", VERSION_TIMEOUT_S),
         ("opencode version", VERSION_TIMEOUT_S),
+        # The programs a standby works in are asked for their versions again (_standby_programs).
+        *(("standby program", VERSION_TIMEOUT_S) for model in config.models.standby if whole_run_program(model)),
         ("memory", _PROBE_TIMEOUT_S),
         *(("model row", _PROBE_TIMEOUT_S) for _ in range(model_rows)),
     )
