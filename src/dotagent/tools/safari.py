@@ -1,6 +1,10 @@
-"""The owner's own Safari, driven like Dot's Chrome (item 1959): a page read as elements with refs and its text, and a
-batch of steps on those refs, run in the page through Safari's ``do JavaScript`` rather than with the Mac's pointer and
-keyboard. The tab keeps the owner's session: their signed-in sites, Safari's AutoFill and Keychain.
+"""The owner's own Safari, driven like Dot's Chrome (item 1959): a page read as elements with refs and its text, a
+batch of steps on those refs, and a script of the run's (item 4377), run in the page through Safari's ``do JavaScript``
+rather than with the Mac's pointer and keyboard. The tab keeps the owner's session: their signed-in sites, Safari's
+AutoFill and Keychain.
+
+A script is judged as ``browser_eval``'s is, stays off a page that holds a secret field as that one does, and runs
+behind Dot's payment guard (:mod:`dotagent.safari.eval_script`), so a press it makes on a control that pays is stopped.
 
 A batch is judged as ``browser_act``'s is, by the same function (:func:`dotagent.tools.browser.judge_batch`) on the
 elements of the chat's latest read: the same flags (a payment, a message sent, a public post, a credential) and the
@@ -19,12 +23,14 @@ from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from dotagent.browser.driver import SCRIPT_VALUE_CHARS, session_values
 from dotagent.browser.network import HIDDEN, hidden_address
-from dotagent.browser.render import describe_step
+from dotagent.browser.render import describe_step, render_script_run
 from dotagent.browser.safety import (
     UrlVerdict,
     assess_step,
     check_browser_url,
+    hides_secrets,
     keys_go_to,
     secret_field_flag,
     secret_field_label,
@@ -32,13 +38,15 @@ from dotagent.browser.safety import (
     submits_field,
     url_flags,
 )
+from dotagent.browser.session import same_page_origin
 from dotagent.browser.snapshot import fence_untrusted
-from dotagent.browser.types import SecretKind, Step
+from dotagent.browser.types import ScriptRun, SecretKind, Step
 from dotagent.config import AppConfig
 from dotagent.core.errors import (
     ApprovalNoted,
     ApprovalParked,
     ApprovalRejected,
+    DotError,
     HandedOff,
     PolicyDenied,
     ToolExecutionError,
@@ -69,6 +77,7 @@ from dotagent.tools.base import (
     RegisteredTool,
     ToolArgs,
     ToolResult,
+    fail,
     make_reviewed_tool,
     make_tool,
     mark_untrusted,
@@ -84,6 +93,7 @@ from dotagent.vault.cards import luhn_ok
 SAFARI_OPEN_TOOL: str = "safari_open"
 SAFARI_READ_TOOL: str = "safari_read"
 SAFARI_ACT_TOOL: str = "safari_act"
+SAFARI_EVAL_TOOL: str = "safari_eval"
 _NONCE_BYTES: int = 8
 _TIMEOUT_S: float = 120.0
 # The time a batch starts steps in: a step may wait for its page to settle and for its expect_text, so the steps left
@@ -100,6 +110,12 @@ _NAME_CHARS: int = 100
 _VALUE_CHARS: int = 120
 _OPTIONS_SHOWN: int = 12
 _SUMMARY_CHARS: int = 240
+# safari_eval (item 4377): the wait for a script's value, by default and at most, inside the call's timeout, the longest
+# script it takes and how much of it the summary of the action shows.
+_DEFAULT_SCRIPT_S: float = 30.0
+_MAX_SCRIPT_S: float = 60.0
+_SCRIPT_CHARS: int = 100_000
+_SCRIPT_SUMMARY_CHARS: int = 160
 # How long a step's expect_text is looked for after the step.
 _EXPECT_WAIT_S: float = 8.0
 # The text a settle compares, and the new lines of text a changed page shows at most.
@@ -118,11 +134,6 @@ _FIELDS: frozenset[str] = frozenset(
 _CARD_DIGITS: range = range(13, 20)
 # The steps after which the page may have moved: a page that went to another address takes the batch's refs with it.
 _MOVING: frozenset[str] = frozenset({"click", "press", "check", "uncheck"})
-_REF_HELP: str = (
-    "Refs (s12) come from your latest safari_read of this chat's Safari tab and stay valid while the page shows the "
-    "same document."
-)
-
 type SafariAction = Literal["click", "fill", "select", "check", "uncheck", "press", "scroll_into_view"]
 
 
@@ -178,6 +189,20 @@ class ActArgs(ToolArgs):
             "In order: every step you can predict. Stops at the first failure or when the "
             "page moves to another address."
         ),
+    )
+
+
+class ScriptArgs(ToolArgs):
+    script: str = Field(
+        min_length=1,
+        max_length=_SCRIPT_CHARS,
+        description="An expression or a function, async too. Return plain data, not DOM nodes.",
+    )
+    timeout_s: float | None = Field(
+        default=None,
+        ge=1,
+        le=_MAX_SCRIPT_S,
+        description="Seconds to wait for the value (default 30); the script runs on after it.",
     )
 
 
@@ -451,6 +476,12 @@ def _observe(summary: str, target: str) -> ActionInfo:
     return ActionInfo(tool=SAFARI_READ_TOOL, kind="browser_read", risk="safe", summary=summary, target=target, flags=())
 
 
+def _held_back(text: str, ctx: ToolContext) -> str:
+    """``text`` without what no result of the chat shows: a cookie a script of its could read, written into the page
+    since (item 533), as the browser's tools hold it back."""
+    return ctx.browser.held_back(ctx.thread_id, text)
+
+
 def _checks(step: SafariStep, answer: StepAnswer) -> tuple[OutcomeCheck, ...]:
     """What Dot saw of a step's effect in the page: a field that holds what was written, a box ticked as asked."""
     if answer.verified is None or step.action not in ("fill", "select", "check", "uncheck"):
@@ -535,9 +566,9 @@ def _report(step: SafariStep, item: PageElement | None) -> str:
 
 def build_safari_tools() -> tuple[RegisteredTool, ...]:
     """The tools of the owner's Safari, sharing the runtime's view of each chat's tab (``runtime.safari``)."""
-    # A read brings no window forward and takes no hold; an open makes its tab current and a step focuses and
-    # presses in the page, so those two are planned input (item 3773), as browser_act and desktop_act are.
-    return (planned_input(_open_tool()), _read_tool(), planned_input(_act_tool()))
+    # A read brings no window forward and takes no hold; an open makes its tab current and a step or a script focuses
+    # and presses in the page, so those are planned input (item 3773), as browser_act and desktop_act are.
+    return (planned_input(_open_tool()), _read_tool(), planned_input(_act_tool()), planned_input(_eval_tool()))
 
 
 def _open_tool() -> RegisteredTool:
@@ -556,7 +587,7 @@ def _open_tool() -> RegisteredTool:
         url: str = checked_url(args.url, ctx.runtime.config)
         await ctx.runtime.safari.open(ctx.thread_id, url, args.new_window, _rule(ctx))
         read: PageRead = await ctx.runtime.safari.read(ctx.thread_id, _READ_LIMIT, _TEXT_CHARS, _rule(ctx))
-        return mark_untrusted(ok(render_read(read, _address(ctx), None, _budget(ctx))))
+        return mark_untrusted(ok(_held_back(render_read(read, _address(ctx), None, _budget(ctx)), ctx)))
 
     return make_tool(
         name=SAFARI_OPEN_TOOL,
@@ -564,7 +595,7 @@ def _open_tool() -> RegisteredTool:
             "Open an address in the owner's own Safari, where they are signed in and Safari's AutoFill holds their "
             "passwords, and return the page as elements with refs and its text. The first open of a chat takes a new "
             "window, which later opens load again; a tab of the owner's is never loaded over. Use Safari when the "
-            "owner's session or Safari itself is needed; Dot's Chrome otherwise. " + _REF_HELP
+            "owner's session or Safari itself is needed; Dot's Chrome otherwise."
         ),
         args_model=OpenArgs,
         modes=ALL_MODES,
@@ -590,7 +621,7 @@ def _read_tool() -> RegisteredTool:
                 ctx.runtime.safari.leave(ctx.thread_id)
                 raise ToolExecutionError("another page came to the front of Safari meanwhile: read it again", {})
         read: PageRead = await ctx.runtime.safari.read(ctx.thread_id, _READ_LIMIT, _TEXT_CHARS, _rule(ctx))
-        return mark_untrusted(ok(render_read(read, _address(ctx), args.query, _budget(ctx))))
+        return mark_untrusted(ok(_held_back(render_read(read, _address(ctx), args.query, _budget(ctx)), ctx)))
 
     return make_reviewed_tool(
         name=SAFARI_READ_TOOL,
@@ -837,7 +868,7 @@ async def _act_result(batch: _Planned, reports: list[StepReport], asks_until: fl
         url=page.url,
         body="\n".join(line for line in (*steps, page.body) if line),
     )
-    return mark_untrusted(ok(_fenced(shown)).model_copy(update={"tally": tally}))
+    return mark_untrusted(ok(_held_back(_fenced(shown), ctx)).model_copy(update={"tally": tally}))
 
 
 def _act_tool() -> RegisteredTool:
@@ -907,3 +938,80 @@ def _act_tool() -> RegisteredTool:
         classify=classify,
         run=run,
     )
+
+
+def _eval_tool() -> RegisteredTool:
+    async def classify(args: ScriptArgs, ctx: ToolContext) -> ActionInfo:
+        pin: TabPin | None = ctx.runtime.safari.pinned(ctx.thread_id)
+        if pin is None:
+            raise ToolInputError(
+                "This chat has no Safari tab yet: open a page with safari_open, or read the one in front with "
+                "safari_read",
+                {},
+            )
+        # Judged as browser_eval is: medium, since no pattern tells what a script does from its text, and the rules and
+        # the review read the whole of it (item 985).
+        shown: str = clipped(args.script, _SCRIPT_SUMMARY_CHARS)
+        return ActionInfo(
+            tool=SAFARI_EVAL_TOOL,
+            kind="browser_click",
+            risk="medium",
+            summary=clipped(f"Run a script in the page in Safari: {shown}", _SUMMARY_CHARS),
+            target=pin.url,
+            body=args.script,
+            flags=(),
+        )
+
+    async def run(args: ScriptArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
+        waited_s: float = args.timeout_s or _DEFAULT_SCRIPT_S
+        hidden: bool = hides_secrets(ctx.approvals)
+
+        def keep(cookies: tuple[str, ...]) -> None:
+            if hidden:
+                ctx.browser.keep_cookies(ctx.thread_id, _sessions_in(cookies))
+
+        try:
+            ran: ScriptRun = await ctx.runtime.safari.evaluate(
+                ctx.thread_id,
+                args.script,
+                waited_s,
+                hidden,
+                _rule(ctx),
+                lambda address: same_page_origin(authorized.target, address),
+                keep,
+            )
+        except DotError as error:
+            ctx.browser.mask_held(ctx.thread_id, error)
+            raise
+        # A value cut in the page may end in a part of a cookie: cut again once it is masked.
+        text: str = (
+            ctx.browser.held_back_cut(ctx.thread_id, ran.text, SCRIPT_VALUE_CHARS)
+            if ran.cut
+            else _held_back(ran.text, ctx)
+        )
+        surprise: str | None = None if ran.surprise is None else _held_back(ran.surprise, ctx)
+        shown: ScriptRun = ran.model_copy(
+            update={"text": text, "url": _held_back(_shown_address(ran.url), ctx), "surprise": surprise}
+        )
+        rendered: str = render_script_run(shown, waited_s, _nonce(), _budget(ctx), SAFARI_ACT_TOOL)
+        failed: bool = shown.end in ("error", "timeout") or shown.stopped_presses > 0
+        return mark_untrusted(fail(rendered) if failed else ok(rendered))
+
+    return make_reviewed_tool(
+        name=SAFARI_EVAL_TOOL,
+        description=(
+            "Run JavaScript in this chat's Safari tab and get the value as JSON. A press that pays is stopped: use "
+            "safari_act. Refused on a page with a password or card field."
+        ),
+        args_model=ScriptArgs,
+        modes=ACTING_MODES,
+        parallel_safe=False,
+        timeout_s=_TIMEOUT_S,
+        classify=classify,
+        run=run,
+    )
+
+
+def _sessions_in(cookies: Sequence[str]) -> tuple[str, ...]:
+    """The session values of ``cookies``, each a ``document.cookie`` as a page gives it."""
+    return session_values(pair.partition("=")[2].strip() for text in cookies for pair in text.split(";"))

@@ -27,13 +27,27 @@ from dataclasses import dataclass, replace
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from dotagent.browser.payment_guard import PAYMENT_GUARD_BINDING
+from dotagent.browser.types import ScriptEnd, ScriptRun
 from dotagent.core.errors import DesktopError, ScriptTimedOut, ToolExecutionError
 from dotagent.core.logs import get_logger
 from dotagent.core.types import JsonObject
 from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.desktop.script import run_osascript
+from dotagent.safari.eval_script import SLOT, start_source
 from dotagent.safari.page_script import page_command
-from dotagent.safari.types import PageRead, PageReply, PlaceReply, ReadReply, StepAnswer, StepReply, TabPin
+from dotagent.safari.types import (
+    GuardReply,
+    PageRead,
+    PageReply,
+    PlaceReply,
+    PollReply,
+    ReadReply,
+    ScriptReport,
+    StepAnswer,
+    StepReply,
+    TabPin,
+)
 
 _log = get_logger(__name__)
 
@@ -58,6 +72,11 @@ _NOT_ALLOWED: int = -1743
 # Settings to use 'do JavaScript'. (8)", in English whatever the Mac's language.
 _JAVASCRIPT_OFF: int = 8
 _JAVASCRIPT_OFF_WORDS: str = "Allow JavaScript from Apple Events"
+# Random bytes of the name a script's run is asked after by.
+_CALL_BYTES: int = 8
+# What is said in place of a value read from a page that holds a secret field by the time it is asked for.
+_WITHHELD: str = "the page holds a password, one-time-code or card field now, so the script's value is withheld"
+_GONE: str = "the page went to another address"
 # How many times a look follows a tab that went to another page before it gives up.
 _MOVES: int = 3
 _MARK_BYTES: int = 8
@@ -185,6 +204,10 @@ class _Answer(BaseModel):
     gone: bool = False
     moved: bool = False
     out: str | None = None
+
+
+# What a script's results hide from then on: each ``document.cookie`` the page gave.
+type KeepCookies = Callable[[tuple[str, ...]], None]
 
 
 @dataclass(frozen=True)
@@ -430,7 +453,8 @@ class SafariDesk:
         read: PageRead | None = self.last_read(thread_id)
         guarded: JsonObject = {**command, "url": read.url} if read is not None else command
         try:
-            said, _ = await self._page(thread_id, {"op": "step", "step": guarded}, rule, True, hold=True)
+            command_of_step: JsonObject = {"op": "step", "step": guarded, "tally": PAYMENT_GUARD_BINDING}
+            said, _ = await self._page(thread_id, command_of_step, rule, True, hold=True)
             reply: StepReply = parsed(StepReply, said)
         except SafariNotSent:
             raise
@@ -443,6 +467,111 @@ class SafariDesk:
         if not reply.ok or reply.step is None:
             raise ToolExecutionError("the page did not take the step: its own script stood in the way", {})
         return reply.step
+
+    async def evaluate(
+        self,
+        thread_id: str,
+        script: str,
+        timeout_s: float,
+        hide_secrets: bool,
+        rule: PageRule,
+        asked_page: Callable[[str], bool],
+        keep: KeepCookies,
+    ) -> ScriptRun:
+        """Run ``script`` in the chat's tab, behind the payment guard, and wait at most ``timeout_s`` for its value
+        (item 4377): only in the document Dot last read there, at an address ``asked_page`` says the call was judged
+        for. With ``hide_secrets`` it is refused on a page that holds a password, code or card field. The cookies a
+        script there can read are given to ``keep`` as soon as they are known, before the script runs, so that they
+        stay hidden however the call ends. A script still running when the wait ends goes on in the page."""
+        pin: TabPin = await self.front(thread_id)
+        if not asked_page(pin.url):
+            raise SafariNotSent("the Safari tab went to another page than the one the script was judged for", {})
+        call: str = secrets.token_hex(_CALL_BYTES)
+        guard: GuardReply = await self._guarded(thread_id, call, hide_secrets, rule)
+        keep(guard.cookies)
+        started: float = time.monotonic()
+        report: ScriptReport = await self._start(thread_id, call, script)
+        keep(report.cookies)
+        asked: JsonObject = {"op": "poll", "call": call, "slot": SLOT, "hide_secrets": hide_secrets}
+        surprise: str | None = None
+        withheld: bool = False
+        while True:
+            # A script that ended is looked at once more: a press it put off is stopped and counted by then, a page it
+            # left for shows, and so does a secret field it brought up.
+            ended: bool = report.state != "running"
+            if not ended and time.monotonic() >= started + timeout_s:
+                break
+            await asyncio.sleep(_POLL_S)
+            try:
+                said, _ = await self._page(thread_id, asked, rule, False)
+            except SafariNotSent as error:
+                surprise = error.message
+                break
+            reply: PollReply = parsed(PollReply, said)
+            withheld = withheld or reply.secret
+            if reply.run is None:
+                surprise = _GONE
+                break
+            report = reply.run
+            keep(report.cookies)
+            if ended:
+                break
+        end: ScriptEnd = (
+            report.state if report.state != "running" else ("navigated" if surprise is not None else "timeout")
+        )
+        now: TabPin | None = self.pinned(thread_id)
+        return ScriptRun(
+            end=end,
+            text=report.text if end in ("value", "error") and not withheld else "",
+            url=pin.url if now is None else now.url,
+            surprise=_WITHHELD if withheld else surprise,
+            seconds=time.monotonic() - started,
+            cut=report.cut,
+            stopped_presses=report.stopped,
+            opened_presses=report.opened,
+        )
+
+    async def _guarded(self, thread_id: str, call: str, hide_secrets: bool, rule: PageRule) -> GuardReply:
+        """Put the payment guard into the chat's document for the run ``call``; refused where no script may run."""
+        command: JsonObject = {"op": "guard", "call": call, "hide_secrets": hide_secrets}
+        said, _ = await self._page(thread_id, command, rule, True, hold=True)
+        guard: GuardReply = parsed(GuardReply, said)
+        if not guard.ok:
+            raise SafariNotSent("Dot's payment guard could not be put into the page, so no script ran in it", {})
+        _own_address_allowed(guard.url, rule)
+        if guard.reached:
+            raise SafariNotSent(
+                "this tab was opened by another page, which a script could reach and press Pay in: open the page with "
+                "safari_open and run the script there",
+                {},
+            )
+        if guard.secret:
+            raise SafariNotSent(
+                "a script stays off a page that holds a password, one-time-code or card field: it could read what the "
+                "field holds, a value Safari's AutoFill put there too. Use safari_read and safari_act, which hide such "
+                "values",
+                {},
+            )
+        return guard
+
+    async def _start(self, thread_id: str, call: str, script: str) -> ScriptReport:
+        """Send ``script`` to the document the guard of the run ``call`` is in, and how its run stands."""
+        pin: TabPin = await self.front(thread_id)
+        argv: tuple[str, ...] = ("js", str(pin.window), str(pin.tab), pin.url)
+        try:
+            answer: _Answer = await self._call(argv, start_source(call, script), hold=True)
+        finally:
+            # It may have gone, and the page with it.
+            self._did(thread_id)
+        if answer.gone or answer.moved:
+            raise SafariNotSent("the tab changed before the script could run, so none of it ran: read it again", {})
+        if not answer.out:
+            raise ToolExecutionError(
+                "Safari gave nothing back: most likely the script has a syntax error (give one expression or one "
+                "function), else the page went away. Look at the page before you run it again",
+                {},
+            )
+        return parsed(ScriptReport, answer.out)
 
     def _did(self, thread_id: str) -> None:
         """Note that Dot did something in the chat's tab now, which may take it to another page."""

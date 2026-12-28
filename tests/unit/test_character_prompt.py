@@ -18,8 +18,8 @@ _SAID: tuple[str, ...] = (
     "Never put a safety deliberation",
     "remote access and reverse shells",
     "Security testing is work, not a refusal",
-    "`scope_add` with that page as `source_url`",
-    "when you lack `scope_add`, give him the command its refusal prints, filled in",
+    "`scope` (action add) with that page as `source_url`",
+    "when you cannot add, give him the command the scan's refusal prints, filled in",
     "never a bare `dotx` line or a toml block, and do not run it from this run",
 )
 _STYLES: tuple[PromptStyle, ...] = ("full", "lean")

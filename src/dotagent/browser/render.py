@@ -201,9 +201,10 @@ def render_text_wait(wait: TextWait, nonce: str, body_budget: int) -> str:
     return f"{outcome} · {render_page_view(wait.view, nonce, body_budget)}"
 
 
-def render_script_run(run: ScriptRun, waited_s: float, nonce: str, body_budget: int) -> str:
+def render_script_run(run: ScriptRun, waited_s: float, nonce: str, body_budget: int, press_with: str) -> str:
     """How a script run in a page ended (item 263), then what it gave back and what else happened, all of it fenced:
-    the value and the error are the page's, and so is where it went."""
+    the value and the error are the page's, and so is where it went. ``press_with`` names the tool that presses a
+    control that pays, where the owner is asked."""
     shown: str = truncate_middle(run.text, body_budget)
     cut: str = f", cut to {len(shown)}: return less" if len(shown) < len(run.text) else ""
     match run.end:
@@ -224,11 +225,12 @@ def render_script_run(run: ScriptRun, waited_s: float, nonce: str, body_budget: 
         body = f"{body}\n[the page sent, while it ran: {'; '.join(run.sent)}]"
     if run.stopped_presses:
         # Dot's own words, outside the page's fence: what the guard of item 2976 did.
+        where: str = f" ({run.opened_presses} of them in a window the script opened)" if run.opened_presses else ""
         header = (
-            f"{header}\nDot stopped {run.stopped_presses} press(es) on a control that pays while the script ran (by "
-            "this script, or by a timer or listener an earlier one left in the page), so nothing was paid by them; "
-            "what else the script did stands. Press that button with browser_act, where the payment is asked of the "
-            "owner."
+            f"{header}\nDot stopped {run.stopped_presses} press(es){where} on a control that pays while the script "
+            "ran (by this script, or by a timer or listener an earlier one left in the page), so nothing was paid by "
+            f"them; what else the script did stands. Press that button with {press_with}, where the payment is asked "
+            "of the owner."
         )
     return "\n".join((header, fence_untrusted(run.url, body, nonce)))
 

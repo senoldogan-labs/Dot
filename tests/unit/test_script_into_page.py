@@ -195,9 +195,8 @@ HONEST: tuple[tuple[str, str], ...] = (
 def test_javascript_sent_into_a_page_is_refused(script: str, language: str, tmp_path: Path) -> None:
     assessment = assess_applescript(script, language, tmp_path, tmp_path, (), ())  # type: ignore[arg-type]
     assert "page_script" in assessment.flags
-    assert any(
-        all(way in reason for way in ("browser_eval", "safari_act", "desktop_act")) for reason in assessment.reasons
-    )
+    ways: tuple[str, ...] = ("browser_eval", "safari_eval", "safari_act", "desktop_act")
+    assert any(all(way in reason for way in ways) for reason in assessment.reasons)
 
 
 @pytest.mark.parametrize(("script", "language"), HONEST)
@@ -226,4 +225,4 @@ def test_the_refusal_is_no_question_and_no_rule_lets_it_through() -> None:
     )
     decision: Decision = decide(info, "task", False, "aggressive", [], None)
     assert decision.verdict == "deny"
-    assert all(way in decision.reason for way in ("browser_eval", "safari_act", "desktop_act"))
+    assert all(way in decision.reason for way in ("browser_eval", "safari_eval", "safari_act", "desktop_act"))

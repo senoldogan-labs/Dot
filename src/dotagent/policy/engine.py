@@ -241,7 +241,7 @@ def payment_guard(info: ActionInfo) -> Decision | None:
 PAGE_SCRIPT_REASON: str = (
     "Dot does not put JavaScript into a browser's page by Apple events: a script there can press Pay past the "
     "owner's payment question. Write the browser's command plainly (its URL, title, tabs), or use browser_eval in "
-    "Dot's browser, safari_act for a page in Safari, or desktop_act for one in another browser"
+    "Dot's browser, safari_eval or safari_act for a page in Safari, or desktop_act for one in another browser"
 )
 
 
@@ -290,6 +290,7 @@ _SAFARI_TWINS: dict[str, str] = {
     "safari_open": "browser_open",
     "safari_read": "browser_snapshot",
     "safari_act": "browser_act",
+    "safari_eval": "browser_eval",
 }
 
 

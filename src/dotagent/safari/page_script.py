@@ -13,34 +13,13 @@ next. A navigation drops them with the page, as a new snapshot in Chrome does.
 import json
 
 from dotagent.core.types import JsonObject
+from dotagent.safari.card_fields import CARD_FIELD_PATTERNS
+from dotagent.safari.eval_script import PAGE_GUARD
 
-# How a field of a payment card is named: its number's and its code's. Read by the script below and by the fill of a
-# login typed on a card (item 4378, :func:`dotagent.browser.driver.payment_field`).
-CARD_FIELD_PATTERNS: str = r"""
-  // What a page calls the field of a card's number and of its code, in the owner's languages, with the word before the
-  // card; and the words before a card that pays for nothing: an identity card's, a driving licence's ("ajokortti").
-  const CARD_NUMBER = new RegExp(
-    "(\\p{L}*)[-_ ]?(?:card|kart[i\\u0131]?|kortti|kortin|kort|karten)[-_ ]?" +
-    "(?:#|numb|nbr|numar|numer|numm|(?:no|num|nro|nr)(?!\\p{L}))", "gu");
-  const CARD_WORDS = new RegExp(
-    "(^|[^a-z])cc[-_ ]?num|^(?:debit|credit|bank|kredi|banka|luotto|pankki)[-_ ]?(?:card|kart[i\\u0131]?|kortti)$|" +
-    "n[u\\u00fa]m[e\\u00e9]ro de (?:la )?(?:carte|tarjeta)", "u");
-  // The short names of a card's code count wherever they stand ("txtcvv", "cvcnummer", "CVCode"), but in the one word
-  // that holds one: "cvCoverLetter" (item 4156).
-  const CARD_CODE = new RegExp(
-    "cvv|cvc(?!over)|csc|cv[-_ ]code|security code|card code|g\\u00fcvenlik kodu|turvakoodi|pr\\u00fcfnummer|" +
-    "cryptogramme", "u");
-  const PAYS_NOTHING = new RegExp(
-    "^(?:id|sim|dis|post|score|flash|kela)$|(?:identity|residence|permit|insurance|health|member|membership|loyalty|" +
-    "library|student|kimlik|\\u00f6\\u011frenci|sigorta|henkil\\u00f6|ajo|kirjasto|j\\u00e4sen|asiakas|lupa|" +
-    "medlems|ausweis|versicherten)$", "u");
-  const namesCardNumber = (one) => CARD_WORDS.test(one) ||
-    Array.from(one.matchAll(CARD_NUMBER)).some((found) => !PAYS_NOTHING.test(found[1]));
-"""
-
-# The page script. ``cmd`` is the command Dot sends, written into the script as a JSON literal by :func:`page_command`.
+# The page script. ``cmd`` is the command Dot sends, written into the script as a JSON literal by :func:`page_command`;
+# ``guarding`` gives the document's payment guard, for the commands of ``safari_eval`` alone.
 _SCRIPT: str = r"""
-(function (cmd) {
+(function (cmd, guarding) {
   "use strict";
   const KEY = "__dotSafariRefs";
   // The page's own scripts ran before Dot's: the name holds the tab's mark, which none of them knows.
@@ -103,6 +82,36 @@ __CARD_FIELD_PATTERNS__
     }
     return into;
   }
+
+  // The windows a window numbers: its frames, an `embed`'s and an `object`'s among them, at any site.
+  function numbered(view) {
+    const found = [];
+    for (let index = 0; view[index] !== undefined; index += 1) found.push(view[index]);
+    return found;
+  }
+
+  function everyDocument() {
+    // Every document of this site a script could read from here: every frame at any depth, those in shadow roots too.
+    const found = new Set();
+    const next = [window];
+    while (next.length) {
+      let doc = null;
+      const view = next.pop();
+      try { doc = view.document; } catch (error) { doc = null; }
+      next.push(...numbered(view));
+      if (!doc || found.has(doc)) continue;
+      found.add(doc);
+      for (const element of elementsOf(doc, [])) {
+        if (/^(iframe|frame|object)$/i.test(element.tagName) && element.contentWindow) next.push(element.contentWindow);
+      }
+    }
+    return Array.from(found);
+  }
+
+  // A field a script would read whole, Safari's AutoFill among what fills it, keeps the script off the page and its
+  // value back.
+  const holdsSecret = () => everyDocument().flatMap((doc) => elementsOf(doc, []))
+    .some((element) => /password|one-time-code|cc-/.test(markOf(element)));
 
   function roleOf(element) {
     const own = (element.getAttribute("role") || "").trim().split(/\s+/)[0];
@@ -649,6 +658,17 @@ __CARD_FIELD_PATTERNS__
     }
   }
 
+  function counted(command) {
+    // A guard an earlier script left in the document stops a press of a step's on a control it reads as paying, and
+    // nothing says so but its count (item 4377).
+    const tally = window[cmd.tally];
+    const before = tally ? tally.count() : 0;
+    const done = step(command);
+    if (!tally || tally.count() === before) return done;
+    return { done: false, detail: "Dot's payment guard stopped it, as it reads as a control that pays: the owner " +
+      "presses it themselves" };
+  }
+
   const kept = (mark) => {
     // What a site keeps for one tab alone, where it may keep anything.
     try {
@@ -670,7 +690,21 @@ __CARD_FIELD_PATTERNS__
       return { ok: false, other: true };
     }
     if (cmd.op === "read") return { ok: true, page: read(cmd.limit, cmd.text_chars) };
-    if (cmd.op === "step") return { ok: true, step: step(cmd.step), url: String(location.href) };
+    if (cmd.op === "step") return { ok: true, step: counted(cmd.step), url: String(location.href) };
+    if (cmd.op === "guard") {
+      // A tab another page opened (window.open) can reach that page, which has no guard: a script presses Pay there,
+      // or sends it to another address of this site first and presses there.
+      if (window.opener && !window.opener.closed) return { ok: true, reached: true, url: String(location.href) };
+      if (cmd.hide_secrets && holdsSecret()) return { ok: true, secret: true, url: String(location.href) };
+      const slot = guarding();
+      slot.ready(cmd.call);
+      return { ok: true, url: String(location.href), cookies: slot.cookies() };
+    }
+    if (cmd.op === "poll") {
+      const slot = window[cmd.slot];
+      const secret = Boolean(cmd.hide_secrets) && holdsSecret();
+      return { ok: true, run: slot ? slot.poll(cmd.call) : null, secret: secret };
+    }
     if (cmd.op === "where") {
       const body = hide(document.body ? document.body.innerText || "" : "");
       // Words that are waited for are looked for in the whole of the page's text, however long it is.
@@ -693,5 +727,9 @@ __CARD_FIELD_PATTERNS__
 
 def page_command(command: JsonObject) -> str:
     """The page script called with ``command``, as the source ``do JavaScript`` runs. The command is a JSON literal in
-    ASCII, so no character of it (a quote, U+2028) can end the literal or break the script."""
-    return f"{_SCRIPT.strip()}({json.dumps(command, ensure_ascii=True)})"
+    ASCII, so no character of it (a quote, U+2028) can end the literal or break the script. The ``guard`` command
+    carries the payment guard with it, to be put in once the page is known to be the chat's."""
+    given: str = json.dumps(command, ensure_ascii=True)
+    if command.get("op") != "guard":
+        return f"{_SCRIPT.strip()}({given})"
+    return f"{_SCRIPT.strip()}({given}, function () {{ return {PAGE_GUARD}; }})"

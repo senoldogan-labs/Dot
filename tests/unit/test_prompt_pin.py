@@ -296,4 +296,5 @@ def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
     # item 4080 made the lean text say that any check is left to the owner on a card after three tries, and when item
     # 4100 left out the other lines that name a tool the run lacks, the preset of a yolo run and the goal check's
     # words, gated the vault lines on their own tools and trimmed the lean text under half of the full one again.
-    assert digest.hexdigest() == "18ccc3f26aba7099552e22b70411b6a3e4d18c1ef6afcbb6995abd032a9825f6"
+    # Recaptured when item 4377 made scope_add and scope_list one tool, scope, which the security line names.
+    assert digest.hexdigest() == "f99ef36111ae33c8793f6ee37a414b3b1057cbdb3c9deba7ee78d954d4d96381"

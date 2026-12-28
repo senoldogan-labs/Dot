@@ -1253,8 +1253,8 @@ owned_hosts = []
 #   url = "https://hackerone.com/acme"
 #   note = "no automated scanning; 5 req/s"
 scopes = []
-# Whether a run may register a program's scope itself with scope_add (item 2219): on, it reads the program's scope page
-# and registers it; off, scope_add is not offered and a run hands you a command using Dot's full Python path.
+# Whether a run may register a program's scope itself with scope (item 2219): on, it reads the program's scope page
+# and registers it; off, adding is refused and a run hands you a command using Dot's full Python path.
 # The phone switches it (Settings › Access › How Dot asks).
 runs_add_scopes = true
 # The bug bounty platforms whose pages may name a program's hosts when a run registers its scope with scope_add (item

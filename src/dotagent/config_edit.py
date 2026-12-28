@@ -380,7 +380,7 @@ def set_shell_sandbox(path: Path, on: bool) -> None:
 
 
 def set_runs_add_scopes(path: Path, on: bool) -> None:
-    """Write ``[recon] runs_add_scopes``, whether runs are offered ``scope_add`` (item 2219), into the config file at
+    """Write ``[recon] runs_add_scopes``, whether runs may add a scope (item 2219), into the config file at
     ``path`` (see :func:`set_setting`)."""
     set_setting(path, "recon", "runs_add_scopes", on)
 

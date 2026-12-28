@@ -72,10 +72,10 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   when it is attached). `web_fetch` in mode `fields` sends what it read to the main model, and a page a run shows in the conversation
   loads its libraries from public CDNs (see [Tools](runs.md#tools)). `recon` makes its own requests: one GET and one
   TLS handshake, and, on `depth = "ports"`, a connect to each of 34 ports that sends nothing but the handshake; that
-  scan runs only on a host in `[recon] owned_hosts` or in a bug bounty scope you or a run registered (`dotx scope`, `scope_add`, see
-  [Recon](recon.md)). `security_scan` sends a form's fields with a small, benign set of payloads (item 781); it too
-  runs only on such a host, and every form action must stay on that host (see [Security scan](security.md)). Sending
-  them submits the forms, so a research run may only list them (item 2536).
+  scan runs only on a host in `[recon] owned_hosts` or in a bug bounty scope you or a run registered (`dotx scope`,
+  `scope`'s `add` action, see [Recon](recon.md)). `security_scan` sends a form's fields with a small, benign set of
+  payloads (item 781); it too runs only on such a host, and every form action must stay on that host (see [Security
+  scan](security.md)). Sending them submits the forms, so a research run may only list them (item 2536).
 - **From the shell: whatever a command sends.** The sandbox closes Dot's own files, not the network; a run that has read
   untrusted content asks before a line that sends data out (see [Safety](#safety)).
 - **To Google's Gemini Decision 2 API, once the Google key is saved: the texts it judges.** `judge_items` sends
@@ -408,13 +408,13 @@ yolo and free mode are what keep runs off those files.
    the button, a loop that compares each button's name with it, in AppleScript and in JavaScript, also from
    `osascript`) and from the name of an MCP tool ([Extending Dot](extending.md)); a command that pays through a
    service's API (`curl` to it), an MCP tool whose name does not say it pays (a plain order, a trade), a page's
-   script that presses a pay button (`browser_eval`; JavaScript sent into a browser's page through AppleScript is
-   refused outright, item 4051, below), a script
+   script that presses a pay button (`browser_eval`, `safari_eval`; JavaScript sent into a browser's page through
+   AppleScript is refused outright, item 4051, below), a script
    that presses a control by its place, a key or a name it builds as it runs or reaches in another way than those
    (`click button 1`, `click at {400, 300}`, `keystroke return`) or a script file, and the tools of an outside coding
-   agent Dot hands work to are not read as one; so a `browser_eval` script's press on a control that pays is stopped
-   in the page, in every mode, `yolo` and free mode too (item 2976, below), while a script that calls a page's
-   payment API is still not read as a payment. A command line or a script with a part the guard knows
+   agent Dot hands work to are not read as one; so a `browser_eval` or `safari_eval` script's press on a control that
+   pays is stopped in the page, in every mode, `yolo` and free mode too (item 2976, below), while a script that calls
+   a page's payment API is still not read as a payment. A command line or a script with a part the guard knows
    it cannot read is looked through once more for such a press in its plain words, and is a payment when it shows one
    (item 4227). A script file a command line runs is read for a press of Pay (item 4281): one the same line writes with
    `echo`, `printf`, `cat` or `tee` and then, it or a copy of it, gives to a shell or an interpreter or runs by its
@@ -507,7 +507,8 @@ yolo and free mode are what keep runs off those files.
      package's script (`npm run deploy`), an API called with `curl`, a console clicked in the browser. For these the
      run's instructions say to put a site live only through the project's own release (item 851).
    What the policy cannot tell for a message is not guarded: a key that sends in a web page's chat box, a page's own script
-   (`browser_eval`), a program of the shell that talks to a mail server or a chat's API itself (`curl`, a script).
+   (`browser_eval`, `safari_eval`), a program of the shell that talks to a mail server or a chat's API itself (`curl`,
+   a script).
    A script that puts JavaScript into a browser's page by Apple events is refused in every mode, `yolo` and free mode
    too (item 4051): Safari's `do JavaScript … in document 1`, Chrome's `execute active tab … javascript "…"`, JXA's
    `doJavaScript(…)` and an `execute` given a `javascript`, each read by its verb and not by the application's name, so
@@ -518,8 +519,9 @@ yolo and free mode are what keep runs off those files.
    Elsewhere the words in a string or a comment are talk about the verb, and Photoshop's `do javascript`, which runs in
    its own document, is none. In another browser no guard of Dot's stands in the page, so such a script could press Pay
    past your payment question, and your yes to a script is not a yes to each payment it may make there. It is a refusal,
-   not a question, and it names the way on: `browser_eval` in Dot's browser, where a script's press on a control that
-   pays is stopped (item 2976, below), `safari_act` for a page in Safari, or `desktop_act` for one in another browser,
+   not a question, and it names the way on: `browser_eval` in Dot's browser and `safari_eval` in Safari, where a
+   script's press on a control that pays is stopped (items 2976 and 4377, below), `safari_act` for a page in Safari, or
+   `desktop_act` for one in another browser,
    where the press is judged by its label. Reading a page's name, its address or its tabs, and opening one, stay
    allowed. The controls that allow it ("Allow JavaScript from Apple Events", "Allow Remote Automation", in
    any browser, by menu path too, and wherever a control bears those words) are yours to press, as Chrome's remote-debugging grant is (item 343): outside
@@ -579,8 +581,9 @@ yolo and free mode are what keep runs off those files.
    the rules after it that hand off are read. The expression is searched, case-insensitive, in the action's one-line
    summary (a shell command's starts with `Run: ` and names the folder it runs in when the call names one, item 483,
    so an expression can fit that folder too), a line break and its target (the command, the path, the address), and
-   for a page's script (`browser_eval`), whose summary shows its start and whose target is the page, a line break and
-   the whole script, which the main model in `auto` reads whole too (in parts past 12,000 characters, item 1251), the
+   for a page's script (`browser_eval`, `safari_eval`), whose summary shows its start and whose target is the page, a
+   line break and the whole script, which the main model in `auto` reads whole too (in parts past 12,000 characters,
+   item 1251), the
    card of the approval showing it whole under Script (item 985), and for an MCP call whose summary shows the start of
    its arguments, a line break and the whole of them, secrets masked (item 1251), so a rule may fit text deep in them;
    one that takes longer than 0.25 s to match is stopped and the action refused, as for a rule that cannot be read, so
@@ -898,18 +901,18 @@ reaches stays marked, and the run it starts once that run has ended starts as un
 as your instruction, not the question the run wrote, which a page it read may have written (item 899), and an option you
 tap is shown to it apart from what you typed (item 2610): as Dot's wording you picked, in a sentence of Dot's that says
 the pick is your yes to that option exactly as written and to nothing else the question or the options say. The checks
-Dot makes in code of your words (the host `scope_add` takes from them, the text a password or code field takes outside
-`yolo` and free mode) read what you typed alone, never an option you tapped nor the question. Every client sends a tap
-as the option's label, and the daemon tells it from typed words by the question's own options; so that it can, an
-option's label holds no line break and no `; `, and the run is told to write it again when it does. A delegated
+Dot makes in code of your words (the host `scope`'s `add` action takes from them, the text a password or code field
+takes outside `yolo` and free mode) read what you typed alone, never an option you tapped nor the question. Every client
+sends a tap as the option's label, and the daemon tells it from typed words by the question's own options; so that it
+can, an option's label holds no line break and no `; `, and the run is told to write it again when it does. A delegated
 run starts as untrusted as its parent, a resumed run as the run it resumes was when it was cut off, a run that goes on
 in a chat of recurring work (a return of a bot's work order, in the chat of the try it sends back, item 2718; a run of
 Dot's own initiative in the chat of the same name, a look for work's among them, item 952) as that chat's last run
-ended, whoever sent it, since it reads that run's words: once such a chat read outside content, its runs stay
-marked until you write in it yourself, and a bot's chat keeps that mark when the chat that sent it the work is
-deleted; a bot's fresh job starts in a chat of its own, with no mark of the work before it (item 2718), whose runs go with it, and the run that
-tells a chat that its command in the background ended as the chat's last run ended: that message is Dot's, not yours,
-and so is the note that tells a run at work of such an end, which clears nothing. The report of a helper the run
+ended, whoever sent it, since it reads that run's words: once such a chat read outside content, its runs stay marked
+until you write in it yourself, and a bot's chat keeps that mark when the chat that sent it the work is deleted; a bot's
+fresh job starts in a chat of its own, with no mark of the work before it (item 2718), whose runs go with it, and the
+run that tells a chat that its command in the background ended as the chat's last run ended: that message is Dot's, not
+yours, and so is the note that tells a run at work of such an end, which clears nothing. The report of a helper the run
 stopped waiting for (item 1351) reaches its chat the same way: Dot's note or the goal of the run started for it, the
 helper's words fenced as third-party content when it read some, the run it starts or the one that reads it marked
 untrusted as the helper ended, and the helper's own run record, not a copy, is what is told, also after a restart. The run a watcher starts for a mail,
@@ -1489,54 +1492,67 @@ checks hold for such a run, and neither asks you:
   cookie a script wrote into the text of a page shows in it; the other lines of Dot's log that write an address write it
   as it is, a login's values among them; the live Screen view you watch is not masked.
   A key that pastes (`Control+V`, `Meta+V`, `Shift+Insert`) is refused in such a field as typed text is.
-- **A page script presses no control that pays** (item 2976), in every mode, `yolo` and free mode too: a script's
-  press passes no payment's ask and no allowance, which bind to a named button of `browser_act`. Before a chat's
-  script runs, Dot puts a guard into every document of the chat's tabs, their frames too, and from the first script on
-  among the init scripts of each such tab, so every document loaded after it has the guard from its start (a
-  frame and the next page; in Dot's own Chrome a window a script opens has it from its blank document, and its
-  opener wakes it as the loaded document arrives, before a handler the script added for that arrival); a document
-  keeps it for its life, and a script whose `document.open()`
-  erased its listeners has them put back as the call returns. The guard listens, before the page's own listeners, for
-  the events a press is made of (a click, a pointer, mouse or touch press, a key) and for a form's submit. A press a
-  script made (an event the page did not get from real input: `el.click()`, `dispatchEvent`, `requestSubmit()`) on a
-  control whose label calls to pay as `browser_act` judges a click (the same words, carried to the page; an amount is
-  read more loosely, so the page errs towards stopping), a button no step can reach included (under an overlay,
-  taking no pointer), is stopped and its default cancelled: no handler of the page sees it, no form is sent. So are a
-  button that appears while the script runs, and the press of a timer, an observer or a listener a script left in the
-  page that fires later, when `browser_act` has led the page to its checkout. The call's value still comes back, and
-  the call fails, saying how many presses were stopped and to press that button with `browser_act`, where the payment
-  is asked. A real press passes: `browser_act`'s click (judged before it happens) and yours. For 5 seconds after a
-  real press on a control that pays, one more press of the page's own passes (a page may press a hidden button, or
-  send the form, from the handler of the one it shows): the first press on another control that pays, or the form's
-  submit, and it uses the window up. A script's press on the very control that was pressed never passes, so a
-  leftover timer cannot pay a second time. A control is read by its name as a person is: its own labels and text and
-  what its children name it (the `alt` of an image, the title of an svg), and a label in capitals is read as in
-  lower case, the Turkish dotted İ too. A script can still read such a page: a read pays nothing. What the guard
-  cannot see, as no check of a script's text could either: a press that never reaches the window as an event (an
-  element taken out of the page or moved into a document without the guard, `form.submit()`, the page's handler or its
-  API called directly), a press inside a closed shadow root (the window sees the event with its host as the target), a link a script presses while it is out of the page, whose click reaches no window,
-  a press in some windows of your own Chrome before Dot has taken them in (below), a press a window
-  opened at an address in Dot's own Chrome makes of its own before it has loaded (its own inline script, or one
-  waiting for the document to be read), a press an inline script makes in what `document.write`
-  wrote before the guard's listeners are put back as the call returns, a press a script makes in a window it opened
-  while that window's page still loads, when it looks for the button more often than every 10 ms, a control renamed
-  before its press, and a document of another chat's tab that was open before the first script and that a script
-  reaches by its window's name. A script runs with the page's whole power, so one that sets out to hide a payment
-  can; the guard keeps an ordinary script, and what it leaves behind, from paying unasked. In your own Chrome
-  (`attach`) the guard is in Dot's tabs alone, never in yours (item 4050), and in a tab of Dot's only once a script
-  has run in the connection: before any script no tab of Dot's has it, so a page's own late submit after a press
-  you approved is not stopped; a tab taken in after the first script is given it as it is taken in, its current
-  document too, and a tab that does not answer is left without it until the next script, which fails until it is
-  in, while other chats work on. A window a script opens there (`window.open`, `document.open` with three arguments)
-  opens as it was asked for, and the page that opens it puts the guard into it before the script has it back and wakes
-  it as it loads its page, until Dot has taken the window in as a tab of the chat. In the moments before that a press
-  is not seen in a window that a link or a form opened, in a frame a script puts into the new window, or in a second
-  page a script sends it on to. A stopped press is told on a console the guard took before the page could silence it; a
-  page that silenced its console before the guard reached it is stopped untold. It stops no real press. A question a page of
-  yours asks waits for you in your own Chrome, with one exception: a question Chrome names no page for while a
-  popup of one of Dot's tabs is still loading and not yet reported as a page is answered by Dot, as a question
-  that popup raises is Dot's to answer, and a question your own popup raises in that same while is answered too,
-  a leave-site question apart.
+- **A page script presses no control that pays** (item 2976), in every mode, `yolo` and free mode too: a script's press
+  passes no payment's ask and no allowance, which bind to a named button of `browser_act`. Before a chat's script runs,
+  Dot puts a guard into every document of the chat's tabs, their frames too, and from the first script on among the init
+  scripts of each such tab, so every document loaded after it has the guard from its start (a frame and the next page;
+  in Dot's own Chrome a window a script opens has it from its blank document, and its opener wakes it as the loaded
+  document arrives, before a handler the script added for that arrival); a document keeps it for its life, and a script
+  whose `document.open()` erased its listeners has them put back as the call returns. The guard listens, before the
+  page's own listeners, for the events a press is made of (a click, a pointer, mouse or touch press, a key) and for a
+  form's submit. A press a script made (an event the page did not get from real input: `el.click()`, `dispatchEvent`,
+  `requestSubmit()`) on a control whose label calls to pay as `browser_act` judges a click (the same words, carried to
+  the page; an amount is read more loosely, so the page errs towards stopping), a button no step can reach included
+  (under an overlay, taking no pointer), is stopped and its default cancelled: no handler of the page sees it, no form
+  is sent. So are a button that appears while the script runs, and the press of a timer, an observer or a listener a
+  script left in the page that fires later, when `browser_act` has led the page to its checkout. The call's value still
+  comes back, and the call fails, saying how many presses were stopped and to press that button with `browser_act`,
+  where the payment is asked. A real press passes: `browser_act`'s click (judged before it happens) and yours. For 5
+  seconds after a real press on a control that pays, one more press of the page's own passes (a page may press a hidden
+  button, or send the form, from the handler of the one it shows): the first press on another control that pays (with
+  the form's send it leads to, when it is a submit button), or the form's submit, and it uses the window up. A script
+  waiting for such a control can take that one press. A script's press on the very control that was pressed never
+  passes, so a leftover timer cannot pay a second time. A send with no submitter (`requestSubmit()` alone) is judged by
+  every submit button of its form. A control is read by its name as a person is: its own labels and text and what its
+  children name it (the `alt` of an image, the title of an svg), and a label in capitals is read as in lower case, the
+  Turkish dotted İ too. A script can still read such a page: a read pays nothing. What the guard cannot see, as no check
+  of a script's text could either: a press that never reaches the window as an event (an element taken out of the page
+  or moved into a document without the guard, `form.submit()`, the page's handler or its API called directly), a press
+  inside a closed shadow root (the window sees the event with its host as the target), a link a script presses while it
+  is out of the page, whose click reaches no window, a press in some windows of your own Chrome before Dot has taken
+  them in (below), a press a window opened at an address in Dot's own Chrome makes of its own before it has loaded (its
+  own inline script, or one waiting for the document to be read), a press an inline script makes in what
+  `document.write` wrote before the guard's listeners are put back as the call returns, a press a script makes in a
+  window it opened while that window's page still loads, when it looks for the button more often than every 10 ms, a
+  control renamed before its press, and a document of another chat's tab that was open before the first script and that
+  a script reaches by its window's name. The guard is there for a careless script that presses a control that pays, in
+  Dot's Chrome and in your Safari alike, and for what such a script leaves behind. A script that sets out to pay can
+  call `fetch` or `form.submit()` in either browser; what holds that one is what reads its whole text before it runs:
+  your rules and, in `auto`, the main model's check. In your own Chrome (`attach`) the guard is in Dot's tabs alone,
+  never in yours (item 4050), and in a tab of Dot's only once a script has run in the connection: before any script no
+  tab of Dot's has it, so a page's own late submit after a press you approved is not stopped; a tab taken in after the
+  first script is given it as it is taken in, its current document too, and a tab that does not answer is left without
+  it until the next script, which fails until it is in, while other chats work on. A window a script opens there
+  (`window.open`, `document.open` with three arguments) opens as it was asked for, and the page that opens it puts the
+  guard into it before the script has it back and wakes it as it loads its page, until Dot has taken the window in as a
+  tab of the chat. In the moments before that a press is not seen in a window that a link or a form opened, in a frame a
+  script puts into the new window, or in a second page a script sends it on to. A stopped press is told on a console the
+  guard took before the page could silence it; a page that silenced its console before the guard reached it is stopped
+  untold. It stops no real press. A question a page of yours asks waits for you in your own Chrome, with one exception:
+  a question Chrome names no page for while a popup of one of Dot's tabs is still loading and not yet reported as a page
+  is answered by Dot, as a question that popup raises is Dot's to answer, and a question your own popup raises in that
+  same while is answered too, a leave-site question apart.
+  In your own Safari (`safari_eval`, item 4377) the same guard goes into the page before each script, in a call of its
+  own that holds none of the script's text, into every frame of its site, and into a window the script opens, which is
+  watched as in Dot's Chrome. The page was loaded before the guard, so a script's `click()`, `dispatchEvent()` or
+  `requestSubmit()` is judged before it is sent, and a listener the page had put on its window does not hear it first. A
+  tab that another page opened (`window.opener`) runs no script, since that page has no guard. A step of `safari_act`
+  the guard then stops is said to have done nothing. Your own payment works as it does without a script. Not seen there,
+  besides what is listed above: a function a script took from a frame before it loaded, and a window the page had opened
+  before the first script. The script's value is withheld when the page holds a password, code or card field by the time
+  it is asked for. The guard goes with the page: a page loaded after has it from its next script. The cookies a script
+  can read (`document.cookie`, of the page and its frames) are hidden from the chat's later results as `browser_eval`'s
+  are, also when the call fails.
 - The clipboard can hold a password you have just copied from your password manager. Outside a `yolo` run the sandbox
   refuses the clipboard's service to every process of a run (below), so no command, terminal session or AppleScript of a
   run can read it itself, whatever the line says; what another application does for a run is outside the sandbox (Apple

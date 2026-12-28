@@ -268,22 +268,22 @@ def runs_check(command: str) -> bool:
     return _CHECK_RUN.search(command) is not None or _TEST_RUN.search(command) is not None
 
 
-# The tool that runs a script in the page (item 2275). A script that only reads returns the page as it stands, the
+# The tools that run a script in a page (item 2275). A script that only reads returns the page as it stands, the
 # look itself; whether it only reads is read from its text by a list of what reads (:mod:`dotagent.agent.page_script`),
 # so what the list does not name is an act. The policy does not read a script this way: whatever its text, a script is
 # a step of medium risk the owner's rules judge (``tools/browser.py``); this reads only whether a call that ran left
 # an act to prove.
-_EVAL_TOOL: str = "browser_eval"
+_EVAL_TOOLS: frozenset[str] = frozenset({"browser_eval", "safari_eval"})
 
 
 def script_reads(action: ActionInfo) -> bool:
-    """Whether a call classified as ``action`` is a script in the page that only reads it (item 2275): the script tool's
+    """Whether a call classified as ``action`` is a script in the page that only reads it (item 2275): a script tool's
     call whose script (``action.body``, its whole text) does nothing but what reads
     (:func:`dotagent.agent.page_script.reads`). Its value is the page as it stands, so it leaves no act open and is the
     look at the acts open on its site. Before, every script was an act left to prove: all of the 15 runs that ended not
     verified to 2026-11-30 had an act open at their end, and 7 of them have none once a script that reads is a
     look."""
-    return action.tool == _EVAL_TOOL and reads(action.body)
+    return action.tool in _EVAL_TOOLS and reads(action.body)
 
 
 def _site(target: str) -> str:
@@ -430,7 +430,9 @@ def _with_meta_outcome(facts: RunFacts, outcome: ToolOutcome, action: ActionInfo
     nothing the other facts keep. A question adds evidence when it was actually left or answered, not when a call
     did not ask. Any other meta call, and one that failed, adds nothing."""
     asked: bool = outcome.call.name == ASK_USER_TOOL and outcome.result.owner_question_shown
-    if outcome.result.is_error or (outcome.call.name not in _WORK_META and not asked):
+    # By the tool's name, or by the name its action is judged under (``scope`` is ``scope_add`` when it adds).
+    works: bool = outcome.call.name in _WORK_META or action.tool in _WORK_META
+    if outcome.result.is_error or not (works or asked):
         return facts
     entry: EvidenceItem = EvidenceItem(
         tool=outcome.call.name, kind=action.kind, target=_whole(action.summary), result=_ends(outcome.result.text)

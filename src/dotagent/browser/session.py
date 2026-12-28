@@ -4479,7 +4479,7 @@ class BrowserSession:
                 tab, lambda: visible_text(tab.page, ref, _ms(self._config.action_timeout_s))
             )
             text: str = squeeze_text(
-                told_cut(self._held_back_cut(thread_id, page_text, PAGE_TEXT_CHARS))
+                told_cut(self.held_back_cut(thread_id, page_text, PAGE_TEXT_CHARS))
                 if cut
                 else self.held_back(thread_id, page_text)
             )
@@ -5907,12 +5907,16 @@ class BrowserSession:
         )
         return ((filled, MASK), (cookies, HIDDEN_VALUE), (others, SECRET_MASK))
 
-    def _held_back_cut(self, thread_id: str, text: str, most: int, *, held: Held | None = None) -> str:
+    def held_back_cut(self, thread_id: str, text: str, most: int, *, held: Held | None = None) -> str:
         """:meth:`held_back` of a ``text`` that was cut short in the page, at most ``most`` characters of it, with no
         part of a value left where it was cut (:func:`cut_masked`)."""
         held = self._held(thread_id) if held is None else held
         longest: int = max(longest_form(values) for values, _ in held)
         return cut_masked(text, lambda part: masked_each(part, held), longest, most)
+
+    def keep_cookies(self, thread_id: str, values: Collection[str]) -> None:
+        """Hold back ``values``, cookies a script of the thread's could read, from all its results from now on."""
+        self._cookie_values.setdefault(thread_id, set()).update(values)
 
     def holds_back(self, thread_id: str) -> bool:
         """Whether anything is held back from the thread's results (:meth:`held_back`)."""
@@ -6133,7 +6137,7 @@ class BrowserSession:
                 )
             return ScriptRun(
                 end=end,
-                text=self._held_back_cut(thread_id, text, SCRIPT_VALUE_CHARS, held=masked)
+                text=self.held_back_cut(thread_id, text, SCRIPT_VALUE_CHARS, held=masked)
                 if cut
                 else self.held_back(thread_id, text, held=masked),
                 cut=cut,

@@ -238,7 +238,7 @@ def test_a_filled_value_inside_a_cookie_leaves_no_part_of_the_cookie(tmp_path: P
     session.mask_held("chat", error)
     assert str(error) == 'saw [hidden] | context={"url": "https://x.test/?c=[hidden]"}'
     assert session._words_of(f"https://x.test/?c={cookie}", ("12",), (cookie,)) == "https://x.test/?c=[hidden]"
-    kept: str = session._held_back_cut("chat", "a" * 200_000 + cookie[:20], 1_000_000)
+    kept: str = session.held_back_cut("chat", "a" * 200_000 + cookie[:20], 1_000_000)
     assert set(kept) == {"a"}
 
 
@@ -273,7 +273,7 @@ def test_a_batch_of_lines_reads_the_secrets_dot_holds_once(tmp_path: Path, monke
     lines: list[str] = [session.held_back("chat", f"line {n} key {key}", held=held) for n in range(5)]
     assert lines == [f"line {n} key ***" for n in range(5)]
     assert reads == [True]
-    cut: str = session._held_back_cut("chat", f"key {key} " + "a" * 20_000, 1_000)
+    cut: str = session.held_back_cut("chat", f"key {key} " + "a" * 20_000, 1_000)
     assert cut.startswith("key *** ") and key not in cut
     assert reads == [True, True]
 
