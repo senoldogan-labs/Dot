@@ -21444,28 +21444,6 @@
         }
       }
     },
-    "Replay stopped at step %lld; the model went on": {
-      "comment": "Chat: a routine's replay of recorded browser steps stopped and the model took over; the argument is the step",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeniden oynatma %lld. adımda durdu; model devam etti"
-          }
-        }
-      }
-    },
-    "Replayed %lld recorded steps in %@ s": {
-      "comment": "Chat: a routine's recorded browser steps were replayed before the model started; the arguments are the steps and the seconds",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld kaydedilmiş adım %2$@ sn'de yeniden oynatıldı"
-          }
-        }
-      }
-    },
     "Report %@ saved on your Mac.": {
       "comment": "Problem report: the kept report's id (item 3138)",
       "localizations": {
@@ -26327,17 +26305,6 @@
         }
       }
     },
-    "That step failed.": {
-      "comment": "Why a routine's replay stopped: the step failed or the page moved elsewhere",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O adım başarısız oldu."
-          }
-        }
-      }
-    },
     "That step is no longer waiting.": {
       "comment": "Approval notification: the approval was already answered or expired",
       "localizations": {
@@ -26367,28 +26334,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "O adıma izin verilmedi."
-          }
-        }
-      }
-    },
-    "That step was refused.": {
-      "comment": "Why a routine's replay stopped: the owner or a rule refused the step",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O adım reddedildi."
-          }
-        }
-      }
-    },
-    "That step would now send, post or change something.": {
-      "comment": "Why a routine's replay stopped: the page now makes the step an outward action",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O adım artık bir şey gönderir, paylaşır ya da değiştirirdi."
           }
         }
       }
@@ -27358,17 +27303,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Birkaçı birden geçerliyse sıra önceliği gösterir."
-          }
-        }
-      }
-    },
-    "The page no longer showed that step's element as recorded.": {
-      "comment": "Why a routine's replay stopped: the element it clicks is gone or renamed",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sayfa o adımın öğesini artık kaydedildiği gibi göstermiyordu."
           }
         }
       }

@@ -48,7 +48,7 @@ struct ChatNotice<Actions: View>: View {
 }
 
 /// An event of the chat (item 3806): one line in the quiet ink. The model was changed, a bot was stopped, a
-/// routine's steps were replayed, a permission was given.
+/// permission was given.
 struct ChatEvent: View {
     let text: String
 

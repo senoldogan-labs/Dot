@@ -1466,8 +1466,6 @@ struct ChatScreen: View {
             ChatEvent(text: summaryFlawWords(flaw))
         case .agentEnded(_, let name, let status):
             ChatEvent(text: agentEndedWords(name: name, status: status))
-        case .jobReplay(_, let steps, let seconds, let stoppedAt, let reason):
-            ChatEvent(text: jobReplayWords(steps: steps, seconds: seconds, stoppedAt: stoppedAt, reason: reason))
         case .automation(_, let title, let prompt):
             RoutineRow(title: title, prompt: prompt)
         case .answer(let id, let text, let writing, let endedAt):

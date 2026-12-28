@@ -180,13 +180,6 @@ TR: dict[str, str] = {
     # Item 2719: a bot's run that failed or was stopped says so in the chat.
     "%@ failed": "%@ başarısız oldu",
     "%@ was stopped": "%@ durduruldu",
-    # Item 2742: a schedule's recorded browser steps replayed before the model, or where the replay stopped and why.
-    "Replayed %lld recorded steps in %@ s": "%1$lld kaydedilmiş adım %2$@ sn'de yeniden oynatıldı",
-    "Replay stopped at step %lld; the model went on": "Yeniden oynatma %lld. adımda durdu; model devam etti",
-    "The page no longer showed that step's element as recorded.": "Sayfa o adımın öğesini artık kaydedildiği gibi göstermiyordu.",
-    "That step was refused.": "O adım reddedildi.",
-    "That step would now send, post or change something.": "O adım artık bir şey gönderir, paylaşır ya da değiştirirdi.",
-    "That step failed.": "O adım başarısız oldu.",
     # Item 2731: the unread chats opened from the number beside a chat's back button.
     "No unread chats": "Okunmamış sohbet yok",
     # Item 2727: Settings › Problems, Dot's book of what goes wrong again and again (it only detects; it no longer repairs).

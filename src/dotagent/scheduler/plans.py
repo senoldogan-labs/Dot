@@ -5,7 +5,6 @@ import hashlib
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from dotagent.browser.job_replay_store import forget_recordings, job_replays_dir
 from dotagent.config import SchedulerConfig
 from dotagent.core.cron_fields import reject_random_cron
 from dotagent.core.errors import InvalidValueError, RunConflict, StoreError, ToolExecutionError, ToolInputError
@@ -355,11 +354,9 @@ async def _edit_schedule(
 
 
 async def remove_schedule(store: Store, schedule_id: str) -> ScheduleRecord:
-    """Delete a schedule; returns what was deleted. Its past threads stay; what was recorded of its browser steps
-    (item 2742) goes with it."""
+    """Delete a schedule; returns what was deleted. Its past threads stay."""
     record: ScheduleRecord = await store.get_schedule(schedule_id)
     await store.delete_schedule(schedule_id)
-    await asyncio.to_thread(forget_recordings, job_replays_dir(), schedule_id)
     await forget_state(store, schedule_id)
     await forget_idle(store, schedule_id)
     await drop_gone_entries(store)

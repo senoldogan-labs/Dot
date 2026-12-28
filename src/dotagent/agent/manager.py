@@ -66,7 +66,6 @@ from dotagent.agent.helper_reports import (
 )
 from dotagent.agent.helpers import MODEL_SWITCHED_EVENT
 from dotagent.agent.human_checks import CheckToPass, check_of, ready_text
-from dotagent.agent.job_replay import record_job, replayed_first
 from dotagent.agent.keep_going import keep_going_ask
 from dotagent.agent.kept_ends import KeptEnd, forget_end, keep_end, kept_run_ids, read_end
 from dotagent.agent.lanes import (
@@ -200,7 +199,6 @@ from dotagent.agent.work_report import WorkReport
 from dotagent.agent.work_words import tell_work_words, tells_work_words
 from dotagent.browser.remote_input import NO_INPUT, InputBatch, InputResult, InputTally, Pressed, ScreenHold
 from dotagent.browser.session import BrowserSession
-from dotagent.browser.site_actions import TrailEntry
 from dotagent.claude_code.run import run_in_claude_code
 from dotagent.config import BrowserConfig, ResumeMode
 from dotagent.core.cancel import uncancelled
@@ -8007,8 +8005,6 @@ class RunManager:
             inbox.shutdown()
             if _settles_detached(end.status, run.id, self._detached.values()):
                 await _to_its_end(self._wait_detached_of(run.id) if self._stopping else self._stop_detached_of(run.id))
-            # The run's browser batches, kept for its recording (item 2742), are let go whatever its end.
-            trail: tuple[TrailEntry, ...] = runtime.browser.site_trail.take_run(run.id)
             # Read before the end is recorded: a stop from here on holds what this end would start (item 3722).
             ended_at: StopMarks = self._stop_marks()
             recorded: bool = await self._close(
@@ -8028,7 +8024,7 @@ class RunManager:
                 end.assessment,
             )
         with self._entering(ended_at):
-            await self._run_tail(run, end, recorded, trail, gate, cancel)
+            await self._run_tail(run, end, recorded, cancel)
 
     async def _run_in_place(
         self,
@@ -8068,7 +8064,6 @@ class RunManager:
         agent: AgentRun = AgentRun(runtime, run, gate, cancel, inbox, self, opening, len(gate.words))
         runtime.peers.begin(run.id, run.thread_id, run.goal)
         runtime.browsers.unattended(run.thread_id, await self._nobody_watches(run))
-        agent = await replayed_first(agent)
         outcome: RunOutcome = await run_way(parse_model_ref(run.model).provider)(agent)
         inbox.close_notes()
         return _outcome_end(outcome, await assessment_of(runtime.store, run.id))
@@ -8078,12 +8073,9 @@ class RunManager:
         run: RunRecord,
         end: _DriveEnd,
         recorded: bool,
-        trail: tuple[TrailEntry, ...],
-        gate: RunGate,
         cancel: asyncio.Event,
     ) -> None:
-        """Run the cleanup and recording steps after ``run`` closes (:meth:`_drive`), then advance its chat queue."""
-        runtime: Runtime = self._runtime
+        """Run the cleanup steps after ``run`` closes (:meth:`_drive`), then advance its chat queue."""
         status: RunStatus = end.status
         # Before anything awaits, and with no await since ``_close`` let the handle go: from here until this end is
         # followed, another task's end must not free this thread's queue (item 3454, :meth:`_free_tasks`). A
@@ -8101,11 +8093,6 @@ class RunManager:
             if not self._stopping:
                 await self._tidy_after_run(run, status, end.needs)
             await self._tail_step(run, status, "unattended", lambda: self._end_unattended(run.thread_id))
-            if recorded and status == "done" and not self._stopping:
-                # A schedule's run that ended done records its browser steps for the next firings (item 2742).
-                await self._tail_step(
-                    run, status, "record_job", lambda: record_job(runtime, run, trail, gate.ever_tainted)
-                )
         finally:
             try:
                 if recorded and not self._stopping:

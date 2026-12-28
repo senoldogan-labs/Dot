@@ -308,9 +308,8 @@ it for a change to the paths `.claude/hooks/pre-push-review.sh` lists, and main'
   click, type, submit a form, a post, a payment, an upload, a vault login), the owner's Safari (the same steps,
   judged as the browser's are, and a password field), the desktop (click, type, open an app,
   AppleScript), the web, MCP (a read, a change, a message, a payment, and the invitations, answers and access requests
-  item 2440 counts as messages), schedules, memory, delegation and teams, the terminal, waits, drafts, the phone,
-  code mode's `code_run` and the site actions' save and replay (item 2638: a replay's own call is a read,
-  and each batch it sends is a `browser_act` call of the run, decided by the gate as the model's). A proof check (item 1853) is a `shell` call Dot makes for the run, judged as
+  item 2440 counts as messages), schedules, memory, delegation and teams, the terminal, waits, drafts, the phone
+  and code mode's `code_run`. A proof check (item 1853) is a `shell` call Dot makes for the run, judged as
   that row of the table is, so it adds no ask. A real
   `RunGate` on a real store decides each in every way a run can stand: yolo and free (also over `ask`, `auto` and
   `supervised`, in a chat of Dot's own, after outside content), and yolo alone in each kind of chat. Where this page names an

@@ -277,7 +277,7 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "- browser: Chrome, for pages that need JavaScript, a log-in or clicking (browser_open, browser_new_tab, "
         "browser_snapshot, browser_find, browser_links, browser_act, browser_captcha, browser_handoff, browser_eval, "
         "browser_scroll, browser_read_text, browser_requests, browser_extract, browser_console, browser_viewport, "
-        "browser_screenshot and 10 more)",
+        "browser_screenshot and 8 more)",
         "- todos: your own list of work to do for the owner later, on your own while the Mac is idle (todo)",
         "- drafts: an email or a message you write for the owner, who sends it from the conversation (draft_message)",
         "- accounts: the owner's mail and calendars in the Google and Microsoft accounts they signed in (mail_search, "

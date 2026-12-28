@@ -175,10 +175,6 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # The prompt preview (item 3192) builds the same inputs a run does, so it holds the same list: a learned text that
     # holds a value is left out, as it is in a run's prompt.
     "agent/loop.py:preview_prompt_inputs": (False,),
-    # A site action (items 2638 and 2742): a field that holds a secret Dot keeps refuses a save's, a heal's or a
-    # schedule's recording's version; the values filled from the vault are masked in what is written (``mask_filled``),
-    # never refused.
-    "tools/browser_actions.py:kept_version": (False,),
     # ----- Both: refuses by the first list, then masks by the second. -----
     # A step of a run that read outside content is refused for the secret it would send out of the Mac; its record
     # masks them all.

@@ -332,11 +332,6 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     /// failed" and "<bot> was stopped"): `status` is `failed` or `cancelled`. The helper's row is no line of the chat,
     /// and such a run has no answer of its own to show.
     case agentEnded(id: String, agentName: String, status: String)
-    /// A schedule's recorded browser steps replayed before the run's model took its first step (a `job_replay` event,
-    /// item 2742, the web's `timeline.jobReplayed…`): how many went through in how many seconds, or, when it stopped
-    /// (`stoppedAt` set), the step it stopped before and why (`reason`: `not_found`, `refused`, `flagged`, `failed`),
-    /// after which the model went on.
-    case jobReplay(id: String, steps: Int, seconds: Double, stoppedAt: Int?, reason: String)
     /// Dot's words; `writing` while they are still being written (the stream's live words). `endedAt` (epoch seconds)
     /// only on the run's final answer once the run ended: the row then has its footer (copy, reaction, the time).
     case answer(id: String, text: String, writing: Bool, endedAt: Double?)
@@ -388,7 +383,7 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     public var id: String {
         switch self {
         case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .peerNote(let id, _), .workReport(let id, _), .taskResult(let id, _, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
-            .startedBeside(let id, _), .taskHold(let id, _), .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .compacted(let id, _, _), .stopped(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
+            .startedBeside(let id, _), .taskHold(let id, _), .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .compacted(let id, _, _), .stopped(let id, _), .agentEnded(let id, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
             .images(let id, _), .seen(let id, _), .workOrders(let id, _), .task(let id, _):
             id
         case .tool(let entry): entry.id
@@ -1136,14 +1131,6 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
                     id: "cp:\(event.id)", before: event.data["tokens_before"]?.int, after: event.data["tokens_after"]?.int)
                 items.append(Built(item: clean, category: .compaction, start: event.ts, end: event.ts))
             }
-        case "job_replay":
-            guard let steps: Int = event.data["steps"]?.int else { continue }
-            let stoppedAt: Int? = event.data["done"]?.bool == true ? nil : event.data["stopped_at"]?.int
-            items.append(
-                Built(
-                    item: .jobReplay(
-                        id: "jr:\(event.id)", steps: steps, seconds: event.data["seconds"]?.double ?? 0, stoppedAt: stoppedAt,
-                        reason: event.data["reason"]?.string ?? ""), category: .note, start: event.ts, end: event.ts))
         case "scope_added":
             let hosts: [String] = (event.data["hosts"]?.array ?? []).compactMap(\.string)
             guard let program: String = event.data["program"]?.string, !hosts.isEmpty else { continue }

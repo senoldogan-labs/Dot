@@ -93,7 +93,6 @@ class _Browser:
         return text
 
     def peek_lines(self, thread_id: str) -> None:
-        # No snapshot to read a site action's locators from (item 2638): the batch is not noted for one.
         return None
 
     def holds_back(self, thread_id: str) -> bool:

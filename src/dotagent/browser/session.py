@@ -185,7 +185,6 @@ from dotagent.browser.safety import (
     submits_field,
     submits_unnamed,
 )
-from dotagent.browser.site_trail import PeekedLines, SiteTrail
 from dotagent.browser.snapshot import (
     HIDDEN_VALUE,
     SnapshotLine,
@@ -1560,9 +1559,6 @@ class BrowserSession:
         self._chrome_pid: int | None = None
         self._front_before: _FrontBefore | None = None
         self._front_returns: set[asyncio.Task[None]] = set()
-        # What each chat's browser_act calls did that a site action can be saved from, and where a replay that missed
-        # goes on (item 2638).
-        self.site_trail: SiteTrail = SiteTrail()
         # The Chrome of the user went away (quit, restarted, the connection broke) since Dot was last connected to it,
         # and Dot waits now for its Allow (item 341): what the browser card and a call that meets the loss say.
         self._lost: bool = False
@@ -6289,15 +6285,13 @@ class BrowserSession:
             return None
         return line_for_ref(thread.tabs[thread.active].lines, ref)
 
-    def peek_lines(self, thread_id: str) -> PeekedLines | None:
-        """The snapshot lines of the thread's current tab as its last view read them, the address they were read at, and
-        whether they were of a part of the page only (item 2638: a site action's locators are read from them and
-        resolved against them); ``None`` when the thread has no tab."""
+    def peek_lines(self, thread_id: str) -> tuple[SnapshotLine, ...] | None:
+        """The snapshot lines of the thread's current tab as its last view read them; ``None`` when the thread has no
+        tab."""
         thread: ThreadTabs | None = self._threads.get(thread_id)
         if thread is None or not thread.tabs:
             return None
-        tab: Tab = thread.tabs[thread.active]
-        return PeekedLines(url=tab.rendered_url, lines=tuple(tab.lines), partial=tab.rendered_partial)
+        return thread.tabs[thread.active].lines
 
     def peek_at(self, thread_id: str, x: float, y: float) -> tuple[str, ...]:
         """The refs of the elements at the viewport pixel (``x``, ``y``) in the thread's current tab, as its last

@@ -13,7 +13,7 @@ from typing import Literal
 import pytest
 
 from dotagent.agent.manager import RunManager
-from dotagent.codemode.inner import SITE_ACTION_RUN_TOOL
+from dotagent.codemode.inner import CODE_RUN_TOOL
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
@@ -251,7 +251,7 @@ async def test_a_second_cancel_keeps_the_results_of_the_calls_that_ended(
         assert [message.content for message in history if message.role == "tool"] == ["counted"]
 
 
-@pytest.mark.parametrize("calls", [(NEVER, COUNT), (SITE_ACTION_RUN_TOOL,)], ids=["next_call", "nested_call"])
+@pytest.mark.parametrize("calls", [(NEVER, COUNT), (CODE_RUN_TOOL,)], ids=["next_call", "nested_call"])
 @pytest.mark.parametrize("second", ["stop", "emergency_stop", "shutdown"])
 async def test_no_call_runs_after_a_stop_that_a_wait_took_in(second: SecondPress, calls: tuple[str, ...]) -> None:
     """The owner ends a wait whose check is slow to stop, then stops the run: the wait takes the cancel for its check's
@@ -286,7 +286,7 @@ async def test_no_call_runs_after_a_stop_that_a_wait_took_in(second: SecondPress
             return ok("both")
 
         runtime.registry.tools[COUNT] = _probe(COUNT, _SAFE, count)
-        runtime.registry.tools[SITE_ACTION_RUN_TOOL] = _probe(SITE_ACTION_RUN_TOOL, _SAFE, both)
+        runtime.registry.tools[CODE_RUN_TOOL] = _probe(CODE_RUN_TOOL, _SAFE, both)
         run: RunRecord = await _start(manager, "yolo")
         async with asyncio.timeout(WAIT_S):
             await waiting.wait()

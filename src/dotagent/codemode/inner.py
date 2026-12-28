@@ -15,14 +15,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from dotagent.core.outcomes import StepTally
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData, ToolSpec
 
-# The tools that nest calls: the executor hands a :class:`NestedCalls` to them and to no other. ``code_run``'s code
-# calls the run's tools; ``browser_action_run`` replays a site action (item 2638) as the run's own browser calls.
+# The tool that nests calls: the executor hands a :class:`NestedCalls` to it and to no other. ``code_run``'s code calls
+# the run's tools.
 CODE_RUN_TOOL: str = "code_run"
-SITE_ACTION_RUN_TOOL: str = "browser_action_run"
 
 
 @dataclass(frozen=True)
@@ -31,9 +29,7 @@ class NestedResult:
     whether the run is to count it as content third parties can author (``untrusted``), and whether the call was
     ``refused`` by the run's rules, the owner or the review (``is_error`` is then true as well). ``seconds`` is how long
     the call took in all, ``waited_s`` how much of that it spent waiting for an answer to a question. ``reached_tool``
-    is false for a call that never got to its tool (an unknown tool, arguments its tool refused, a refusal). ``tally``
-    is what the steps of an act call came to (``None`` for any other call), and ``flags`` the flags the gate weighed
-    the call with (item 2638: a site action reads both)."""
+    is false for a call that never got to its tool (an unknown tool, arguments its tool refused, a refusal)."""
 
     text: str
     images: tuple[ImageData, ...]
@@ -43,8 +39,6 @@ class NestedResult:
     seconds: float
     waited_s: float
     reached_tool: bool
-    tally: StepTally | None
-    flags: tuple[str, ...]
 
 
 class NestedCalls(Protocol):

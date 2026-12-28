@@ -1,17 +1,15 @@
 """Work a run writes down to start later keeps the mark of a page its chat read (item 4267).
 
 The owner's next message clears a run's taint, not the page's words, which the chat's history keeps. A schedule, a
-work order, a thing on Dot's list and a saved browser action written in such a chat, by a run
-that itself read nothing, used to start later unmarked, as if the owner had written them. Each case below is that
-run (its own ever-mark false, its chat's line marked) beside the same call in a chat that read nothing, which stays
-clean. A memory note is not here: it goes by what its own run read, as before, so that the owner's "remember this"
-in a chat that once read a page is still saved by itself (item 4266).
+work order and a thing on Dot's list written in such a chat, by a run that itself read nothing, used to start later
+unmarked, as if the owner had written them. Each case below is that run (its own ever-mark false, its chat's line
+marked) beside the same call in a chat that read nothing, which stays clean. A memory note is
+not here: it goes by what its own run read, as before, so that the owner's "remember this" in a chat that once read a
+page is still saved by itself (item 4266).
 """
 
 import asyncio
-import time
 from collections.abc import AsyncIterator
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -19,14 +17,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from dotagent.browser.site_actions import Draft, SiteAction, TrailEntry, action_of, trail_entry
-from dotagent.browser.snapshot import parse_snapshot
-from dotagent.browser.types import Step
 from dotagent.proactive.todos import set_initiative
 from dotagent.scheduler.plans import UNSET_OPTIONS
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord, ThreadRecord
-from dotagent.tools import browser_actions as browser_actions_module
 from dotagent.tools import schedule as schedule_module
 from dotagent.tools import work_orders as work_orders_module
 from dotagent.tools.base import ToolResult
@@ -301,72 +295,6 @@ async def test_a_work_order_handed_out_or_judged_after_a_page_starts_marked(
         result: ToolResult = await prepared.run(ctx)
         assert not result.is_error, result.text
     assert [args[-1] for args in desk.seen] == [line, line]
-
-
-def _entry() -> TrailEntry:
-    return trail_entry(
-        [Step(action="click", ref="e13")],
-        parse_snapshot('- main:\n  - button "Open" [ref=e13]'),
-        ("http://127.0.0.1:8123/rows", "http://127.0.0.1:8123/rows/done"),
-        (),
-        frozenset(),
-    )
-
-
-def _browser_context(line: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ToolContext, list[Any]]:
-    written: list[Any] = []
-
-    def write_next(_root: Path, action: Any) -> Any:
-        written.append(action)
-        return action
-
-    monkeypatch.setattr(browser_actions_module, "known_secrets", lambda filled: ())
-    monkeypatch.setattr(browser_actions_module, "write_next", write_next)
-    monkeypatch.setattr(browser_actions_module, "site_actions_dir", lambda: tmp_path)
-    monkeypatch.setattr(browser_actions_module, "append_audit", lambda *args: None)
-    browser: Any = SimpleNamespace(
-        site_trail=SimpleNamespace(last=lambda _thread, _batches: [_entry()]),
-        held_back=lambda _thread, text: text,
-    )
-    return replace(_context(_ScheduleStore(line)), browser=cast(Any, browser)), written
-
-
-@pytest.mark.parametrize("line", [True, False], ids=["the chat read a page", "the chat read nothing"])
-async def test_a_saved_browser_action_after_a_page_keeps_the_mark(
-    line: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A later replay is judged step by step as before; the mark is what the listing and a heal of it carry."""
-    ctx, written = _browser_context(line, tmp_path, monkeypatch)
-    result: ToolResult = await browser_actions_module._save(
-        browser_actions_module.SaveArgs(name="open-row", description="Opens a row", batches=1), ctx
-    )
-    assert not result.is_error, result.text
-    assert written[0].tainted is line
-
-
-@pytest.mark.parametrize(
-    ("was", "line", "marked"),
-    [(False, True, True), (False, False, False), (True, False, True)],
-    ids=["the chat read a page", "the chat read nothing", "already marked, a clean chat does not clear it"],
-)
-async def test_a_healed_browser_action_after_a_page_keeps_the_mark(
-    was: bool, line: bool, marked: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A fix read off the page in such a chat does not become a clean step every later replay takes."""
-    ctx, written = _browser_context(line, tmp_path, monkeypatch)
-    action: SiteAction = action_of(
-        [_entry()],
-        Draft(name="open-row", description="Opens a row", params={}, run_id="run_test", tainted=was, created_at=1.0),
-        1,
-    )
-    target = action.batches[0].steps[0].target
-    assert target is not None
-    replay = browser_actions_module._Replay(
-        action, {}, cast(Any, None), ctx, time.monotonic(), browser_actions_module._AuditLog(), None
-    )
-    healed_action = await browser_actions_module._heal(replay, 0, browser_actions_module._Fix(0, "e13"), target, ())
-    assert isinstance(healed_action, SiteAction) and healed_action.tainted is marked
-    assert written[0].tainted is marked
 
 
 async def test_accepting_a_clean_order_after_a_page_does_not_mark_the_lead(
