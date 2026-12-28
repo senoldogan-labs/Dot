@@ -1088,65 +1088,6 @@ arguments or URL, or one in its environment or headers other than `${NAME}`, whi
 
 The batch import API remains available at `POST /api/skills/elsewhere/import`.
 
-**Import from Claude Code, OpenClaw or Hermes** (item 2501). `dotx import claude-code`, `dotx import openclaw` or
-`dotx import hermes` reads that app's own files and prints what it would copy into Dot. Nothing is written until
-`--apply`, and the other app's files are only read: a link is not followed, a path outside the home is left unread,
-and a file is read only when it is a plain file within its size (32 MB for a config file, 1 MB for a `SKILL.md` or
-Hermes's `.env`, 256 KB for a note), so a pipe or a huge file is named under Left out with its reason, never read or
-cut. A skill folder is copied into `<home>/skills` by the same copy that adds a skill found on this Mac (no link, no
-hidden file, within the same size), and the marker that copy writes is removed, so the skill is yours and does not
-show as missing from an app Dot does not scan. An MCP server is kept in the Connectors record
-(`connected-servers.json`), the same record Settings › Connect apps writes; one whose name an `[[mcp]]` table, a plugin's
-server, a server added from another agent or the record itself has already is shown as already in Dot and not added. A
-secret in its environment or its headers is written to Dot's `.env` as `MCP_<server>_<name>` and the record refers to
-it as `${that name}`, as a catalogue service's secrets are; the value is never in the record or in what the command
-prints, and a name `.env` holds already is never taken (the next is `_2`), so a key of yours is neither overwritten
-nor removed. Every `${NAME}` in an environment or a header takes such a name of the server's own, filled from the
-source's own env file when it holds `NAME` (Hermes's `.env`; `${env:NAME}` is read as `${NAME}`, as Hermes reads it),
-so a server you import is never handed one of Dot's own secrets that happens to share the name. A value that is not
-one line, or a `${NAME}` the source's own env file does not hold as one line, is not copied, and the command says to
-enter it on the Mac. An argument, a URL, or a value that holds a secret beside a `${NAME}`, is left out with the
-server, rather than stored. A
-server that runs a command is saved with `enabled` false, so Dot does not start it, and it is listed as off until you
-set `"enabled": true` for it in that record and restart Dot. A server at a URL is saved on, unless the source had
-turned it off. What was not copied of a server (a tool filter with a wildcard, a sign-in client) is said under it.
-Instruction and memory notes are saved as memory notes, each within the memory's length, tagged `imported` and the
-app, and marked as saved from outside content: another app's notes may hold words its runs read on pages or in mail,
-so a run is not handed them at its start until you vouch for one on the Memory page (rewrite it, or **Right**), and a
-`memory_search` that returns one marks the run as having read outside content. A line that looks like a secret is
-left out of them, and a Hermes memory is one note per entry (its entries are kept apart by a line holding `§`). They
-are found by their words until `dotx memory reindex`.
-
-What is read, from each app's own layout:
-
-- **Claude Code.** Skills in `~/.claude/skills` (`SKILL.md` folders, including one with no frontmatter, as Dot already
-  loads those). Instructions in `~/.claude/CLAUDE.md`. MCP servers in the `mcpServers` object of `~/.claude.json`,
-  its user-scope servers ([MCP](https://code.claude.com/docs/en/mcp)); a project's own servers
-  (`projects.<folder>.mcpServers` there, or a repository's `.mcp.json`) are not read.
-- **OpenClaw.** `~/.openclaw/openclaw.json` is JSON5
-  ([Configuration — MCP, skills, and plugins](https://docs.openclaw.ai/gateway/config-extensions)). MCP servers are
-  `mcp.servers` (`command`, `args` and `env`, or `url` with `transport` `streamable-http` or `sse` and `headers`;
-  `type: "http"` is the same as streamable HTTP; `auth: "oauth"` signs in; `enabled` and `toolFilter.include`). The
-  workspace is `agents.defaults.workspace`, or
-  `~/.openclaw/workspace` when that is unset
-  ([Where things live on disk](https://docs.openclaw.ai/help/faq/where-things-live-on-disk),
-  [Agent workspace](https://docs.openclaw.ai/concepts/agent-workspace)). Skills are `~/.openclaw/skills`,
-  `<workspace>/skills` and `skills.load.extraDirs` when those directories are inside the home. Notes are the
-  workspace's `MEMORY.md` (or the legacy `memory.md` when `MEMORY.md` is absent, named as it is spelled
-  on disk), `memory/*.md`, `USER.md`,
-  `SOUL.md`, `AGENTS.md` and `IDENTITY.md`. A state folder moved with `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH` or
-  `--profile` is not read, nor the skills of `~/.agents/skills` that other apps share.
-- **Hermes.** `~/.hermes/config.yaml` holds `mcp_servers` (`command`, `args` and `env`, or `url` and `headers`;
-  `auth: oauth` signs in; `enabled` and `tools.include`), and secrets that a `${NAME}` there names are read from
-  `~/.hermes/.env` when that file holds them
-  ([Configuration](https://hermes-agent.nousresearch.com/docs/user-guide/configuration),
-  [MCP](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)). Skills are `~/.hermes/skills`, a
-  category folder holding the skill folders, or a skill folder of its own
-  ([Skills](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills)). Notes are `~/.hermes/SOUL.md`
-  and `~/.hermes/memories/MEMORY.md` and `USER.md`
-  ([Memory](https://hermes-agent.nousresearch.com/docs/user-guide/features/memory)). A home moved with `HERMES_HOME`,
-  or a profile under `profiles/`, is not read.
-
 **Finding help.** Before it takes a hard way (writing a script or a program for the work, clicking through an
 application or a site, trial and error in the shell), a run is told to call `find_help` with its need in a few plain
 words, and to call it again once a way has failed twice. It searches the skills the run is offered, the tools of the MCP

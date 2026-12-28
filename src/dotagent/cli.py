@@ -98,7 +98,6 @@ _FAMILIES: dict[str, str] = {
     "schedule-enable": "dotagent.cli_schedule",
     "schedule-disable": "dotagent.cli_schedule",
     "mcp-list": "dotagent.cli_mcp",
-    "import": "dotagent.cli_import",
     "skills-list": "dotagent.cli_skills",
     "skills-lint": "dotagent.cli_skills_lint",
     "skills-versions": "dotagent.cli_playbooks",
@@ -421,20 +420,6 @@ def _add_schedule_commands(commands: argparse._SubParsersAction[argparse.Argumen
     schedule_enable.add_argument("schedule_id", help="the id shown by 'dotx schedule list'")
     schedule_disable = schedule_commands.add_parser("disable", help="switch a schedule off without deleting it")
     schedule_disable.add_argument("schedule_id", help="the id shown by 'dotx schedule list'")
-
-
-def _add_import_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """``import``: bring skills, MCP servers and notes from Claude Code, OpenClaw or Hermes into Dot."""
-    bring = commands.add_parser(
-        "import",
-        help="bring skills, MCP servers and notes from Claude Code, OpenClaw or Hermes into Dot",
-    )
-    bring.add_argument("source", choices=("claude-code", "openclaw", "hermes"))
-    bring.add_argument(
-        "--apply",
-        action="store_true",
-        help="write what was found; without it, only print what would be imported",
-    )
 
 
 def _add_mcp_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -904,7 +889,6 @@ def build_parser() -> argparse.ArgumentParser:
     _add_desktop_commands(commands)
     _add_memory_commands(commands)
     _add_schedule_commands(commands)
-    _add_import_commands(commands)
     _add_mcp_commands(commands)
     _add_skills_commands(commands)
     _add_playbooks_commands(commands)
