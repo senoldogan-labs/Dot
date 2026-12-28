@@ -248,7 +248,8 @@ throwaway daemon of the same commit), and `ios`, which passes only when all of t
   `gh workflow run ios.yml --ref <branch>` runs it on a branch before its pull request merges, and with `-f
   part=chat-detail` that part alone, which gives no `ios` verdict.
 - `-f part=owner` runs what the owner does on the phone every day (`OWNERS_WALK` in `scripts/ios_chat_shards.py`): a
-  dozen tests the other parts hold too. A build is put on the owner's phone only after they passed on its commit.
+  dozen tests the other parts hold too. The lead's own script, outside this repository, puts a
+  build on the owner's phone only after they passed on its commit; `install_phone.sh` does not ask.
 - A push or whole run failure on main opens the fix item "ios.yml is red on main" (`scripts/main_macos_green.py`) and holds no merge: only the
   gate blocks. It holds the deploy: `uv run python scripts/main_macos_green.py check` is not green while the newest
   completed night (or manual) run of `ios.yml` on `main` failed, so look at it before `scripts/install_phone.sh`.
