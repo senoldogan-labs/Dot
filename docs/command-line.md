@@ -102,19 +102,3 @@ lists, the models the pre-push review tries in order and why the first is first 
 `[code_review]` in `config.toml` chooses them (in the file only; no screen sets them): `model`,
 `fallback` and `high_risk`, the models that alone review a change to a path REVIEW.md lists under "Always needs a
 human". The hook that runs the review, `.claude/hooks/pre-push-review.sh`, says in its header how it runs.
-
-## Import from Claude Code, OpenClaw or Hermes
-
-`dotx import claude-code`, `dotx import openclaw` or `dotx import hermes` reads that app's files on this Mac and prints
-what it would bring into Dot (item 2501). Nothing is written until `--apply`. The other app's files are only read.
-
-It copies skill folders into Dot's skills folder, adds MCP servers to the Connectors record, and saves instruction and
-memory notes as memory notes (split to the memory's length, marked as saved from outside content until you vouch for
-one on the Memory page, found by their words until `dotx memory reindex`). A secret in a server's environment or
-headers, and every `${NAME}` there, is written to Dot's `.env` as `MCP_<server>_<name>` (never a name `.env` holds
-already), and the record keeps `${that name}`. A link, a pipe or a file past its size is named, never read. A value
-that is not one line, or a `${NAME}` the source does not hold as one line, is not copied: the print says to enter it
-on the Mac. A value that holds a secret beside a `${NAME}` leaves its server out. A server that runs a command is saved
-with `enabled` false, so Dot does not start it. It is listed as off. Turn it on by setting `"enabled": true` for that
-server in `connected-servers.json` (Dot's home) and restarting Dot. What each app's files are is under **Import from Claude Code, OpenClaw or Hermes** in
-[Apps, MCP servers, skills and plugins](extending.md).
