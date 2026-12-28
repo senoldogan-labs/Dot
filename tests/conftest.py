@@ -441,6 +441,18 @@ def _no_first_words(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPa
         monkeypatch.setattr("dotagent.agent.manager.tells_first_words", _never_first_words)
 
 
+@pytest.fixture(autouse=True)
+def _no_listening(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What a message tells of the owner is asked of the main model beside its run (item 4367), which would take a reply
+    a test scripted for the run: nothing listens in a test but those marked ``listens``."""
+    if request.node.get_closest_marker("listens") is None:
+        monkeypatch.setattr("dotagent.agent.manager.notices", _never_listens)
+
+
+def _never_listens(runtime: object, source: str) -> bool:
+    return False
+
+
 def _never_first_words(source: str, parent_run_id: str | None, on: bool) -> bool:
     return False
 

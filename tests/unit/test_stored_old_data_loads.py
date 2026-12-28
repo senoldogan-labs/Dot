@@ -161,8 +161,8 @@ NOT_YET: frozenset[str] = frozenset()
 # batches are sent and read live and kept nowhere). Each is read as it is written in the same release.
 OUTSIDE: frozenset[str] = frozenset(
     {
-        "AnswerBody", "ApnsRefusal", "BridgeRequest", "ControlBatch", "ControlHello", "HealthView", "OAuthMetadata",
-        "OAuthToken", "PermissionsView", "PointerCommand", "Probe", "ProofView",
+        "AnswerBody", "ApnsRefusal", "BridgeRequest", "ControlBatch", "ControlHello", "HealthView", "Noticed",
+        "OAuthMetadata", "OAuthToken", "PermissionsView", "PointerCommand", "Probe", "ProofView",
         "ProtectedResourceMetadata", "RoutedMessage", "model", "_Answer", "_AnthropicMessage", "_CrateAnswer",
         "_DaemonNight", "_Health", "_Listing", "_ModelList", "_OllamaAnswer", "_PullRecord", "_PypiAnswer", "_Reply",
         "_Message", "_NpmVersion", "_RevokeAnswer", "_SearxAnswer", "_Serve", "_Status",

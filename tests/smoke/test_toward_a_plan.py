@@ -30,7 +30,7 @@ from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.store.models import MemoryRecord, RunRecord, ScheduleRecord
 from dotagent.tools.shell import read_login_env
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.listens]
 
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _WAIT_S: float = 30.0

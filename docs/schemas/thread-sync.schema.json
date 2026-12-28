@@ -2481,6 +2481,18 @@
           ],
           "title": "Timezone"
         },
+        "toward": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Toward"
+        },
         "watch": {
           "default": [],
           "items": {
