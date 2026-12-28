@@ -64,7 +64,7 @@ picture model, so no dollars are estimated).
   403 and the run is told so, with Google's own words.
 - **With no key**, the tool says that `GOOGLE_API_KEY` is not set (`dotx auth set GOOGLE_API_KEY`) and names drawing
   as the other way. It does not draw instead, and it never asks for another key.
-- The words of `photo` go to Google, as a question to a helper model goes to its provider.
+- The words of `photo` go to Google, as a part handed to a helper model goes to its provider.
 - A prompt or a reply Google blocks for safety is reported as the content filter's, and nothing is saved, even when a
   picture came with it.
 - One picture is saved. When Google's answer holds more, the run is told how many were not kept.

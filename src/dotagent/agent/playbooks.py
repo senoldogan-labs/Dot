@@ -4,7 +4,7 @@ is written only at the owner's word (:func:`save_playbook`, the Save skill of a 
 a recording or the owner's words) or rewritten by the owner's hand, and the folder of the ones that exist is read here.
 
 At the owner's word the main model reads a digest of the run's acting steps (:func:`acting_digest`: every tool call
-but the ones that plan, ask, remember, consult, read a skill, find help or finish, :func:`acting_steps`) and writes the
+but the ones that plan, ask, remember, read a skill, find help or finish, :func:`acting_steps`) and writes the
 skill (:func:`dotagent.agent.review.playbook_writer_for`): the kind of work in a few words, the steps that worked, the
 parameters a later run fills in, and a one-sentence description. The kind names the folder, ``learned-<kind>/SKILL.md``
 under ``<home>/playbooks`` (:func:`render_playbook`), with the evidence (the runs, the goal, the date, the acting steps)
@@ -142,7 +142,7 @@ _ASCII_LETTERS: dict[int, str] = str.maketrans(
 )
 # A frontmatter value stays on one line: the loader reads a folded one too, but a line is what the file shows.
 _FRONTMATTER_WIDTH: int = 1 << 16
-# The tool calls that are not acting: they plan, ask, remember, consult, read a skill, find help or end the run.
+# The tool calls that are not acting: they plan, ask, remember, read a skill, find help or end the run.
 _NOT_ACTING: frozenset[str] = frozenset(
     {
         "finish",
@@ -151,7 +151,6 @@ _NOT_ACTING: frozenset[str] = frozenset(
         "use_tools",
         "skill",
         "find_help",
-        "consult",
         "delegate",
         "message_agent",
         "update_plan",

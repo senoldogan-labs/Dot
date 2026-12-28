@@ -62,9 +62,7 @@ func liveWords(_ row: DotFleetAttributes.Row) -> String {
     case "mail": return String(localized: "Reading mail", comment: "Live Activity: the task reads mail")
     case "calendar": return String(localized: "Checking the calendar", comment: "Live Activity: the task reads the calendar")
     case "memory": return String(localized: "Using its memory", comment: "Live Activity: the task searches Dot's memory or writes to it")
-    // One kind stands for these three, and the Mac's line tells them apart.
-    case "helpers" where row.line == "Asking another model":
-        return String(localized: "Asking another model", comment: "Live Activity: the task asks another AI model for its view")
+    // One kind stands for these two, and the Mac's line tells them apart.
     case "helpers" where row.line == "Making an agent": return String(localized: "Making an agent", comment: "Live Activity: the task sets up a new agent")
     case "helpers": return String(localized: "Working with helpers", comment: "Live Activity: the task gave parts to helpers")
     case "app" where row.line.hasPrefix("Using "):

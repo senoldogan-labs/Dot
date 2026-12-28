@@ -1183,10 +1183,9 @@ answer to a question a run left and a message that reaches the run too late to b
 | iPhone app      | while Dot Next is open on a paired phone as the run starts (items 2051 and 2127, tool group `phone_app`): `phone_calendar_events`, `phone_location`, `phone_contacts_search` (item 2621), done by Dot Next on the iPhone while it is open there ([Dot's asks to the phone](phone.md#dots-asks-to-the-phone-item-2051)) |
 | macOS           | `apple_script`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |
 | Memory, time    | `memory_search`, `memory` (`action`: `save`, `update` or `forget`, item 2775), `schedule_create`, `schedule_list`, `schedule_delete`, `schedule_change` (its time, off or on, not before a day, what it runs first; item 4384), `todo` (Dot's own list, item 715; `action`: `add` or `drop`, item 821), `report_fault` (a fault of Dot's own, noted in the [book of problems](repair.md), item 4379) |
-| Orchestration   | `delegate`, `consult`, `update_plan`, `mark_plan_step`, `ask_user`, `notify` (item 3132: reaches the owner where they are, a tap opens the run), `ask_secret` (a key or a website's login on a card, items 857 and 4378), `close_question` (closes a question card it left open, item 2683), `react`, `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
+| Orchestration   | `delegate`, `update_plan`, `mark_plan_step`, `ask_user`, `notify` (item 3132: reaches the owner where they are, a tap opens the run), `ask_secret` (a key or a website's login on a card, items 857 and 4378), `close_question` (closes a question card it left open, item 2683), `react`, `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
 | Team            | `create_agent`, `create_team` (a team of agents, item 864), `message_agent`, `assign_work`, `work_orders`, `review_work` (work orders the agents work on without the lead waiting, item 907) |
 | Chats           | `agents_now`, `read_agent_chat` (what the other agents do now and one's chat, item 890), `chats`, `read_chat` (the chats of this Mac, found and read, item 953), `search_chats` (what was said in any of them, found by its words, item 1740), `send_to_chat` (a note to the run at work in one, item 957) |
-| Worktrees       | `track_coding_work` |
 | Pages           | `show_page`, `show_cards` (item 1967)                                                                              |
 | Drafts          | `draft_message`                                                                                                    |
 | Mail, calendars | `mail_search`, `mail_read`, `calendar_events`, `mail_draft`; `pass_reply` (item 926, tool group `replies`): a reply to a mail a chat sent, handed to that chat; task and chat runs only (item 2537) |
@@ -1748,14 +1747,6 @@ all; any other refusal is the call's error, with the provider's own words. The t
 Their tests run against a stand-in of both providers after a real sign-in into a keychain of their own
 (`tests/smoke/test_mail_calendar.py`).
 
-## Coding worktrees and pull requests
-
-Ask Dot to record a coding worktree or refresh its snapshot. The worktree group offers `track_coding_work`,
-which attaches an existing linked worktree to the run with its branch, current commit, committed change
-summary from the supplied base commit, and optional GitHub pull request. A PR with a different head is marked
-unverified. A failed GitHub lookup reports the error and stops the capture. The iPhone's run inspector shows the latest
-capture in the conversation, with its time, and updates when a new one arrives.
-
 ## Delegation
 
 `delegate(goal, model?, step?, wait?)` hands a sub-goal to a separate run with a conversation of its own and returns
@@ -1769,7 +1760,7 @@ parent applies the closing after collecting the turn's results (see the plan abo
 the same step close nothing: their closings conflict, so the step stays as it
 was and a note tells the run to read the reports and mark it itself (item 3788). A delegated run cannot delegate again
 (the depth is one), nor start once the run that delegated it has ended (item 941: it would take none of that run's
-taint and guards), ask you a question (its approvals still come to you) or consult a helper, does not take one of the `max_concurrent_runs` slots, starts as untrusted as its parent, and ends
+taint and guards), nor ask you a question (its approvals still come to you); it does not take one of the `max_concurrent_runs` slots, starts as untrusted as its parent, and ends
 when the parent is cancelled. The parent's result names the model the delegated run ended on. The model cannot choose
 the delegated run's mode: a research run's helper does research and only reads, and any other run's helper, a chat's
 too, is a task run.

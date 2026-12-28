@@ -1,5 +1,5 @@
-"""Helper models: the models a run may ask for advice or hand a part of its work to (``[models] helpers``), and the
-standby models it moves to when its own model cannot answer (``[models] standby``).
+"""Helper models: the models a run may hand a part of its work to (``[models] helpers``), and the standby models it
+moves to when its own model cannot answer (``[models] standby``).
 
 A model is available when its provider has the key it needs (a local Ollama server needs none) and the router has not
 paused the model after an error that says it cannot answer for a while (:func:`dotagent.llm.router.pause_for`).
@@ -14,13 +14,11 @@ from pathlib import Path
 from dotagent.config import CustomProviderConfig, ProvidersConfig
 from dotagent.core.errors import ConfigError
 from dotagent.core.text import until_text
-from dotagent.core.types import FrozenModel, JsonObject
-from dotagent.llm.router import ModelRouter, Pause, parse_model_ref, unavailable_reason
+from dotagent.core.types import FrozenModel
+from dotagent.llm.router import ModelRouter, Pause, parse_model_ref
 from dotagent.llm.types import KNOWN_PROVIDERS, WHOLE_RUN_AGENTS
 from dotagent.secrets import secret_state
 
-# A helper model could not answer the question a run asked it.
-HELPER_UNAVAILABLE_EVENT: str = "helper_unavailable"
 # A run moved to a standby model because its own model could not answer.
 MODEL_SWITCHED_EVENT: str = "model_switched"
 # A schedule's firing ran at another reasoning level than the schedule had, which its model does not offer, and the
@@ -141,16 +139,6 @@ def paused_model(router: ModelRouter, model: str, now: float) -> Unavailable | N
     return None if pause is None else Unavailable(model=model, reason=pause.reason, until=pause.until)
 
 
-def unavailable_after(router: ModelRouter, model: str, error: Exception) -> Unavailable | None:
-    """What ``error``, raised by a call to ``model`` (a label), made of the model: unavailable until the end of its
-    pause, or ``None`` when the error says nothing about the model being unable to answer."""
-    reason: str | None = unavailable_reason(error)
-    if reason is None:
-        return None
-    pause: Pause | None = router.paused(time.time()).get(model)
-    return Unavailable(model=model, reason=reason, until=None if pause is None else pause.until)
-
-
 def unavailable_text(entry: Unavailable, now: float) -> str:
     """``anthropic:claude-opus-5-5 (quota exhausted until 14:05)``"""
     if entry.until is None:
@@ -165,8 +153,3 @@ def roster_text(roster: Roster, now: float) -> str:
         return f"available: {available}"
     others: str = ", ".join(unavailable_text(entry, now) for entry in roster.unavailable)
     return f"available: {available}; cannot answer now: {others}"
-
-
-def unavailable_event_data(entry: Unavailable) -> JsonObject:
-    """The ``helper_unavailable`` event of a helper that could not answer."""
-    return {"model": entry.model, "reason": entry.reason, "until": entry.until}

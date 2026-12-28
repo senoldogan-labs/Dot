@@ -121,8 +121,6 @@ from dotagent.tools.base import RegisteredTool
 from dotagent.tools.browser import build_browser_tools
 from dotagent.tools.cards import build_cards_tool
 from dotagent.tools.codes import build_code_tools
-from dotagent.tools.coding_work import build_coding_work_tool
-from dotagent.tools.consult import build_consult_tools
 from dotagent.tools.contacts import build_contacts_tools
 from dotagent.tools.delegate import build_delegate_tools
 from dotagent.tools.drafts import build_draft_tool
@@ -344,14 +342,12 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         build_recall_tools(),
         build_search_chats_tools(),
         build_reply_tools(),
-        build_consult_tools(),
         (build_recon_tool(), build_security_tool(), build_scope_tool()),
         build_meta_tools(),
         build_page_tools(),
         (build_cards_tool(),),
         # Making pictures is a plugin, off by default (item 3259): the tool exists only while the owner has it on.
         *((build_image_tools(),) if config.image_generation.enabled else ()),
-        (build_coding_work_tool(),),
         (build_skill_tool(), build_find_help_tool(), build_skill_save_tool()),
         build_contacts_tools(),
         build_video_tools(),

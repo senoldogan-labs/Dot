@@ -13,7 +13,6 @@ func dotToolWords(_ tool: String) -> String? {
     case "work_orders": String(localized: "Work orders", comment: "Tool row of Dot's own tool: the agents' work orders")
     case "delegate": String(localized: "Handed to a helper", comment: "Tool row of Dot's own tool: a part handed to a helper (never 'delegate')")
     case "message_agent": String(localized: "Message agent", comment: "Tool row of Dot's own tool: a message to another agent")
-    case "consult": String(localized: "Ask a helper", comment: "Tool row of Dot's own tool: a question to a helper")
     case "create_agent": String(localized: "Make agent", comment: "Tool row of Dot's own tool: a new agent")
     case "create_team": String(localized: "Make team", comment: "Tool row of Dot's own tool: a new team")
     case "agents_now": String(localized: "Agents at work", comment: "Tool row of Dot's own tool: what the agents do now")

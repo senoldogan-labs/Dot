@@ -64,7 +64,6 @@ _EXACT: dict[str, StepKind] = {
     "apple_script": "desktop",
     "delegate": "helper",
     "message_agent": "helper",
-    "consult": "helper",
     "memory": "memory",
 }
 _PREFIXES: tuple[tuple[str, StepKind], ...] = (

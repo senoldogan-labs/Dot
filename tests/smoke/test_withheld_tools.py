@@ -1,7 +1,7 @@
 """What a run is not given as it starts (items 1063 and 1068), one rule for Dot's own loop and for a run on the owner's
 Claude plan: the browser's tools while Settings › Browser keeps every run off it, the skill tool with no skill offered,
-consulting with no helper that can answer, and the rest of `withheld_tools`. Both paths call it; this checks what it
-gives for a home with the browser off, no skill and no helper. No model is called."""
+and the rest of `withheld_tools`. Both paths call it; this checks what it
+gives for a home with the browser off, no skill. No model is called."""
 
 import asyncio
 import time
@@ -12,14 +12,13 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
-from dotagent.agent.loop import run_helpers, run_skills, withheld_tools
+from dotagent.agent.loop import run_skills, withheld_tools
 from dotagent.config import load_config
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.phone.asks import WAKEABLE_TOOLS, PhoneAsk, PhoneLink
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.skills.types import SKILL_TOOL
 from dotagent.store.models import RunRecord
-from dotagent.tools.consult import CONSULT_TOOL
 from dotagent.tools.groups import BROWSER_GROUP, group_of
 from dotagent.tools.phone_app import PHONE_APP_TOOLS
 
@@ -45,7 +44,7 @@ async def runtime(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Run
         patch.undo()
 
 
-async def test_the_browser_off_no_skill_and_no_helper_withhold_their_tools(runtime: Runtime) -> None:
+async def test_the_browser_off_and_no_skill_withhold_their_tools(runtime: Runtime) -> None:
     thread = await runtime.store.create_thread("Withheld", "ui")
     run: RunRecord = await runtime.store.create_run(
         thread.id,
@@ -64,12 +63,10 @@ async def test_the_browser_off_no_skill_and_no_helper_withhold_their_tools(runti
     )
     offered: frozenset[str] = frozenset(runtime.registry.tools)
     skills = await run_skills(runtime, run)
-    helpers: tuple[str, ...] = await run_helpers(runtime, SCRIPTED_MODEL)
-    withheld: frozenset[str] = await withheld_tools(runtime, run, [], offered, False, bool(skills.skills), helpers)
+    withheld: frozenset[str] = await withheld_tools(runtime, run, [], offered, False, bool(skills.skills))
     browser: set[str] = {name for name in offered if group_of(name) == BROWSER_GROUP}
     assert browser and browser <= withheld
     assert (SKILL_TOOL in withheld) == (not skills.skills)
-    assert (CONSULT_TOOL in withheld) == (not helpers)
     # What a run keeps whatever Dot holds.
     assert "read_file" not in withheld and "shell" not in withheld
 
@@ -88,13 +85,13 @@ async def test_the_phones_tools_are_offered_only_while_dot_next_is_open(runtime:
     )  # fmt: skip
     offered: frozenset[str] = frozenset(runtime.registry.tools)
     assert offered >= PHONE_APP_TOOLS
-    assert await withheld_tools(runtime, run, [], offered, False, False, ()) >= PHONE_APP_TOOLS
+    assert await withheld_tools(runtime, run, [], offered, False, False) >= PHONE_APP_TOOLS
     waiting: asyncio.Task[PhoneAsk | None] = asyncio.create_task(
         runtime.phone_link.next_ask("phone-1", 60.0, _never_gone)
     )
     await asyncio.sleep(0)
     try:
-        assert not PHONE_APP_TOOLS & await withheld_tools(runtime, run, [], offered, False, False, ())
+        assert not PHONE_APP_TOOLS & await withheld_tools(runtime, run, [], offered, False, False)
     finally:
         waiting.cancel()
         await asyncio.gather(waiting, return_exceptions=True)
@@ -118,6 +115,6 @@ async def test_a_phone_that_can_be_woken_is_offered_its_calendars_but_not_its_lo
     link: PhoneLink = PhoneLink(time.monotonic)
     link.wake_with(wake)
     wakes: Runtime = replace(runtime, phone_link=link)
-    withheld: frozenset[str] = await withheld_tools(wakes, run, [], frozenset(runtime.registry.tools), False, False, ())
+    withheld: frozenset[str] = await withheld_tools(wakes, run, [], frozenset(runtime.registry.tools), False, False)
     assert not WAKEABLE_TOOLS & withheld
     assert withheld >= PHONE_APP_TOOLS - WAKEABLE_TOOLS

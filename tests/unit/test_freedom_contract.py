@@ -753,7 +753,6 @@ ROWS: tuple[Row, ...] = (
     _row("office: chats", "chats", {}),
     _row("office: read a chat", "read_chat", {"chat": "thr_other"}),
     _row("office: search the chats", "search_chats", {"mode": "find", "query": "launch"}),
-    _row("consult: a helper model", "consult", {"question": "Which is better?"}),
     # --- terminal and waits
     _row("terminal: open", "terminal_open", {"command": "python3"}),
     _row("terminal: send", "terminal_send", {"session": "term_1", "text": "print(1)"}),
@@ -805,7 +804,6 @@ ROWS: tuple[Row, ...] = (
     _row("meta: show a page", "show_page", {"title": "A chart", "html": "<p>hi</p>"}),
     _row("meta: draw a picture", "generate_image", {"path": "logo.png", "svg": "<svg viewBox='0 0 1 1'/>"}),
     _row("meta: a photo from Google's picture model", "generate_image", {"path": "fox.png", "photo": "a red fox"}),
-    _row("worktree: record coding work", "track_coding_work", {"worktree": ".", "base": "a" * 40}),
     _row("meta: a skill", "skill", {"name": "mail"}),
     _row("meta: find help", "find_help", {"need": "send a mail"}),
     _row("meta: save a skill", "skill_save", {"kind": "mail", "description": "How I write", "steps": ["Write short"]}),

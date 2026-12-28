@@ -108,7 +108,6 @@ _WORK: tuple[str, ...] = (
     "mark_plan_step",
     "delegate",
     "message_agent",
-    "consult",
     "show_page",
     "notify",
     "skill",

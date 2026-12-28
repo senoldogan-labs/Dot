@@ -516,7 +516,6 @@ class AgentConfig(FrozenModel):
     goal_patience: int = Field(ge=0)
     run_max_minutes: float = Field(ge=0, allow_inf_nan=False)
     run_max_tokens: int = Field(ge=0)
-    consult_max_per_run: int = Field(ge=0)
     # The most hand-offs between agents in a row (a delegated or messaged run, a work order, the lead's run woken by its
     # answer, a thing a run put on Dot's list) that follow no message of a person, a schedule or a watcher (item 1741).
     # Past it a run that asks has the next one not made and the owner gets a card; a yolo run, and every run while free
@@ -1709,6 +1708,8 @@ _REMOVED_KEYS: tuple[tuple[str, str], ...] = (
     ("channels", "links"),
     # A schedule's recorded browser steps, which never replayed any (item 4395).
     ("browser", "job_replay"),
+    # The questions a run asked the helper models (item 4399).
+    ("agent", "consult_max_per_run"),
 )
 
 # Tables an older Dot had that this one removed whole (item 2732: ``[budget]``, the caps of what the runs spend, and
