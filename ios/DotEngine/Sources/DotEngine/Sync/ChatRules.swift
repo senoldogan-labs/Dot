@@ -155,6 +155,8 @@ public struct Ask: Sendable, Equatable, Identifiable {
     /// The site whose human check Dot could not pass (item 4080), nil for any other ask. Nothing waits for its card, and a
     /// yes says that the owner is ready: the page then opens for them on the Mac.
     public var checkHost: String?
+    /// The site an approval's step is on, where the owner may give Dot a free hand (item 4371); nil for any other ask.
+    public var site: String?
 }
 
 /// The site of a human check left to the owner (item 4080), from its record's or event's `args`; nil for any other ask.
@@ -263,6 +265,8 @@ public func ask(of record: ApprovalRecord, chatRuns: Set<String>) -> Ask {
         fromHelper: !chatRuns.contains(record.runId), createdAt: record.createdAt, flags: kind == .approval ? flags : [],
         service: kind == .approval && !kept ? args["target"]?.string.flatMap { knownService(address: $0) } : nil)
     made.checkHost = checkHost
+    // The Mac names the site only where a yes may open it (`CARD_SITE` in policy/chat_permits.py).
+    made.site = kind == .approval && !kept ? args["site"]?.string : nil
     if kind == .secret {
         made.secretFields = secretFields(of: args)
         made.keep = keepOffer(of: args)

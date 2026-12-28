@@ -17,7 +17,7 @@ import pytest_asyncio
 from dotagent.agent.authorization import Authorization
 from dotagent.agent.gate import RunGate, SiteLocks
 from dotagent.agent.manager import RunManager
-from dotagent.agent.review import ReviewRequest, ReviewVerdict
+from dotagent.agent.review import Reviewer, ReviewRequest, ReviewVerdict
 from dotagent.config import PaceConfig, load_config
 from dotagent.core.errors import ApprovalRejected
 from dotagent.core.paths import ensure_layout
@@ -25,7 +25,17 @@ from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
-from dotagent.policy.chat_permits import CHAT_PERMIT_DECIDER, key_of_action, may_remember, permit_key, voice_kind
+from dotagent.policy.chat_permits import (
+    CHAT_PERMIT_DECIDER,
+    EVERY_CHAT,
+    key_of_action,
+    may_remember,
+    names_money,
+    permit_key,
+    site_kind,
+    voice_kind,
+    web_site,
+)
 from dotagent.policy.engine import VOICE_REASON
 from dotagent.policy.types import ActionInfo
 from dotagent.runtime import Runtime, build_runtime, close_runtime
@@ -230,6 +240,8 @@ def _gate(
     owners_word: bool = False,
     approvals: str = "ask",
     spoken: bool = False,
+    taint_check: bool = False,
+    reviewer: Reviewer | None = None,
 ) -> RunGate:
     return RunGate(
         runtime.store,
@@ -241,10 +253,10 @@ def _gate(
         PaceConfig(public_per_hour=0, public_per_day=0, social_per_hour=0, social_per_day=0, public_spacing_s=0.0),
         {},
         approvals,  # type: ignore[arg-type]
-        _nobody,
+        _nobody if reviewer is None else reviewer,
         (),
         SiteLocks(),
-        taint_check=False,
+        taint_check=taint_check,
         owners_word=owners_word,
         owners_chat=not owners_word,
         chat_id=chat,
@@ -317,6 +329,144 @@ async def test_a_typed_card_makes_no_voice_yes_when_its_run_hears_words_meanwhil
     await client.post(f"/api/runs/{run_id}/cancel")
     async with asyncio.timeout(_WAIT_S):
         await manager.wait(run_id)
+
+
+PAGE: str = "https://www.social.example/feed/update/1"
+ON_PAGE: ActionInfo = ActionInfo(
+    tool="browser_act",
+    kind="browser_click",
+    risk="high",
+    summary="click",
+    target=PAGE,
+    flags=("message_send",),
+    on_site=True,
+)
+
+
+async def _pending(client: "httpx.AsyncClient | _Local", seen: set[str], gate: RunGate) -> dict[str, object]:
+    """The card ``gate`` asks for a step on the page, whose wait the test ends itself."""
+    asking: asyncio.Task[Authorization] = asyncio.create_task(gate.authorize_recorded(ON_PAGE))
+    asking.add_done_callback(lambda task: None if task.cancelled() else task.exception())
+    return await _card(client, seen)
+
+
+async def test_a_site_with_a_free_hand_asks_nothing_but_a_payment(
+    served: tuple[Runtime, RunManager, httpx.AsyncClient],
+) -> None:
+    """Item 4371, through the route and the gate: the owner's yes to one step on a page gives Dot a free hand on its
+    site. A message, a post and a deletion there go unasked in another chat, in a voice task and in one that asks; what
+    is not the site's, or not the owner's to have given, asks; and taken back, the site asks again."""
+    runtime, _, client = served
+    chat: str = (await runtime.store.create_thread("Answer the comments", "ui")).id
+    other: str = (await runtime.store.create_thread("Another chat", "ui")).id
+    run: RunRecord = await runtime.store.create_run(
+        chat, "Answer", "task", "ollama:none", None, "voice", "medium", "standard", None, "yolo", False, None, None
+    )
+    seen: set[str] = set()
+    card = await _pending(client, seen, _gate(runtime, run, chat, approvals="yolo", spoken=True))
+    decision: str = f"/api/approvals/{card['id']}/decision"
+    both = {"approve": True, "remember": True, "site": True}
+    assert (await client.post(decision, json=both)).status_code == 422
+    given = await client.post(decision, json={"approve": True, "site": True})
+    assert given.status_code == 200, given.text
+    assert [entry["site"] for entry in (await client.get("/api/policy/sites")).json()] == ["social.example"]
+    spoken: RunGate = _gate(runtime, run, other, approvals="yolo", spoken=True)
+    asking: RunGate = _gate(runtime, run, other)
+    async with asyncio.timeout(_WAIT_S):
+        for flag in ("message_send", "public_post", "destructive"):
+            done = await spoken.authorize_recorded(ON_PAGE.model_copy(update={"flags": (flag,)}))
+            assert done.decision.answered_by == "user", flag
+        for flag in ("message_send", "public_post"):
+            done = await asking.authorize_recorded(ON_PAGE.model_copy(update={"flags": (flag,)}))
+            assert done.decision.answered_by == "user", flag
+    for changed in (
+        {"flags": ("financial",)},
+        {"target": "https://social.example.org/"},
+        {"target": "https://pay.social.example/"},
+        {"target": "http://social.example/"},
+        {"target": "https://social.example:8443/"},
+        # A script, or an element in another site's frame: the tool does not say that it stands on the site.
+        {"on_site": False},
+    ):
+        await _asked(runtime, spoken, ON_PAGE.model_copy(update=changed), seen)
+    await _asked(runtime, asking, ON_PAGE.model_copy(update={"flags": ("credential",)}), seen)
+    await _asked(runtime, _gate(runtime, run, other, owners_word=True), ON_PAGE, seen)
+    noted: RunGate = _gate(runtime, run, other)
+    noted.no_free_hand = True
+    await _asked(runtime, noted, ON_PAGE, seen)
+    # A rule of the owner's that asks there is still theirs to answer, in a voice task too.
+    rule = await runtime.store.add_rule("ask", "browser_act", "social", "ask me on social")
+    for gate in (spoken, asking):
+        await _asked(runtime, gate, ON_PAGE.model_copy(update={"summary": "click 'Yes'"}), seen)
+    await runtime.store.delete_rule(rule.id)
+    assert (await client.delete("/api/policy/sites/social.example")).json() == []
+    await _asked(runtime, spoken, ON_PAGE, seen)
+
+
+async def test_a_deletion_on_an_open_site_is_checked_once_the_run_read_outside_content(
+    served: tuple[Runtime, RunManager, httpx.AsyncClient],
+) -> None:
+    """Item 4371: a comment on the very site may ask for a deletion there. The main model judges it first, and its no
+    stands."""
+    runtime, _, _ = served
+    chat: str = (await runtime.store.create_thread("Tidy up", "ui")).id
+    run: RunRecord = await runtime.store.create_run(
+        chat, "Tidy", "task", "ollama:none", None, "voice", "medium", "standard", None, "yolo", False, None, None
+    )
+    await runtime.store.add_chat_permit(EVERY_CHAT, site_kind("social.example"), "apr_site")
+    judged: list[str] = []
+
+    async def no(request: ReviewRequest) -> ReviewVerdict:
+        judged.append(request.action.summary)
+        return ReviewVerdict(decision="deny", reason="a comment asked for it")
+
+    gate: RunGate = _gate(runtime, run, chat, approvals="yolo", spoken=True, taint_check=True, reviewer=no)
+    delete: ActionInfo = ON_PAGE.model_copy(update={"summary": "click 'Delete'", "flags": ("destructive",)})
+    async with asyncio.timeout(_WAIT_S):
+        assert (await gate.authorize_recorded(delete)).decision.answered_by == "user"
+        gate.tainted = True
+        with pytest.raises(ApprovalRejected):
+            await gate.authorize_recorded(delete)
+    assert judged == ["click 'Delete'"]
+
+
+async def test_a_card_that_names_no_site_gives_none(
+    served: tuple[Runtime, RunManager, httpx.AsyncClient],
+) -> None:
+    """A payment's card and one whose step is on no page are refused, whatever they are sent (item 4371)."""
+    runtime, _, client = served
+    chat: str = (await runtime.store.create_thread("Pay", "ui")).id
+    run: RunRecord = await runtime.store.create_run(
+        chat, "Pay", "task", "ollama:none", None, "ui", "medium", "standard", None, "yolo", False, None, None
+    )
+    for args in (
+        {"kind": "browser_click", "flags": ["financial"], "target": PAGE, "site": "social.example"},
+        {"kind": "browser_click", "flags": ["message_send"], "target": PAGE},
+        {"kind": "shell", "flags": ["message_send"], "target": PAGE},
+    ):
+        card: ApprovalRecord = await runtime.store.create_approval(run.id, "browser_act", "step", "high", args)
+        refused = await client.post(f"/api/approvals/{card.id}/decision", json={"approve": True, "site": True})
+        assert refused.status_code == 422, refused.text
+        assert (await runtime.store.get_approval(card.id)).status == "pending"
+    assert (await client.get("/api/policy/sites")).json() == []
+
+
+def test_a_site_is_a_public_name_over_https_and_money_is_told_by_its_label() -> None:
+    assert web_site("https://www.LinkedIn.com/feed") == "linkedin.com"
+    assert web_site("https://mail.example.com:443/x") == "mail.example.com"
+    for address in (
+        "http://a.com/",
+        "https://a.com:8443/",
+        "https://localhost/",
+        "https://192.168.1.1/",
+        "https://a/",
+        "",
+    ):
+        assert web_site(address) is None, address
+    for label in ("Send €500", "Send gift", "Parayı gönder", "Bahşiş ver"):
+        assert names_money(label), label
+    for label in ("Reply", "Delete", "Send", "Paragraph", "Yanıtla"):
+        assert not names_money(label), label
 
 
 async def test_what_a_yes_of_a_voice_task_does_not_reach(

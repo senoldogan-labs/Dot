@@ -66,17 +66,30 @@ from dotagent.core.noted import noted_text
 from dotagent.core.text import redact_known
 from dotagent.core.types import JsonObject
 from dotagent.events import EventBus
-from dotagent.policy.chat_permits import CHAT_PERMIT_DECIDER, SPOKEN_CARD, key_of_action, may_remember, voice_kind
+from dotagent.policy.chat_permits import (
+    CARD_SITE,
+    CHAT_PERMIT_DECIDER,
+    EVERY_CHAT,
+    SPOKEN_CARD,
+    key_of_action,
+    may_open_site,
+    may_remember,
+    site_kind,
+    site_of_step,
+    voice_kind,
+)
 from dotagent.policy.egress import carries_secret
 from dotagent.policy.engine import (
     approval_severity,
     checked_when_tainted,
     decide_off_loop,
     decide_past_review_off_loop,
+    haystack_of,
     initiative_guard,
     mode_gate,
     payment_guard,
     route_for,
+    ruling_rule,
     supervised,
     voice_guard,
     waived_in_yolo,
@@ -180,6 +193,18 @@ def _describe(info: ActionInfo) -> JsonObject:
         "amount": None if info.amount is None else render_amount(info.amount),
         "flags": list(info.flags),
         **({"body": info.body} if info.body else {}),
+    }
+
+
+def _card(shown: ActionInfo, decision: Decision) -> JsonObject:
+    """What the card of a step records, asked now or kept for later: the step (:func:`_describe`), marked when it is a
+    voice task's question (item 4368), so that what a lasting yes reaches is told from what was asked, with the site a
+    yes may open (item 4371)."""
+    site: str | None = site_of_step(shown) if may_open_site(shown.flags, "", decision.source) else None
+    return {
+        **_describe(shown),
+        **({SPOKEN_CARD: True} if decision.source == "voice" else {}),
+        **({CARD_SITE: site} if site is not None and decision.verdict == "ask" else {}),
     }
 
 
@@ -378,6 +403,9 @@ class RunGate:
         # Whether the run is of a chat the owner opened (item 860), which a note from a run of Dot's own initiative may
         # reach (``RunManager.note_chat``).
         self.owners_chat: bool = owners_chat
+        # Whether no site's free hand answers this run (item 4371): a run of Dot's own initiative sent it a note, whose
+        # sends the owner is asked about.
+        self.no_free_hand: bool = owners_word
         # Whether the owner is there to answer such a step: a run nobody is there for, in a chat of Dot's own
         # initiative, keeps a message, a post or a release for their yes rather than waits (item 922).
         self.owner_there: bool = owner_there
@@ -1158,7 +1186,7 @@ class RunGate:
             info.tool,
             f"{shown.summary} — {said.reason}",
             approval_severity(info),
-            {**_describe(shown), KEPT_SEND_KEY: True, EXACT_KEY: exact},
+            {**_card(shown, decision), KEPT_SEND_KEY: True, EXACT_KEY: exact},
             digest,
             parking.model_copy(update={"keep_s": SEND_KEEP_S}),
         )
@@ -1177,17 +1205,15 @@ class RunGate:
         step's kind in this run's chat, on a question that may be remembered, in a chat that is not of Dot's own
         initiative. A run that read outside content uses it too, the owner's choice (``NOT_REMEMBERED_SOURCES``).
         The question of a run started by voice is answered only by a yes given on such a run's card (item 4368).
-        Such a step is recorded as answered from that yes."""
+        A site they gave Dot a free hand on answers first, in every chat (item 4371). Such a step is recorded as
+        answered from that yes."""
         if self.chat_id is None or self.owners_word or decision.verdict != "ask":
             return False
         severity: str = approval_severity(info)
-        if not may_remember(info.flags, severity, decision.source, info.tool, info.kind):
-            return False
-        kind: str = key_of_action(info)
-        given: str | None = await self._store.chat_permit(
-            self.chat_id, voice_kind(kind) if decision.source == "voice" else kind
-        )
-        if given is None:
+        note: str | None = await self._site_note(info, decision, severity)
+        if note is None:
+            note = await self._chat_note(self.chat_id, info, decision, severity)
+        if note is None:
             return False
         shown, said = await _shown(info, decision)
         await self._approvals.record_automatic(
@@ -1198,10 +1224,43 @@ class RunGate:
             _describe(shown),
             "approved",
             CHAT_PERMIT_DECIDER,
-            f"allowed in this chat by your earlier yes ({given})",
+            note,
         )
-        log.info("chat_permit_used", run_id=self._run_id, tool=info.tool, approval_id=given)
+        log.info("chat_permit_used", run_id=self._run_id, tool=info.tool, note=note)
         return True
+
+    async def _site_note(self, info: ActionInfo, decision: Decision, severity: str) -> str | None:
+        """What the record says when the step is on a site the owner gave Dot a free hand on (item 4371), else None: a
+        question a rule of theirs asks is still theirs. In a run that read outside content, which a comment on that very
+        site is, the main model first checks a step that yolo's check did not see (a deletion, another mode's steps),
+        and its refusal stands."""
+        site: str | None = site_of_step(info)
+        if site is None or self.no_free_hand or not may_open_site(info.flags, severity, decision.source):
+            return None
+        given: str | None = await self._store.chat_permit(EVERY_CHAT, site_kind(site))
+        if given is None or await self._rule_asks(info):
+            return None
+        checked: bool = self._mode_now() == "yolo" and checked_when_tainted(info)
+        if self.tainted and self._taint_check and not checked:
+            await self._check_taint(info)
+        return f"allowed on {site} by your earlier yes ({given})"
+
+    async def _rule_asks(self, info: ActionInfo) -> bool:
+        """Whether a rule of the owner's asks them about the step, also where a guard asked before the rules were read
+        (item 4371). Matched off the loop, as the policy matches them (item 3498)."""
+        rules: list[RuleRecord] = await self._store.list_rules()
+        rule: RuleRecord | None = await asyncio.to_thread(ruling_rule, info.tool, haystack_of(info), rules)
+        return rule is not None and rule.behavior == "ask"
+
+    async def _chat_note(self, chat_id: str, info: ActionInfo, decision: Decision, severity: str) -> str | None:
+        """What the record says when a yes for the step's kind holds in the chat (item 866), else None."""
+        if not may_remember(info.flags, severity, decision.source, info.tool, info.kind):
+            return None
+        kind: str = key_of_action(info)
+        given: str | None = await self._store.chat_permit(
+            chat_id, voice_kind(kind) if decision.source == "voice" else kind
+        )
+        return None if given is None else f"allowed in this chat by your earlier yes ({given})"
 
     async def _kept_answer(self, info: ActionInfo, decision: Decision, tainted: bool) -> ApprovalRecord | None:
         """What the owner answered to this step when it was kept for them where this run keeps its steps (items 482 to
@@ -1256,7 +1315,7 @@ class RunGate:
             info.tool,
             summary,
             severity,
-            _describe(shown),
+            _card(shown, decision),
             kept_digest(info),
             parking,
         )
@@ -1424,9 +1483,8 @@ class RunGate:
 
     def _card_args(self, info: ActionInfo, shown: ActionInfo, decision: Decision) -> JsonObject:
         """What the card of the step records (:func:`_describe`), and for the hand-off of one payment click that the
-        owner may let Dot make (item 2965) what is paid, with the step noted as handed off for their typed yes. A voice
-        task's question is marked as one (item 4368), so that what the yes reaches is told from what was asked."""
-        described: JsonObject = {**_describe(shown), **({SPOKEN_CARD: True} if decision.source == "voice" else {})}
+        owner may let Dot make (item 2965) what is paid, with the step noted as handed off for their typed yes."""
+        described: JsonObject = _card(shown, decision)
         digest: str | None = kept_digest(info)
         if decision.verdict != "handoff" or digest is None or not allowable(info, digest):
             return described

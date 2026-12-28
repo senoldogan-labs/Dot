@@ -1,11 +1,16 @@
 """The owner's "don't ask again in this chat" (item 866): a yes on a card, its box ticked, holds for the step's kind in
 that chat. The kind is the tool, its flags, and where it reaches; some steps are never remembered. Pure functions, read
-by the gate (which answers a step from a chat's permit) and by the route that takes the owner's yes."""
+by the gate (which answers a step from a chat's permit) and by the route that takes the owner's yes.
 
+Its wider sibling is a site the owner gave Dot a free hand on (item 4371): every step on its pages, in every chat. It is
+kept beside the chats' permits, as one of the chat :data:`EVERY_CHAT`."""
+
+import re
 from collections.abc import Collection
 from urllib.parse import urlsplit
 
 from dotagent.core.types import JsonObject
+from dotagent.policy.spend import find_amounts
 from dotagent.policy.types import ActionInfo, Flag
 
 # What a yes never covers past the step it was given for: money, a credential or a password manager's fill,
@@ -32,6 +37,19 @@ _SHELL_KINDS: frozenset[str] = frozenset({"shell"})
 # The tool whose command's record names its folder (``Run: … in <folder>``), the one shell step that may be remembered.
 _COMMAND_TOOLS: frozenset[str] = frozenset({"shell"})
 _RUN_PREFIX: str = "Run: "
+# The "chat" of a permit that holds in every chat: no chat has this id, so deleting one takes none of these.
+EVERY_CHAT: str = ""
+# Where a card's record keeps the site a yes may open (:func:`site_of_step`), as the gate read it when it asked.
+CARD_SITE: str = "site"
+# A public name: labels with a dot between, the last of letters. An address of numbers, ``localhost`` and a name of one
+# label are the Mac's own or the network's, where the same name is another machine elsewhere.
+_PUBLIC_NAME: re.Pattern[str] = re.compile(r"(?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]*[a-z0-9]")
+# What a control that hands money over is called where the words that pay do not say so.
+_MONEY_WORDS: re.Pattern[str] = re.compile(
+    r"\b(?:tips?|gifts?|donat\w*|money|cash|coins?|credits?|bahşiş\w*|hediye\w*|bağış\w*|para(?:yı|nı|sı|sını|m|mı|lar\w*)?)\b",
+    re.IGNORECASE,
+)
+_SITE_KIND: str = "site|"
 
 
 def _site(target: str) -> str | None:
@@ -81,6 +99,53 @@ def spoken_card(args: JsonObject) -> bool:
     """Whether the card of this record asked a voice task's question (item 4368), as the gate wrote it on the card when
     it asked: a typed task that hears a spoken request while its card stands makes no voice card of it."""
     return args.get(SPOKEN_CARD) is True
+
+
+def web_site(address: str) -> str | None:
+    """The site of a page's ``https`` address: its host without ``www.``; ``None`` for one on another scheme or port,
+    and for no public name (item 4371). A part of a site (``mail.example.com``) is a site of its own."""
+    try:
+        parts = urlsplit(address)
+        port: int | None = parts.port
+    except ValueError:
+        return None
+    host: str | None = _site(address)
+    if host is None or parts.scheme != "https" or port not in (None, 443) or _PUBLIC_NAME.fullmatch(host) is None:
+        return None
+    return host.removeprefix("www.")
+
+
+def names_money(label: str) -> bool:
+    """Whether a control called ``label`` may hand money over though no paying word says so ("Send €500", "Send
+    gift")."""
+    return bool(find_amounts(label)) or _MONEY_WORDS.search(label) is not None
+
+
+def site_of_step(info: ActionInfo) -> str | None:
+    """The site a step on a page is on (item 4371); ``None`` for a step whose tool does not say that all it acts on
+    stands there (:attr:`ActionInfo.on_site`): a script, a command, an element in another site's frame."""
+    return web_site(info.target) if info.on_site else None
+
+
+def site_kind(site: str) -> str:
+    """How a permit names the ``site`` Dot has a free hand on."""
+    return f"{_SITE_KIND}{site}"
+
+
+def site_of_kind(kind: str) -> str | None:
+    """The site of a permit's ``kind``; ``None`` for the kind of a step."""
+    return kind.removeprefix(_SITE_KIND) if kind.startswith(_SITE_KIND) else None
+
+
+def may_open_site(flags: Collection[str], severity: str, source: str | None) -> bool:
+    """Whether a site the owner gave Dot a free hand on answers a step of these ``flags`` (item 4371): every question,
+    a deletion's and one of a run started by voice among them, but money's, a credential's, a password manager's fill's,
+    one about Dot's own files, a hand-off, a question of the run's, a secret's card and one of Dot's own initiative."""
+    return (
+        severity not in NOT_REMEMBERED_SEVERITIES
+        and (source is None or source not in NOT_REMEMBERED_SOURCES)
+        and not NEVER_REMEMBERED.intersection(flags)
+    )
 
 
 def key_of_record(args: JsonObject, tool: str) -> str | None:

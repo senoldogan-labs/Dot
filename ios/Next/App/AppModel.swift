@@ -1,6 +1,7 @@
 import AVFoundation
 import DotEngine
 import Foundation
+import LocalAuthentication
 import Observation
 import SwiftUI
 import UIKit
@@ -1549,6 +1550,35 @@ extension AppModel {
                     // The yes may never have reached the Mac (item 4332): only one it took is an answer given here.
                     answeredAsks.removeAll { $0 == ask.id }
                 }
+            }
+        }
+    }
+
+    /// Gives Dot a free hand on the site of `ask`'s step (item 4371): Face ID or the passcode, whose prompt names the site,
+    /// then a yes that goes at once, never through the outbox. A cancel leaves the card as it is.
+    func openSite(_ ask: Ask) {
+        guard let engine, let site = ask.site else { return }
+        Task {
+            do {
+                _ = try await LAContext().evaluatePolicy(
+                    .deviceOwnerAuthentication,
+                    localizedReason: String(localized: "Let Dot do everything on \(site) without asking.", comment: "Face ID prompt: a free hand on one site; the argument is the site"))
+            } catch {
+                if !faceIDCancelled(error) { askPhases[ask.id] = .retry(error.localizedDescription) }
+                return
+            }
+            askPhases[ask.id] = .submitting
+            noteAnswered(ask.id)
+            do throws(DaemonRequestError) {
+                _ = try await engine.api.openSite(approval: ask.id)
+                await DeliveredNotices.remove(approval: ask.id)
+            } catch {
+                switch error.statusCode {
+                case 404: askPhases[ask.id] = .answeredElsewhere
+                case 409: askPhases[ask.id] = await phaseOfRefusedPayment(ask.id, engine: engine, refusal: error)
+                default: askPhases[ask.id] = .retry(error.detail)
+                }
+                answeredAsks.removeAll { $0 == ask.id }
             }
         }
     }

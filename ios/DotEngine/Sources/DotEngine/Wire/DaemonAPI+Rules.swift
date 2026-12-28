@@ -163,9 +163,24 @@ private struct AddRuleBody: Encodable {
     }
 }
 
+/// A site the owner gave Dot a free hand on (`SiteView`, item 4371).
+public struct OpenSite: Decodable, Sendable, Hashable, Identifiable {
+    public let site: String
+    public let since: Double
+    public var id: String { site }
+}
+
 extension DaemonAPI {
     public func rules() async throws(DaemonRequestError) -> [SavedRule] {
         try await get("/api/rules", query: [])
+    }
+
+    /// The sites Dot has a free hand on (item 4371), the newest first.
+    public func openSites() async throws(DaemonRequestError) -> [OpenSite] { try await get("/api/policy/sites", query: []) }
+
+    /// Has Dot ask again on `site`; answers what is left.
+    public func closeSite(_ site: String) async throws(DaemonRequestError) -> [OpenSite] {
+        try await send("DELETE", "/api/policy/sites/\(site)", body: nil)
     }
 
     public func setRule(_ id: String, enabled: Bool) async throws(DaemonRequestError) -> SavedRule {

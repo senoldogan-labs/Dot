@@ -227,7 +227,10 @@ class ActionInfo(FrozenModel):
     (item 4079: a yolo run that read outside content and the main model's check refused it; item 4214: the owner
     said no to a saved key, and ``replace=true`` asks for a new one). ``outside`` is whether the step's own words may
     be those of content third parties can author although the run's mark is cleared now (item 4266: a skill saved in a
-    chat that read a page), so that yolo's check looks at it, with the switch of that check off too."""
+    chat that read a page), so that yolo's check looks at it, with the switch of that check off too. ``on_site`` is
+    whether every element the step acts on stands in a page of the site ``target`` names, none of them offering money
+    (item 4371): only the tools that act on a page's elements say so, and only of what they read, so any other step
+    stays false."""
 
     tool: str
     kind: ActionKind
@@ -250,6 +253,7 @@ class ActionInfo(FrozenModel):
     said_harmless: bool = False
     instead: str = ""
     outside: bool = False
+    on_site: bool = False
 
 
 class Decision(FrozenModel):

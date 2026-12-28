@@ -181,6 +181,11 @@ yours. A yes is never given by voice. **Always allow** on the card lets the step
 in its later voice tasks: replies and messages on LinkedIn, say, whoever they are to, but not a post there, nor a
 message on another site. A deletion asks every time.
 
+For a step on a web page, **Always allow** opens a menu. **Everything on** the site, LinkedIn say, gives Dot a free hand
+there: it sends, posts and deletes without asking, in every chat and in voice tasks too. Your phone asks Face ID first.
+A payment still waits for your yes. To take it back, open **Settings › Access › How Dot asks** and tap **Ask again**
+beside the site.
+
 ## Scheduled tasks
 
 A **scheduled task** is a request Dot runs later, once or again and again: a Friday summary, a morning look at a

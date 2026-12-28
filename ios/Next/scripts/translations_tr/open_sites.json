@@ -1,0 +1,11 @@
+{
+  "Ask again": "Yeniden sor",
+  "Ask again on %@": "%@ sitesinde yeniden sor",
+  "Everything on %@": "%@: her şey",
+  "Everything on %@, in every chat: sends, posts, deletes": "%@: her şey, her sohbette; gönderir, paylaşır, siler",
+  "In every chat: sends, posts, deletes": "Her sohbette: gönderir, paylaşır, siler",
+  "Let Dot do everything on %@ without asking.": "Dot, %@ sitesinde her şeyi sormadan yapsın.",
+  "On these sites Dot sends, posts, puts live and deletes without asking, in every chat and in a task you started by voice. A payment still waits for your yes.": "Dot bu sitelerde her sohbette ve sesle başlattığın işlerde sormadan gönderir, paylaşır, yayına alır ve siler. Ödeme yine senin onayını bekler.",
+  "Sites where Dot asks nothing": "Dot'un sormadığı siteler",
+  "Steps like this, in this chat": "Bu tür adımlar, bu sohbette"
+}

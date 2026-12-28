@@ -4182,6 +4182,17 @@
         }
       }
     },
+    "Ask again": {
+      "comment": "Rules: takes back Dot's free hand on a site",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden sor"
+          }
+        }
+      }
+    },
     "Ask again every so often: /loop 30m <message>": {
       "comment": "Composer command: what /loop does",
       "localizations": {
@@ -4189,6 +4200,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Belli aralıklarla yeniden sor: /loop 30m <mesaj>"
+          }
+        }
+      }
+    },
+    "Ask again on %@": {
+      "comment": "VoiceOver, Rules: takes back Dot's free hand on the site; the argument is the site",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sitesinde yeniden sor"
           }
         }
       }
@@ -10507,6 +10529,28 @@
         }
       }
     },
+    "Everything on %@": {
+      "comment": "Ask dock menu: a free hand on one site, in every chat; the argument is the site",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: her şey"
+          }
+        }
+      }
+    },
+    "Everything on %@, in every chat: sends, posts, deletes": {
+      "comment": "VoiceOver: the ask dock menu's free hand on one site; the argument is the site",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: her şey, her sohbette; gönderir, paylaşır, siler"
+          }
+        }
+      }
+    },
     "Evidence": {
       "comment": "Problems: recorded evidence for this problem",
       "localizations": {
@@ -12486,6 +12530,17 @@
         }
       }
     },
+    "Icons on this iPhone": {
+      "comment": "Licences section: whose work the app's icons are drawn from",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone'daki simgeler"
+          }
+        }
+      }
+    },
     "Idle": {
       "comment": "Bot profile: the bot has no run at work\nVoiceOver, the mascot's state: Dot is at rest",
       "localizations": {
@@ -12587,6 +12642,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Balonda"
+          }
+        }
+      }
+    },
+    "In every chat: sends, posts, deletes": {
+      "comment": "Ask dock menu: what a free hand on a site lets Dot do there without asking",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her sohbette: gönderir, paylaşır, siler"
           }
         }
       }
@@ -13801,6 +13867,17 @@
         }
       }
     },
+    "Let Dot do everything on %@ without asking.": {
+      "comment": "Face ID prompt: a free hand on one site; the argument is the site",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, %@ sitesinde her şeyi sormadan yapsın."
+          }
+        }
+      }
+    },
     "Let a new device approve payments.": {
       "comment": "Face ID prompt: why approving a device's payment key asks",
       "localizations": {
@@ -14354,18 +14431,6 @@
         }
       }
     },
-    "Making an agent": {
-      "comment": "Live Activity: the task sets up a new agent",
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajan oluşturuyor"
-          }
-        }
-      }
-    },
     "MM/YY": {
       "comment": "Vault form: the expiry's placeholder",
       "localizations": {
@@ -14593,6 +14658,18 @@
         }
       }
     },
+    "Making an agent": {
+      "comment": "Live Activity: the task sets up a new agent",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajan oluşturuyor"
+          }
+        }
+      }
+    },
     "Male": {
       "comment": "Call settings: a voice is a man's, under its name",
       "localizations": {
@@ -14699,6 +14776,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pazarlama"
+          }
+        }
+      }
+    },
+    "Mascot": {
+      "comment": "App icon choice: Dot's mascot, a small plush figure in a blue hood",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maskot"
           }
         }
       }
@@ -17855,6 +17943,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kilit ekranında bildirim genel kalır ve Canlı Etkinlik ad göstermez. iPhone Ayarları'nda önizlemeler Kilit Açıkken olmalı."
+          }
+        }
+      }
+    },
+    "On these sites Dot sends, posts, puts live and deletes without asking, in every chat and in a task you started by voice. A payment still waits for your yes.": {
+      "comment": "Rules: what a free hand on a site means",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bu sitelerde her sohbette ve sesle başlattığın işlerde sormadan gönderir, paylaşır, yayına alır ve siler. Ödeme yine senin onayını bekler."
+          }
+        }
+      }
+    },
+    "On this iPhone's Home Screen, and the face on Dot's notifications.": {
+      "comment": "Appearance: footer of the app icon choice",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone'un ana ekranında durur, Dot'un bildirimlerinde de onun yüzü görünür."
           }
         }
       }
@@ -24007,6 +24117,17 @@
         }
       }
     },
+    "Sites where Dot asks nothing": {
+      "comment": "Rules: header of the sites the owner gave Dot a free hand on",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un sormadığı siteler"
+          }
+        }
+      }
+    },
     "Size": {
       "comment": "File preview row: the file's size\nSettings › Chat: how large Dot's mascot stands (item 4064)",
       "localizations": {
@@ -24654,6 +24775,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sohbette adımlar"
+          }
+        }
+      }
+    },
+    "Steps like this, in this chat": {
+      "comment": "Ask dock menu: allows steps of this kind in this chat without asking",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu tür adımlar, bu sohbette"
           }
         }
       }
@@ -26834,39 +26966,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Simge değiştirilemedi: %@"
-          }
-        }
-      }
-    },
-    "On this iPhone's Home Screen, and the face on Dot's notifications.": {
-      "comment": "Appearance: footer of the app icon choice",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu iPhone'un ana ekranında durur, Dot'un bildirimlerinde de onun yüzü görünür."
-          }
-        }
-      }
-    },
-    "Mascot": {
-      "comment": "App icon choice: Dot's mascot, a small plush figure in a blue hood",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Maskot"
-          }
-        }
-      }
-    },
-    "Icons on this iPhone": {
-      "comment": "Licences section: whose work the app's icons are drawn from",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu iPhone'daki simgeler"
           }
         }
       }

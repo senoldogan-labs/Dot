@@ -10527,6 +10527,20 @@ class Store:
         )
         return None if row is None else str(row["approval_id"])
 
+    async def permits_of(self, thread_id: str) -> list[tuple[str, float]]:
+        """The kinds a yes holds for in the chat ``thread_id`` (item 866) and when each was given, the newest first."""
+        rows = await self._all(
+            "SELECT kind, created_at FROM chat_permits WHERE thread_id = ? ORDER BY created_at DESC, kind", (thread_id,)
+        )
+        return [(str(row["kind"]), float(row["created_at"])) for row in rows]
+
+    @_writing
+    async def drop_chat_permit(self, thread_id: str, kind: str) -> None:
+        """Take back the owner's yes for the steps of ``kind`` in the chat ``thread_id``; one that is not there is gone
+        already."""
+        await self._db.execute("DELETE FROM chat_permits WHERE thread_id = ? AND kind = ?", (thread_id, kind))
+        await self._db.commit()
+
     async def get_team(self, team_id: str) -> TeamRecord:
         row = await self._one("SELECT * FROM teams WHERE id = ?", (team_id,))
         if row is None:

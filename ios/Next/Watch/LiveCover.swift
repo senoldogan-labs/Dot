@@ -83,6 +83,7 @@ struct LiveCoverScreen: View {
             actions: AskDockActions(
                 decide: { ask, approve, note, remember in model.decide(ask, approve: approve, note: note, remember: remember, thread: thread) },
                 allowPayment: { ask in model.approvePayment(ask, allowing: true) },
+                openSite: { ask in model.openSite(ask) },
                 openCheck: { ask in
                     model.decide(ask, approve: true, note: "", remember: false, thread: thread)
                     showMac()

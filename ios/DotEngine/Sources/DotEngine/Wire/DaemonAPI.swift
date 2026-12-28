@@ -376,6 +376,11 @@ private struct DecisionBody: Encodable {
     let note: String
     let remember: Bool
 }
+// A free hand on the site of the card's step (item 4371): a plain yes with `site`.
+private struct SiteDecisionBody: Encodable {
+    let approve: Bool = true
+    let site: Bool = true
+}
 // `keep` (item 4079) is sent only when it is on: a Mac before it refuses a field it does not know, so nil is left out.
 private struct SecretBody: Encodable {
     let value: String
@@ -533,6 +538,12 @@ extension DaemonAPI {
     public func decide(approval: String, approve: Bool, note: String, remember: Bool) async throws(DaemonRequestError) -> ApprovalRecord {
         try await send(
             "POST", "/api/approvals/\(approval)/decision", body: Self.json(DecisionBody(approve: approve, note: note, remember: remember)))
+    }
+
+    /// The yes to a step on a page that gives Dot a free hand on its site (item 4371), after Face ID; the Mac shows a
+    /// notification first.
+    public func openSite(approval: String) async throws(DaemonRequestError) -> ApprovalRecord {
+        try await send("POST", "/api/approvals/\(approval)/decision", body: Self.json(SiteDecisionBody()))
     }
 
     /// Puts a reaction on a message of Dot's (`POST /runs/{id}/messages/{message}/reactions`, item 586).

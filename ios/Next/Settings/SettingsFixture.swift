@@ -452,6 +452,8 @@
                 return (200, #"{"needs_you":true,"ready":true,"done":false}"#)
             case ("GET", "/api/models"): return (200, models)
             case ("GET", "/api/policy/free"): return (200, #"{"free":false}"#)
+            case ("GET", "/api/policy/sites"): return (200, #"[{"site":"linkedin.com","since":1700000000.0}]"#)
+            case ("DELETE", "/api/policy/sites/linkedin.com"): return (200, "[]")
             case ("GET", "/api/shell/sandbox"): return (200, #"{"sandbox":false}"#)
             case ("PUT", "/api/shell/sandbox"): return (200, #"{"sandbox":true}"#)
             case ("GET", "/api/judge"): return (200, #"{"provider":"none","key_name":"GOOGLE_API_KEY","key_set":true}"#)

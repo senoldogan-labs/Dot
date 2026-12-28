@@ -116,6 +116,7 @@ from dotagent.core.text import redact_known
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
 from dotagent.notify.owner import tell_owner
+from dotagent.policy.chat_permits import names_money, web_site
 from dotagent.policy.elements import Element, StepAssessment, assessment_for, combine_assessments
 from dotagent.policy.pace import pace_class, paced_in_batch
 from dotagent.policy.paths import PathClass, classify_path, expand_path
@@ -1063,6 +1064,30 @@ def named_on_card(
     return named
 
 
+async def _all_on_its_site(
+    steps: Sequence[Step],
+    refs: Sequence[str | None],
+    judged: Sequence[tuple[Step, Element | None, Element | None]],
+    info: ActionInfo,
+    ctx: ToolContext,
+) -> bool:
+    """Whether every element a flagged batch acts on stands in a page of its target's own site and offers no money (item
+    4371): a frame of another site, a point, and a key that goes where Dot cannot tell are not known to. Nothing is read
+    of the page for a batch that raises no question."""
+    site: str | None = web_site(info.target)
+    if site is None or not info.flags or "financial" in info.flags:
+        return False
+    if any(step.action in _PIXEL_ACTIONS or ref is None for step, ref in zip(steps, refs, strict=True)):
+        return False
+    if any(element is None or names_money(element.name) for _, element, _ in judged):
+        return False
+    acted: set[str] = {ref for ref in refs if ref is not None} | {
+        step.to_ref for step in steps if step.to_ref is not None
+    }
+    addresses: dict[str, str | None] = await ctx.browser.document_addresses(ctx.thread_id, tuple(sorted(acted)))
+    return all(address is not None and web_site(address) == site for address in addresses.values())
+
+
 async def _with_their_sites(named: Mapping[str, Element], ctx: ToolContext) -> dict[str, Approved]:
     """The elements a card names with the address of the document each stands in as the card is made (item 4292)."""
     if not named:
@@ -1239,6 +1264,8 @@ def _act_tool() -> RegisteredTool:
             lambda: _page_text(ctx),
             ctx,
         )
+        if await _all_on_its_site(steps, refs, judged, info, ctx):
+            info = info.model_copy(update={"on_site": True})
         # The card's names are the view's own, or, in a frame that view left out, those the frame was judged by (item
         # 4307), as they are read again before an approved step (item 2647). In yolo and free mode a payment alone gets
         # a card.
