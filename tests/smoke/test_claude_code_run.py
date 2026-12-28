@@ -381,7 +381,9 @@ async def test_a_run_ends_with_its_finish_and_does_not_wait_for_the_programs_clo
     ended: RunRecord = await _finished(room, await _start(room, "When does the tide turn: finish and linger."))
     assert (ended.status, ended.result, ended.steps) == ("done", "The tide turns at six.", 1)
     assert time.monotonic() - began < 7.0
-    assert "Dot ended it" in await asyncio.to_thread((room.record / "finish.txt").read_text)
+    assert "Dot ended it; the user did not interrupt you" in await asyncio.to_thread(
+        (room.record / "finish.txt").read_text
+    )
 
 
 async def test_the_owners_message_asks_for_the_thinking_and_a_run_of_dots_does_not(room: Room) -> None:
