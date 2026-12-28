@@ -525,7 +525,8 @@ Both modes share what follows.
   show in no result of the chat's tools. The logins of Dot's own vault (Settings › Access › Passwords, item 621) are filled the same
   way (its cards are kept there and filled into no page), and so is a login you typed on a card because none fitted
   (`ask_secret` with `sign_in`, item 4378, [Safety](safety.md#safety)): it is filled on pages of exactly the address
-  the card named, never into a field for a payment card, with nothing saved before, so `browser_fill_login` is offered wherever the browser is, and `browser_logins`
+  the card named, never into a field for a payment card, and in `ask` and `auto` your answer on the card already allows
+  one fill of the username and one of the password for that task, where a rule of yours does not ask. It needs nothing saved before, so `browser_fill_login` is offered wherever the browser is, and `browser_logins`
   while 1Password is connected or the vault holds a login. A new account's password is made by Dot (item 740):
   `browser_create_login`, given the refs of a sign-up form's password field, of the field that repeats it and of the
   username's, and the account's username, makes a password of 16 characters (`secrets`, each of lower and upper case,
