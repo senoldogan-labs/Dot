@@ -2527,6 +2527,52 @@
     }
   },
   {
+    "description": "Change a schedule in place: its time, off, on, paused until a date, or what it runs first. Never delete and create one for that.",
+    "name": "schedule_change",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "A new single time, as schedule_create's.",
+          "type": "string"
+        },
+        "cron": {
+          "description": "A new rhythm, as schedule_create's.",
+          "type": "string"
+        },
+        "enabled": {
+          "description": "false switches it off, true on again.",
+          "type": "boolean"
+        },
+        "precheck": {
+          "description": "As schedule_create's; null removes it.",
+          "type": "string"
+        },
+        "schedule_id": {
+          "description": "The id as shown by schedule_list.",
+          "minLength": 4,
+          "type": "string"
+        },
+        "skip_until": {
+          "description": "Repeating: paused until this local date and time ('not this week').",
+          "type": "string"
+        },
+        "watch": {
+          "description": "As schedule_create's; an empty list removes them.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "type": "array"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "description": "Run a goal later, once or repeatedly, unattended, when they ask for something at a time or rhythm, in the Mac's local time. A script that does the whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates. Runs start only while Dot's daemon runs: say so when you create one.",
     "name": "schedule_create",
     "parameters": {
@@ -2594,7 +2640,7 @@
     }
   },
   {
-    "description": "Delete a schedule by its schedule_id, the id schedule_list shows, for example because it is no longer wanted or to replace it.",
+    "description": "Delete a schedule by its schedule_id, the id schedule_list shows, because it is no longer wanted.",
     "name": "schedule_delete",
     "parameters": {
       "additionalProperties": false,
@@ -2618,36 +2664,6 @@
       "additionalProperties": false,
       "description": "No arguments.",
       "properties": {},
-      "type": "object"
-    }
-  },
-  {
-    "description": "Set the sources or the check a repeating schedule runs first, so that its runs start only when they say.",
-    "name": "schedule_watch",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "precheck": {
-          "description": "As schedule_create's check; null removes it, left out the schedule keeps its own.",
-          "type": "string"
-        },
-        "schedule_id": {
-          "description": "The id as shown by schedule_list.",
-          "minLength": 4,
-          "type": "string"
-        },
-        "watch": {
-          "description": "As schedule_create's watch; an empty list removes them, left out the schedule keeps its own.",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 5,
-          "type": "array"
-        }
-      },
-      "required": [
-        "schedule_id"
-      ],
       "type": "object"
     }
   },

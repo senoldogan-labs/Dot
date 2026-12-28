@@ -27,6 +27,8 @@ ACTION_GRANTS: dict[str, str] = {
     # ``scope`` (item 4377; ``dotagent.tools.scope.allowed_scope_actions`` reads them).
     "scope_add": "scope",
     "scope_list": "scope",
+    # ``schedule_change`` (item 4384): the old tool set what a schedule runs first, and its name grants that alone.
+    "schedule_watch": "schedule_change",
 }
 
 

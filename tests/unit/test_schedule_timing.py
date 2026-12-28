@@ -18,6 +18,7 @@ from dotagent.scheduler.timing import (
     _zone_name_from_target,
     describe_timing,
     firings,
+    moved_firing,
     newest_missed,
     next_firing,
     plan_cron,
@@ -233,3 +234,17 @@ def test_the_zone_is_read_from_either_zone_database_the_link_points_into() -> No
     with pytest.raises(ConfigError, match="cannot tell the time zone of this Mac") as caught:
         _zone_name_from_target("/etc/localtime")
     assert caught.value.context == {"localtime": "/etc/localtime"}
+
+
+def test_a_pause_keeps_its_day_when_the_macs_zone_changes() -> None:
+    # Item 4384: at nine, but not before Monday, is still so in the new zone; without a pause it is the next nine there.
+    helsinki, london = ZoneInfo("Europe/Helsinki"), ZoneInfo("Europe/London")
+    now: float = datetime(2026, 12, 29, 12, 0, tzinfo=helsinki).timestamp()
+    monday: float = datetime(2027, 1, 4, 9, 0, tzinfo=helsinki).timestamp()
+    tomorrow: float = datetime(2026, 12, 30, 9, 0, tzinfo=helsinki).timestamp()
+    assert moved_firing("0 9 * * *", monday, now, "Europe/Helsinki", london) == (
+        datetime(2027, 1, 4, 9, 0, tzinfo=london).timestamp()
+    )
+    assert moved_firing("0 9 * * *", tomorrow, now, "Europe/Helsinki", london) == (
+        datetime(2026, 12, 30, 9, 0, tzinfo=london).timestamp()
+    )

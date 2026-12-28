@@ -1,8 +1,9 @@
 """Schedule tools: run a goal later, or on a cron expression, without anyone being there.
 
 A schedule is configuration that starts runs by itself, so creating and deleting one carries the ``persistence``
-flag: the policy asks for approval once the run has read untrusted content. Switching a schedule on or off is for the
-user (``dotx schedule``).
+flag: the policy asks for approval once the run has read untrusted content. A run changes a schedule's time, switch,
+watched sources and check in place (item 4384), never its goal, chat or approvals: what an unattended run is told and
+may do is written by ``schedule_create`` alone, in the chat it goes on in.
 """
 
 import asyncio
@@ -14,7 +15,7 @@ from zoneinfo import ZoneInfo
 from pydantic import AfterValidator, Field, model_validator
 
 from dotagent.agent.bounds import agent_runs_commands
-from dotagent.config import ShellConfig
+from dotagent.config import SchedulerConfig, ShellConfig
 from dotagent.core.errors import InvalidValueError, ToolInputError
 from dotagent.core.types import JsonObject
 from dotagent.policy.paths import expand_path
@@ -26,7 +27,9 @@ from dotagent.scheduler.plans import (
     COMMAND_TAKES_NO_CHECK,
     ScheduleRequest,
     create_schedule,
+    disable_schedule,
     edit_schedule,
+    enable_schedule,
     remove_schedule,
     render_schedule,
     render_schedule_entry,
@@ -36,7 +39,7 @@ from dotagent.scheduler.plans import (
     schedule_zone,
 )
 from dotagent.scheduler.precheck import check_name, ready_check
-from dotagent.scheduler.timing import Timing, describe_timing, plan_timing
+from dotagent.scheduler.timing import Timing, describe_timing, format_local, local_moment, next_firing, plan_timing
 from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.scheduler.watch import MOST_SOURCES, watch_sources
 from dotagent.store.db import Store
@@ -485,8 +488,7 @@ def _delete_tool() -> RegisteredTool:
     return make_live_tool(
         name="schedule_delete",
         description=(
-            "Delete a schedule by its schedule_id, the id schedule_list shows, for example because it is no longer "
-            "wanted or to replace it."
+            "Delete a schedule by its schedule_id, the id schedule_list shows, because it is no longer wanted."
         ),
         args_model=DeleteArgs,
         modes=ACTING_MODES,
@@ -497,29 +499,57 @@ def _delete_tool() -> RegisteredTool:
     )
 
 
-class WatchArgs(ToolArgs):
-    # What a repeating schedule runs first (items 2138 and 2657): the sources it watches or the check it runs, one call
-    # setting one of them; what is left out stays as the schedule has it, and null removes it.
+# The tool that changes a schedule in place (item 4384), and the one it grew from, under whose name a call that sets a
+# watch or a check alone is still judged: a rule or a saved list for it covers that and nothing more.
+SCHEDULE_CHANGE_TOOL: str = "schedule_change"
+SCHEDULE_WATCH_GRANT: str = "schedule_watch"
+_FIRST_FIELDS: frozenset[str] = frozenset({"watch", "precheck"})
+_SWITCH_ALONE: frozenset[str] = frozenset({"schedule_id", "enabled"})
+
+
+class ChangeArgs(ToolArgs):
+    # What is left out stays as the schedule has it.
     schedule_id: str = Field(min_length=4, description="The id as shown by schedule_list.")
-    watch: list[str] | None = Field(
+    enabled: bool | None = Field(default=None, description="false switches it off, true on again.")
+    skip_until: str | None = Field(
         default=None,
-        max_length=MOST_SOURCES,
-        description="As schedule_create's watch; an empty list removes them, left out the schedule keeps its own.",
+        description="Repeating: paused until this local date and time ('not this week').",
     )
-    precheck: CheckName | None = Field(
-        default=None, description="As schedule_create's check; null removes it, left out the schedule keeps its own."
+    cron: str | None = Field(default=None, description="A new rhythm, as schedule_create's.")
+    at: str | None = Field(default=None, description="A new single time, as schedule_create's.")
+    # What a repeating schedule runs first (items 2138 and 2657): the sources it watches or the check it runs.
+    watch: list[str] | None = Field(
+        default=None, max_length=MOST_SOURCES, description="As schedule_create's; an empty list removes them."
     )
+    precheck: CheckName | None = Field(default=None, description="As schedule_create's; null removes it.")
 
     @model_validator(mode="after")
     def _something_changes(self) -> Self:
-        if "watch" not in self.model_fields_set and "precheck" not in self.model_fields_set:
-            raise ValueError("give watch or precheck")
+        given: set[str] = {
+            name for name in ("enabled", "skip_until", "cron", "at") if getattr(self, name) is not None
+        } | (_FIRST_FIELDS & self.model_fields_set)
+        if not given:
+            raise ValueError("give what changes: enabled, skip_until, cron, at, watch or precheck")
+        if self.cron is not None and self.at is not None:
+            raise ValueError("give either cron or at, not both")
+        if self.skip_until is not None and (self.enabled is False or self.at is not None):
+            raise ValueError("skip_until is for a repeating schedule that stays on")
         if self.precheck is not None and self.watch:
             raise ValueError(CHECK_BESIDE_WATCH)
         return self
 
+    @property
+    def sets_first(self) -> bool:
+        """Whether the call sets what the schedule runs first."""
+        return bool(_FIRST_FIELDS & self.model_fields_set)
 
-def watch_edit(args: WatchArgs, record: ScheduleRecord) -> tuple[tuple[str, ...], str | None]:
+    @property
+    def only_first(self) -> bool:
+        """Whether that is all it changes."""
+        return self.sets_first and self.enabled is None and not (self.skip_until or self.cron or self.at)
+
+
+def watch_edit(args: ChangeArgs, record: ScheduleRecord) -> tuple[tuple[str, ...], str | None]:
     """The watched sources and the check ``args`` sets on the repeating schedule ``record``: what the call names, and
     what it leaves as the schedule has it; an empty list removes the sources and ``null`` the check (item 2657)."""
     watch: tuple[str, ...] = (
@@ -555,62 +585,145 @@ def edited_plan(
     )
 
 
-def _watch_tool() -> RegisteredTool:
-    async def classify(args: WatchArgs, ctx: ToolContext) -> ActionInfo:
-        record: ScheduleRecord = await ctx.runtime.store.get_schedule(args.schedule_id)
-        watch, precheck = watch_edit(args, record)
-        if record.cron is None:
-            raise ToolInputError(
-                "a check or watched sources belong to a repeating schedule: a one-time schedule fires once, with "
-                "nothing to hold it back",
-                {"schedule_id": record.id},
-            )
-        if precheck is not None and watch:
-            raise ToolInputError(CHECK_BESIDE_WATCH, {"check": precheck})
-        if precheck is not None and record.options.command is not None:
-            raise ToolInputError(COMMAND_TAKES_NO_CHECK, {"schedule_id": record.id})
-        if precheck is not None:
-            await asyncio.to_thread(ready_check, precheck)
-        if precheck is not None:
-            return _action(
-                "schedule_watch", f'Run "{record.name}" ({record.id}) only if its check {precheck} says to wake', "low"
-            )
-        if watch:
-            return _action(
-                "schedule_watch", f'Watch {", ".join(watch)} before "{record.name}" ({record.id}) runs', "low"
-            )
-        return _action("schedule_watch", f'Run "{record.name}" ({record.id}) every firing', "low")
+def changed_plan(record: ScheduleRecord, args: ChangeArgs, from_outside: bool) -> ScheduleRequest:
+    """The plan of ``record`` with what ``args`` changes in it; its goal, chat and approvals stay. Only what it runs
+    first can hold a page's words (:func:`edited_plan`): a new time marks nothing, and no edit clears a mark."""
+    watch, precheck = watch_edit(args, record)
+    outside: bool = from_outside and args.sets_first
+    if args.cron is None and args.at is None:
+        return edited_plan(record, watch, precheck, outside)
+    marked: bool = record.options.from_outside or outside
+    return ScheduleRequest(
+        name=record.name,
+        goal=record.goal,
+        cron=args.cron,
+        at=args.at,
+        mode="research" if record.mode == "research" else "task",
+        options=record.options.model_copy(update={"watch": watch, "precheck": precheck, "from_outside": marked}),
+    )
 
-    async def run(args: WatchArgs, ctx: ToolContext) -> ToolResult:
-        record: ScheduleRecord = await ctx.runtime.store.get_schedule(args.schedule_id)
-        watch, precheck = watch_edit(args, record)
-        plan: ScheduleRequest = edited_plan(record, watch, precheck, await read_outside(ctx))
-        edited: ScheduleRecord = await edit_schedule(
-            ctx.runtime.store,
-            ctx.runtime.config.scheduler,
-            ctx.runtime.schedule_zone,
-            record.id,
-            plan,
-            record.enabled,
-            time.time(),
+
+def _skipped_to(record: ScheduleRecord, cron: str | None, until: str, zone: ZoneInfo, now: float) -> float:
+    """The first firing of ``cron`` from the local time ``until`` on."""
+    if cron is None:
+        raise ToolInputError("skip_until belongs to a repeating schedule", {"schedule_id": record.id})
+    moment: float = local_moment(until, zone, now)
+    if moment <= now:
+        raise ToolInputError("'skip_until' is not in the future", {"skip_until": until, "now": format_local(now, zone)})
+    # A second before, as a firing at that very time is not skipped.
+    following: float | None = next_firing(cron, moment - 1, zone)
+    if following is None:
+        raise ToolInputError("this schedule has no run after that time", {"skip_until": until, "cron": cron})
+    return following
+
+
+def _check_first(args: ChangeArgs, record: ScheduleRecord) -> None:
+    """Refuse a check or watched sources ``record`` cannot have, before anyone is asked."""
+    watch, precheck = watch_edit(args, record)
+    if record.cron is None and args.cron is None:
+        raise ToolInputError(
+            "a check or watched sources belong to a repeating schedule: a one-time schedule fires once, with "
+            "nothing to hold it back",
+            {"schedule_id": record.id},
         )
-        await tell_schedules_changed(ctx.runtime.bus)
-        own_zone: ZoneInfo = await schedule_zone(edited.options, ctx.runtime.schedule_zone)
-        return ok(f"Changed: {render_schedule(edited, own_zone)}")
+    if precheck is not None and watch:
+        raise ToolInputError(CHECK_BESIDE_WATCH, {"check": precheck})
+    if precheck is not None and record.options.command is not None:
+        raise ToolInputError(COMMAND_TAKES_NO_CHECK, {"schedule_id": record.id})
 
+
+def _first_words(args: ChangeArgs, record: ScheduleRecord) -> str:
+    """What the schedule runs first from now on, as the owner reads it."""
+    watch, precheck = watch_edit(args, record)
+    named: str = f'"{record.name}" ({record.id})'
+    if precheck is not None:
+        return f"Run {named} only if its check {precheck} says to wake"
+    return f"Watch {', '.join(watch)} before {named} runs" if watch else f"Run {named} every firing"
+
+
+def _change_words(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInfo, ctx: ToolContext) -> str:
+    """What the call does, in one line for the card; a time the schedule cannot keep is refused here."""
+    now: float = time.time()
+    parts: list[str] = []
+    if args.enabled is not None:
+        parts.append("switch it on" if args.enabled else "switch it off")
+    if args.cron is not None or args.at is not None:
+        timing: Timing = plan_timing(args.cron, args.at, zone, ctx.runtime.config.scheduler.min_interval_s, now)
+        parts.append(f"run it at {describe_timing(timing, zone)}")
+    if args.skip_until is not None:
+        following: float = _skipped_to(record, args.cron or record.cron, args.skip_until, zone, now)
+        parts.append(f"no run before {format_local(following, zone)}")
+    if args.sets_first:
+        parts.append(_first_words(args, record))
+    return f'Change schedule "{record.name}" ({record.id}): {"; ".join(parts)}'
+
+
+async def _classify_change(args: ChangeArgs, ctx: ToolContext) -> ActionInfo:
+    record: ScheduleRecord = await ctx.runtime.store.get_schedule(args.schedule_id)
+    if not args.only_first and ctx.agent_id is not None:
+        held: tuple[str, ...] = (await ctx.runtime.store.get_agent(ctx.agent_id)).tools
+        if held and SCHEDULE_CHANGE_TOOL not in held:
+            raise ToolInputError(
+                "this agent may set what a schedule runs first (watch, precheck) and change nothing else of one",
+                {"tool": SCHEDULE_CHANGE_TOOL, "agent_id": ctx.agent_id},
+            )
+    if record.options.toward is not None and not (args.enabled is not None and args.model_fields_set <= _SWITCH_ALONE):
+        raise ToolInputError(
+            "this schedule comes back to a plan of the user's and picks its own times: switch it off or delete it",
+            {"schedule_id": record.id},
+        )
+    if args.sets_first:
+        _check_first(args, record)
+        if args.precheck is not None:
+            await asyncio.to_thread(ready_check, args.precheck)
+    if args.only_first:
+        return _action(SCHEDULE_WATCH_GRANT, _first_words(args, record), "low")
+    zone: ZoneInfo = await schedule_zone(record.options, ctx.runtime.schedule_zone)
+    return _action(SCHEDULE_CHANGE_TOOL, _change_words(args, record, zone, ctx), "low")
+
+
+async def _run_change(args: ChangeArgs, ctx: ToolContext) -> ToolResult:
+    store: Store = ctx.runtime.store
+    config: SchedulerConfig = ctx.runtime.config.scheduler
+    fallback: ZoneInfo = ctx.runtime.schedule_zone
+    record: ScheduleRecord = await store.get_schedule(args.schedule_id)
+    zone: ZoneInfo = await schedule_zone(record.options, fallback)
+    if args.cron is not None or args.at is not None or args.sets_first:
+        plan: ScheduleRequest = changed_plan(record, args, await read_outside(ctx))
+        # A new single time is one to run at: a one-time schedule that ran is switched on again with it.
+        on: bool = args.enabled if args.enabled is not None else record.enabled or args.at is not None
+        record = await edit_schedule(store, config, fallback, record.id, plan, on, time.time())
+    elif args.enabled is not None:
+        record = (
+            await enable_schedule(store, config, fallback, record.id, time.time())
+            if args.enabled
+            else await disable_schedule(store, record.id)
+        )
+    if args.skip_until is not None:
+        # Asked for before it is moved: a schedule switched off has to fit among those that are on.
+        record = await enable_schedule(store, config, fallback, record.id, time.time())
+        following: float = _skipped_to(record, record.cron, args.skip_until, zone, time.time())
+        await store.set_schedule_enabled(record.id, True, following)
+        record = await store.get_schedule(record.id)
+    await tell_schedules_changed(ctx.runtime.bus)
+    return ok(f"Changed: {render_schedule(record, zone)}")
+
+
+def _change_tool() -> RegisteredTool:
     return make_live_tool(
-        name="schedule_watch",
+        name=SCHEDULE_CHANGE_TOOL,
         description=(
-            "Set the sources or the check a repeating schedule runs first, so that its runs start only when they say."
+            "Change a schedule in place: its time, off, on, paused until a date, or what it runs first. Never delete "
+            "and create one for that."
         ),
-        args_model=WatchArgs,
+        args_model=ChangeArgs,
         modes=ACTING_MODES,
         parallel_safe=False,
         timeout_s=_TIMEOUT_S,
-        classify=classify,
-        run=run,
+        classify=_classify_change,
+        run=_run_change,
     )
 
 
 def build_schedule_tools() -> tuple[RegisteredTool, ...]:
-    return (_create_tool(), _list_tool(), _delete_tool(), _watch_tool())
+    return (_create_tool(), _list_tool(), _delete_tool(), _change_tool())

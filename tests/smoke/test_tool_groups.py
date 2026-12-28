@@ -35,7 +35,7 @@ _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _TIME_LIMIT_S: float = 60.0
 _MAX_EVENTS: int = 10_000
 _LIST: ScriptedCall = ScriptedCall(tool="schedule_list", arguments={})
-_SCHEDULE_TOOLS: tuple[str, ...] = ("schedule_create", "schedule_list", "schedule_delete", "schedule_watch")
+_SCHEDULE_TOOLS: tuple[str, ...] = ("schedule_create", "schedule_list", "schedule_delete", "schedule_change")
 
 
 class RecordingProvider:

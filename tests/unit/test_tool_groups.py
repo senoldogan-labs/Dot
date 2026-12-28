@@ -283,7 +283,7 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "- accounts: the owner's mail and calendars in the Google and Microsoft accounts they signed in (mail_search, "
         "mail_read, calendar_events, mail_draft)",
         "- schedule: goals that run later, once or on a cron expression (schedule_create, schedule_list, "
-        "schedule_delete, schedule_watch)",
+        "schedule_delete, schedule_change)",
         "- team: making a lasting teammate agent for a role the work needs again or in parallel (create_agent, "
         "create_team)",
         "- chats: what the other agents do now, reading one's chat to help it, finding and reading any chat or what "

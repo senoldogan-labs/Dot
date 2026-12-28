@@ -69,6 +69,8 @@ _PLAIN: frozenset[str] = frozenset(
         "schedule_create",
         "schedule_list",
         "schedule_delete",
+        "schedule_change",
+        # The name an older run's steps carry (item 4384).
         "schedule_watch",
         "notify",
         "show_page",

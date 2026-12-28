@@ -1126,7 +1126,9 @@ READS: tuple[Read, ...] = (
         "saves a goal a model runs later, whose steps the gate decides then",
     ),
     _r("schedule_delete", {"schedule_id": "sch_1a2b3c4d5e"}, _OWN_STATE),
-    _r("schedule_watch", {"schedule_id": "sch_1a2b3c4d5e", "watch": ["mail"]}, _OWN_STATE),
+    _r("schedule_change", {"schedule_id": "sch_1a2b3c4d5e", "watch": ["mail"]}, _OWN_STATE),
+    _r("schedule_change", {"schedule_id": "sch_1a2b3c4d5e", "cron": "0 7 * * *"}, _OWN_STATE),
+    _r("schedule_change", {"schedule_id": "sch_1a2b3c4d5e", "enabled": False}, _OWN_STATE),
     _r("memory", {"action": "save", "content": "The owner prefers short replies."}, _OWN_STATE),
     _r(
         "memory",

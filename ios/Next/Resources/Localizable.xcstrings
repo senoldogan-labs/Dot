@@ -5297,6 +5297,17 @@
         }
       }
     },
+    "Change schedule": {
+      "comment": "Tool row of Dot's own tool: a schedule moved, paused or switched on or off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlamayı değiştir"
+          }
+        }
+      }
+    },
     "Change the words": {
       "comment": "Rules: return to editing a draft",
       "localizations": {

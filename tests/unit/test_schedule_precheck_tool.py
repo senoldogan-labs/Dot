@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from dotagent.core.errors import PrecheckError, ToolInputError
 from dotagent.scheduler.plans import UNSET_OPTIONS
 from dotagent.store.models import ScheduleCommand
-from dotagent.tools.schedule import CreateArgs, WatchArgs, _create_tool, _watch_tool, edited_plan, watch_edit
+from dotagent.tools.schedule import ChangeArgs, CreateArgs, _change_tool, _create_tool, edited_plan, watch_edit
 
 GOAL: str = "Tell me when the price falls below 90."
 ID: str = "sch_1a2b3c4d5e"
@@ -47,24 +47,24 @@ def test_a_check_is_a_plain_file_name_in_the_checks_folder(name: str) -> None:
 
 
 def test_watch_takes_a_check_and_leaves_watched_sources_alone() -> None:
-    args: WatchArgs = WatchArgs.model_validate({"schedule_id": ID, "precheck": "price-drop.sh"})
+    args: ChangeArgs = ChangeArgs.model_validate({"schedule_id": ID, "precheck": "price-drop.sh"})
     assert args.precheck == "price-drop.sh"
     assert args.watch is None
     assert "watch" not in args.model_fields_set
-    cleared: WatchArgs = WatchArgs.model_validate({"schedule_id": ID, "precheck": None})
+    cleared: ChangeArgs = ChangeArgs.model_validate({"schedule_id": ID, "precheck": None})
     assert "precheck" in cleared.model_fields_set and cleared.precheck is None
-    sources: WatchArgs = WatchArgs.model_validate({"schedule_id": ID, "watch": ["mail"]})
+    sources: ChangeArgs = ChangeArgs.model_validate({"schedule_id": ID, "watch": ["mail"]})
     assert sources.watch == ["mail"]
     assert "precheck" not in sources.model_fields_set
 
 
 def test_watch_refuses_a_call_that_names_neither_or_both() -> None:
-    with pytest.raises(ValidationError, match="give watch or precheck"):
-        WatchArgs.model_validate({"schedule_id": ID})
+    with pytest.raises(ValidationError, match="watch or precheck"):
+        ChangeArgs.model_validate({"schedule_id": ID})
     with pytest.raises(ValidationError, match="not both"):
-        WatchArgs.model_validate({"schedule_id": ID, "watch": ["mail"], "precheck": "price-drop.sh"})
+        ChangeArgs.model_validate({"schedule_id": ID, "watch": ["mail"], "precheck": "price-drop.sh"})
     with pytest.raises(ValidationError, match="file name"):
-        WatchArgs.model_validate({"schedule_id": ID, "precheck": "../price.sh"})
+        ChangeArgs.model_validate({"schedule_id": ID, "precheck": "../price.sh"})
 
 
 def _record(**changes: object) -> SimpleNamespace:
@@ -84,12 +84,12 @@ def _record(**changes: object) -> SimpleNamespace:
 
 def test_a_watch_call_sets_what_it_names_and_keeps_the_rest() -> None:
     plain: SimpleNamespace = _record()
-    sources: WatchArgs = WatchArgs.model_validate({"schedule_id": ID, "watch": ["mail"]})
+    sources: ChangeArgs = ChangeArgs.model_validate({"schedule_id": ID, "watch": ["mail"]})
     assert watch_edit(sources, plain) == (("mail",), None)
     checked: SimpleNamespace = _record(options=UNSET_OPTIONS.model_copy(update={"precheck": "old.sh"}))
-    cleared: WatchArgs = WatchArgs.model_validate({"schedule_id": ID, "precheck": None})
+    cleared: ChangeArgs = ChangeArgs.model_validate({"schedule_id": ID, "precheck": None})
     assert watch_edit(cleared, checked) == ((), None)
-    emptied: WatchArgs = WatchArgs.model_validate({"schedule_id": ID, "watch": []})
+    emptied: ChangeArgs = ChangeArgs.model_validate({"schedule_id": ID, "watch": []})
     assert watch_edit(emptied, checked) == ((), "old.sh")
 
 
@@ -141,7 +141,7 @@ async def test_the_watch_card_says_what_the_call_sets_or_leaves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     checked: SimpleNamespace = _record(options=UNSET_OPTIONS.model_copy(update={"precheck": CHECK}))
-    watch = _watch_tool()
+    watch = _change_tool()
     ctx: SimpleNamespace = _ctx(tmp_path, checked, monkeypatch)
     wake = await watch.prepare({"schedule_id": ID, "precheck": CHECK}, ctx)
     assert wake.action.summary == f'Run "Price" ({ID}) only if its check {CHECK} says to wake'
@@ -154,7 +154,7 @@ async def test_the_watch_card_says_what_the_call_sets_or_leaves(
 async def test_a_watch_call_that_could_not_run_is_refused_before_it_asks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    watch = _watch_tool()
+    watch = _change_tool()
     command: SimpleNamespace = _record(
         options=UNSET_OPTIONS.model_copy(
             update={"command": ScheduleCommand(command="./digest.sh", cwd=None, timeout_s=60)}
@@ -177,4 +177,4 @@ async def test_a_check_that_is_not_there_is_refused_before_the_owner_is_asked(
     with pytest.raises(PrecheckError, match="not a file"):
         await _create_tool().prepare({"name": "Price", "goal": GOAL, "cron": "0 9 * * *", "precheck": "absent.sh"}, ctx)
     with pytest.raises(PrecheckError, match="not a file"):
-        await _watch_tool().prepare({"schedule_id": ID, "precheck": "absent.sh"}, ctx)
+        await _change_tool().prepare({"schedule_id": ID, "precheck": "absent.sh"}, ctx)

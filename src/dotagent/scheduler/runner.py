@@ -123,6 +123,7 @@ from dotagent.scheduler.timing import (
     daily_cron,
     daily_due,
     format_local,
+    moved_firing,
     newest_missed,
     next_firing,
 )
@@ -714,24 +715,27 @@ class Scheduler:
         before: str | None = await store.kv_get(ZONE_KEY)
         if before == zone.key:
             return
+        if before is None:
+            await store.kv_set(ZONE_KEY, zone.key)
+            return
         moved: int = 0
-        for record in await store.list_schedules() if before is not None else []:
+        for record in await store.list_schedules():
             if not record.enabled or record.cron is None or record.options.timezone is not None:
                 continue
             if record.next_run_at is None or record.next_run_at <= now:
                 continue  # Already due: it runs at this tick as it would have.
             try:
-                following: float | None = next_firing(record.cron, now, zone)
+                following: float | None = await asyncio.to_thread(
+                    moved_firing, record.cron, record.next_run_at, now, before, zone
+                )
             except ToolInputError as error:
                 # One schedule whose time cannot be read keeps the moment it has; the others move.
                 log.warning("schedule_zone_not_moved", schedule_id=record.id, zone=zone.key, error=str(error))
                 continue
             moved += await store.move_next_run(record.id, record.cron, record.next_run_at, following)
         await store.kv_set(ZONE_KEY, zone.key)
-        if before is not None:
-            await tell_schedules_changed(self._runtime.bus)
-        if before is not None:
-            log.info("schedule_zone_changed", before=before, zone=zone.key, moved=moved)
+        await tell_schedules_changed(self._runtime.bus)
+        log.info("schedule_zone_changed", before=before, zone=zone.key, moved=moved)
 
     async def _work_orders_follow_up(self, now: float) -> None:
         """The work orders' follow-up, with how long one may wait in review before it goes to the owner
