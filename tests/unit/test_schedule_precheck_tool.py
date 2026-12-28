@@ -132,8 +132,12 @@ def _ctx(tmp_path: Path, record: SimpleNamespace, monkeypatch: pytest.MonkeyPatc
         runtime=SimpleNamespace(
             store=_Store(record),
             schedule_zone=ZoneInfo("Europe/Berlin"),
-            config=SimpleNamespace(scheduler=SimpleNamespace(min_interval_s=300)),
+            config=SimpleNamespace(
+                scheduler=SimpleNamespace(min_interval_s=300), policy=SimpleNamespace(approvals="ask")
+            ),
+            approvals=SimpleNamespace(free=False),
         ),
+        approvals="ask",
         workspace=tmp_path,
     )
 

@@ -522,10 +522,30 @@ async def test_a_run_has_no_schedule_run_that_asks_the_owner_less(runtime: Runti
     ]
     first, second = (str(re.findall(r"sch_\w+", reply.text)[0]) for reply, _ in made)
     careful: RunRecord = yolo.model_copy(update={"approvals": "ask"})
+    paused, _ = await _call(
+        runtime, careful, "schedule_change", {"schedule_id": first, "skip_until": "2099-03-01T00:00"}
+    )
+    assert not paused.is_error, "a longer pause only takes away"
     change: JsonObject
-    for change in ({"at": "2099-01-01T09:00"}, {"cron": "*/5 * * * *"}, {"enabled": True}):
+    for change in (
+        {"at": "2099-01-01T09:00"},
+        {"cron": "*/5 * * * *"},
+        {"enabled": True},
+        {"skip_until": "2099-01-01T00:00"},  # an earlier end of the pause that stands
+        {"watch": []},
+        {"precheck": None},
+    ):
         with pytest.raises(ToolInputError, match="asks the user less"):
             await _prepare(runtime, careful, "schedule_change", {"schedule_id": first, **change})
+    # A schedule that names no mode runs in its agent's.
+    agent = await runtime.store.create_agent("Clerk", "Clerk", "", None, "yolo", (), None, None)
+    kept: ScheduleRecord = await runtime.store.get_schedule(second)
+    options: ScheduleOptions = kept.options.model_copy(update={"approvals": None, "agent_id": agent.id})
+    await runtime.store.update_schedule(
+        kept.id, kept.name, kept.cron, None, kept.goal, kept.mode, options, True, kept.next_run_at
+    )
+    with pytest.raises(ToolInputError, match="work in yolo"):
+        await _prepare(runtime, careful, "schedule_change", {"schedule_id": second, "cron": "*/5 * * * *"})
     off, action = await _call(runtime, careful, "schedule_change", {"schedule_id": first, "enabled": False})
     assert not off.is_error and not (await runtime.store.get_schedule(first)).enabled
     other, _ = await _prepare(runtime, careful, "schedule_change", {"schedule_id": second, "enabled": False})

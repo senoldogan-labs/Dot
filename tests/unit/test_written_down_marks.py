@@ -158,13 +158,15 @@ async def test_a_schedule_edit_sets_the_mark_and_never_clears_it(
         return zone
 
     monkeypatch.setattr(schedule_module, "edit_schedule", edit_schedule)
+    monkeypatch.setattr(schedule_module, "schedule_revision", lambda _record: "as read")
     monkeypatch.setattr(schedule_module, "tell_schedules_changed", told)
     monkeypatch.setattr(schedule_module, "schedule_zone", zone_of)
     monkeypatch.setattr(schedule_module, "render_schedule", lambda _record, _zone: "Price")
     ctx: ToolContext = _context(
         _ScheduleStore(line, record),
         schedule_zone=_ZONE,
-        config=SimpleNamespace(scheduler=SimpleNamespace(min_interval_s=300)),
+        config=SimpleNamespace(scheduler=SimpleNamespace(min_interval_s=300), policy=SimpleNamespace(approvals="ask")),
+        approvals=SimpleNamespace(free=False),
         bus=SimpleNamespace(),
     )
     tool = _change_tool()
