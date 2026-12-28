@@ -656,11 +656,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   calls no tool is not a failed run, and a schedule's row says `failed`, not `done`, for one that ended so.
   The door's secret is in a file only you can read in a folder of the run's own, removed as the run ends, never in the
   program's arguments. The
-  timeline shows the model's text as it comes and, for your own message in the app or `dotx run`, its thinking (a summary,
-  which Claude Code 2.1.331 and later is asked for with `--thinking-display summarized`; an older version passes on none).
-  The program holds a step back until the summary is written, so a schedule, a helper and a review ask for none (item
-  4392). It shows each step with its
-  tools, its tokens and the plan's window; your messages reach it while it works, and Stop ends the program. Skills and
+  timeline shows the model's text as it comes and each step with its tools, and none of its thinking: the program holds
+  a step back until a summary of it is written, so Dot asks for none (item 4400); it shows its tokens and the plan's window; your messages reach it while it works, and Stop ends the program. Skills and
   connected apps picked in the message box come with the message as on Dot's own models (item 1022): each picked skill's
   instructions in its first message, the apps' tools through the door, and so the accounts picked, whose mail and
   calendars the door gives (item 1063); a message picked with Plan first is refused before it runs, as its plan and ask
