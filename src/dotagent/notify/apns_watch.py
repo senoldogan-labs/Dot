@@ -25,6 +25,7 @@ from typing import Literal
 
 from pydantic import ValidationError
 
+from dotagent.agent.approvals import ends_wait
 from dotagent.agent.held_secrets import all_held_values
 from dotagent.core.errors import DotError, NotFoundError, StoreError
 from dotagent.core.logs import get_logger
@@ -262,7 +263,7 @@ def row_change(event: EventRecord, run: RunRecord, now: float) -> RowChange | No
     """The change ``event`` makes to ``run``'s Live Activity row, or ``None`` when the row stays as it is."""
     if event.kind == "run_started":
         return RowChange(status="working", doing=THINKING, ended_at=None)
-    if event.kind in (*_WAITS, "approval_decided"):
+    if event.kind in _WAITS or ends_wait(event):
         if run.status not in WORKING_STATUSES:
             # An answer to a question a run left, or to a step it held, comes after it ended: its row stays as it ended.
             return None

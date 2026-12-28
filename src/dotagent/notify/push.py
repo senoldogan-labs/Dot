@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import field_validator
 
-from dotagent.agent.approvals import QUESTION_LEFT_EVENT
+from dotagent.agent.approvals import QUESTION_LEFT_EVENT, STAYS_KEY
 from dotagent.core.types import FrozenModel
 from dotagent.drafts.service import DRAFT_CREATED_EVENT
 from dotagent.events import DAEMON_RESTARTED_EVENT, DaemonRestarted
@@ -216,6 +216,8 @@ def push_message(event: EventRecord, run: RunRecord) -> PushMessage | None:
     if run.source == REVIEW_SOURCE:
         return None
     if event.kind in _ASKED_KINDS:
+        if event.data.get(STAYS_KEY) is True:
+            return None  # told as it was asked (item 4382)
         severity: object = event.data.get("severity")
         title: str = _ASKING_TITLE.get(str(severity), "Dot asks for approval")
         return task_notice(title, run.id, "waiting")

@@ -14,7 +14,7 @@ from typing import Annotated, Literal, Self, get_args
 from pydantic import AfterValidator, BeforeValidator, Field, JsonValue, StringConstraints, model_validator
 
 from dotagent.agent.account import ResultFact, StepProof, opened_after, proof_words, result_fact, step_proof, with_proof
-from dotagent.agent.approvals import TIMEOUT_DECIDER, ApprovalOutcome
+from dotagent.agent.approvals import OWNER_WROTE_DECIDER, TIMEOUT_DECIDER, ApprovalOutcome
 from dotagent.agent.held_secrets import (
     MOST_FILE_CHARS,
     MOST_VALUE_CHARS,
@@ -63,6 +63,7 @@ from dotagent.agent.sign_ins import (
     card_details,
     card_title,
     card_website,
+    opens_sign_ins,
     sign_in_card,
     site_of,
 )
@@ -87,7 +88,7 @@ from dotagent.tools.base import (
     ok,
 )
 from dotagent.tools.browser import fills_login, login_choices_of
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import ArrivalGuard, ToolContext
 from dotagent.tools.delegate import DELEGATE_TOOL
 from dotagent.tools.fan_out import FannedOut, fan_out, ready_steps
 from dotagent.tools.groups import CORE_GROUP, asked_group, groups_of, tools_in
@@ -220,7 +221,7 @@ def _finish_tool() -> RegisteredTool:
             secret: tuple[str, str] | None = secret_asked(asked.question)
             if secret is not None:
                 what, name = secret
-                return fail(_secret_question_refused(what, name))
+                return fail(_secret_question_refused(what, name, opens_sign_ins(ctx.runtime.config.browser.mode)))
         left: int = await _leave_finish_questions(questions, ctx)
         return ok("Run finished." if left == 0 else f"Run finished; {left} question(s) left for the user.")
 
@@ -350,10 +351,11 @@ _SECRET_QUESTION_REFUSED: str = (
 )
 
 
-def _secret_question_refused(what: str, name: str) -> str:
-    """What a run reads when its question asked for a secret, ``what`` to be held as ``name``. Pure."""
+def _secret_question_refused(what: str, name: str, sign_in_cards: bool) -> str:
+    """What a run reads when its question asked for a secret, ``what`` to be held as ``name``; ``sign_in_cards`` says
+    that a website's login may be asked for on a card. Pure."""
     refused: str = _SECRET_QUESTION_REFUSED.format(what=what, name=name)
-    if name != "PASSWORD":
+    if name != "PASSWORD" or not sign_in_cards:
         return refused
     return f"{refused} A website's password: ask_secret with sign_in true on its sign-in page, and no name."
 
@@ -413,7 +415,7 @@ def _ask_user_tool() -> RegisteredTool:
                     "the run: no secret goes in a message, and this run has no card to ask for one with. Use "
                     "ask_user only when the answer is no secret."
                 )
-            return fail(_secret_question_refused(what, name))
+            return fail(_secret_question_refused(what, name, opens_sign_ins(ctx.runtime.config.browser.mode)))
         await _replace_asked_again(args.question, ctx)
         options: list[QuestionOption] = args.options or []
         details: JsonObject = {
@@ -880,6 +882,8 @@ class SecretField(FrozenModel):
 # Characters that count as letters or signs and draw nothing, so that a username with one could set words of a run's
 # apart in a card's title as a space would (item 4378): the blank braille cell and the Hangul fillers.
 _DRAWN_BLANK: frozenset[str] = frozenset("\u2800\u3164\u115f\u1160\uffa0")
+# What a run reads first when the owner wrote in the chat while its card was open (item 4382).
+_WROTE_INSTEAD: str = "The user wrote in the chat while the card was open: their message comes next, answer it."
 # What every card of secrets says before the run's reason (item 4378). It goes apart too (``dots_line``), so that the
 # phone says it in the owner's language.
 _ORDINARY_CARD_LINE: str = "What you type here can be read by this chat's commands and is tied to no website."
@@ -1124,6 +1128,21 @@ async def _close_older_sign_in(website: str, ctx: ToolContext) -> None:
                 await ctx.runtime.approvals.end_card(card, replaced())
 
 
+async def _close_older_card(names: set[str], ctx: ToolContext) -> None:
+    """Close each card of this chat left open for the same secrets, ``names`` (item 4382), as
+    :func:`_close_older_sign_in` does for a website's: the new one is the one to answer."""
+    async with ctx.runtime.approvals.answering:
+        for card in await ctx.runtime.store.chat_questions(ctx.thread_id):
+            if card.severity == SECRET_SEVERITY and is_open(card) and _names_on(card) == names:
+                await ctx.runtime.approvals.end_card(card, replaced())
+
+
+def _names_on(card: ApprovalRecord) -> set[str]:
+    """The names a card of secrets asks for; none for a website's login."""
+    fields: JsonValue = card.args.get("fields")
+    return {str(field["name"]) for field in fields if isinstance(field, dict)} if isinstance(fields, list) else set()
+
+
 async def _keeping_may_replace(card: SignInCard, ctx: ToolContext) -> bool:
     """Whether keeping the card's login may put it in place of a saved one: the account's, or, where the owner types the
     account on the card, any login the vault has for the site."""
@@ -1154,7 +1173,7 @@ async def _sign_in_request(args: AskSecretArgs, ctx: ToolContext) -> _Card | Too
     """The card for the login of the website the run's tab is on (item 4378), or why none is opened."""
     if ctx.run_tools is not None and FILL_LOGIN_TOOL not in ctx.run_tools:
         return fail("this run types into no web page: a website's login cannot be asked for")
-    if ctx.runtime.config.browser.mode == "attach":
+    if not opens_sign_ins(ctx.runtime.config.browser.mode):
         return fail(
             "in the user's own Chrome Dot types no password, so none is asked for: they sign in there themselves"
         )
@@ -1252,6 +1271,7 @@ async def _secrets_request(args: AskSecretArgs, ctx: ToolContext, authorized: Ac
             "the card."
         )
 
+    await _close_older_card({field.name for field in asked}, ctx)
     one_field: bool = len(asked) == 1
     return _Card(title, details, partial(_secret_card_result, title, fields, used, one_field, ctx=ctx), left)
 
@@ -1268,11 +1288,20 @@ def _ask_secret_tool() -> RegisteredTool:
         refusal: str = ""
         if ctx.questions != "leave":
             outcome: ApprovalOutcome = await ctx.runtime.approvals.request(
-                ctx.run_id, ASK_SECRET_TOOL, card.title, SECRET_SEVERITY, card.details
+                ctx.run_id,
+                ASK_SECRET_TOOL,
+                card.title,
+                SECRET_SEVERITY,
+                card.details,
+                # A message of the owner's is read at once (item 4382), as beside an approval's card (item 3632).
+                written=ctx.superseded.wait if isinstance(ctx.superseded, ArrivalGuard) else None,
             )
-            if outcome.decided_by != TIMEOUT_DECIDER:
+            if outcome.decided_by not in (TIMEOUT_DECIDER, OWNER_WROTE_DECIDER):
                 return await card.answered(outcome)
             refusal = ctx.runtime.approvals.card_refusal(outcome.approval_id)
+            if outcome.decided_by == OWNER_WROTE_DECIDER:
+                told: ToolResult = card.left(refusal)
+                return told.model_copy(update={"text": f"{_WROTE_INSTEAD} {told.text}"})
         left: ApprovalRecord = await ctx.runtime.approvals.leave(
             ctx.run_id, ASK_SECRET_TOOL, card.title, SECRET_SEVERITY, card.details
         )

@@ -733,7 +733,9 @@ public enum ChatReducer {
                     endReason: event.data["end_reason"]?.string)
                 : run
         }
-        return withoutStoppedAsks(view.with(runs: runs, asks: view.asks.filter { $0.runId != event.runId }))
+        let asks: [ApprovalRecord] =
+            event.data["end_reason"]?.string == "daemon_shutdown" ? view.asks : view.asks.filter { $0.runId != event.runId }
+        return withoutStoppedAsks(view.with(runs: runs, asks: asks))
     }
 
     /// The view without the question cards that ended on `events` (item 2689): the `approval_decided` of a question,

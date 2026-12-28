@@ -38,7 +38,7 @@ from dotagent.agent.human_checks import (
 from dotagent.agent.judge import ClickFacts, ClickJudgment, PageCheck, PageFacts, render_page_check
 from dotagent.agent.pages import LIBRARY_HOSTS
 from dotagent.agent.parking import kept_digest
-from dotagent.agent.sign_ins import ASK_SECRET_TOOL, card_fills_on, site_of, still_held
+from dotagent.agent.sign_ins import ASK_SECRET_TOOL, card_fills_on, opens_sign_ins, site_of, still_held
 from dotagent.agent.sign_ins import FILL_LOGIN_TOOL as FILL_LOGIN_TOOL
 from dotagent.browser.render import (
     counted,
@@ -2390,7 +2390,11 @@ async def _login(ctx: ToolContext, wanted: str) -> LoginChoice:
 
 
 def _asks_on_a_card(ctx: ToolContext) -> bool:
-    return ctx.run_tools is not None and ASK_SECRET_TOOL in ctx.run_tools
+    return (
+        ctx.run_tools is not None
+        and ASK_SECRET_TOOL in ctx.run_tools
+        and opens_sign_ins(ctx.runtime.config.browser.mode)
+    )
 
 
 def _ask_on_a_card(ctx: ToolContext) -> str:

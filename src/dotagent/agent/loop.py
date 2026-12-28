@@ -259,6 +259,7 @@ from dotagent.agent.scaffold import (
     surface_for,
     surface_for_tools,
 )
+from dotagent.agent.sign_ins import opens_sign_ins
 from dotagent.agent.standby_programs import next_program
 from dotagent.agent.stepmodel import (
     STEP_ROUTE_FAILED_EVENT,
@@ -3086,7 +3087,7 @@ async def _prompt_inputs(
         group_purposes=facts.purposes,
     )
     collected = collected.model_copy(
-        update={"owner_preferences": owner, "sign_in_cards": runtime.config.browser.mode != "attach"}
+        update={"owner_preferences": owner, "sign_in_cards": opens_sign_ins(runtime.config.browser.mode)}
     )
     mark_run(run.id, PROMPT_BUILT)
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).

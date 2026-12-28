@@ -17,6 +17,7 @@ from typing import Concatenate, Literal
 from pydantic import JsonValue, ValidationError
 
 from dotagent.agent import plan_limit_resumes
+from dotagent.agent.approvals import QUESTION_SEVERITIES
 from dotagent.agent.attachments import (
     ReactionAct,
     RunInbox,
@@ -153,6 +154,7 @@ from dotagent.agent.resume import (
     RESUMES_FOLLOWED,
     HandOff,
     InterruptedCall,
+    OpenCard,
     Resumption,
     after_end_note,
     after_stop_note,
@@ -1204,6 +1206,8 @@ class RunManager:
         working: frozenset[str] = frozenset(run.id for run in await store.working_runs())
         for stopped in await asyncio.to_thread(stop_orphans, working, TERM_GRACE_S):
             self._stopped_groups.setdefault(stopped.run_id, []).append(stopped)
+        # A question or a secret's card stays for the owner to answer (item 4382); an approval's step went with its run.
+        await self._runtime.approvals.leave_cut_cards()
         for decided in await store.expire_pending_approvals(_EXPIRED_ON_START):
             self._runtime.bus.publish(decided)
         await fail_unsettled_drafts(store, self._runtime.bus)
@@ -6114,6 +6118,7 @@ class RunManager:
         tell them from runs stopped by hand; their thread keeps everything up to the step they were in. A command in the
         background that ends from now on is told to no chat: the daemon's stop ends it too."""
         self._stopping = True
+        self._runtime.approvals.keep_questions()
         self._runtime.terminals.unwatch(self)
         for waking in self._timed_wakes.values():
             waking.cancel()
@@ -6733,7 +6738,19 @@ class RunManager:
             ladder="reset" if state is None else "restored",
             stopped=tuple(stopped_line(group) for group in self._stopped_groups.get(old.id, [])),
             proof=await run_checks(self._runtime.store, old.id),
+            open_cards=await self._open_cards(old),
         )
+
+    async def _open_cards(self, old: RunRecord) -> tuple[OpenCard, ...]:
+        """The questions and secret cards that wait on the chat of ``old`` for its task (item 4382): its own, and those
+        of the runs it goes on from, as when it was itself resumed after a restart."""
+        store: Store = self._runtime.store
+        cards: list[OpenCard] = [
+            OpenCard(tool=card.tool, title=card.summary, sign_in=sign_in_card(card.args) is not None)
+            for card in await store.left_questions(old.thread_id)
+            if card.severity in QUESTION_SEVERITIES and goes_on_from(old, await store.get_run(card.run_id))
+        ]
+        return tuple(cards)
 
     async def _continuation(self, thread_id: str) -> tuple[str, Resumption | None, str] | None:
         """The note for the next run of ``thread_id`` when its newest run was blocked, failed, cut off or stopped by
@@ -8201,8 +8218,8 @@ class RunManager:
     async def _expire_stopped_asks(self, run_id: str, status: str) -> None:
         """A stopped run waits for nobody (item 3580): when ``status`` is ``cancelled`` its open question cards
         expire and their pages are told. A failure is logged with its cause and does not keep the run's end from
-        being recorded."""
-        if status != "cancelled":
+        being recorded. The daemon's own stop is none of the owner's: the cards stay (item 4382)."""
+        if status != "cancelled" or self._stopping:
             return
         try:
             await self._runtime.approvals.expire_left(run_id)

@@ -20,6 +20,7 @@ from collections.abc import AsyncIterator
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
+from dotagent.agent.approvals import ends_wait
 from dotagent.agent.proof import ProofSpec
 from dotagent.cli_commands import RunCommand
 from dotagent.cli_daemon import probe_daemon, prove_daemon
@@ -47,7 +48,6 @@ _CONFLICT: int = 409
 _FORBIDDEN: int = 403
 _NOT_FOUND: int = 404
 _FINISHED: str = "run_finished"
-_DECIDED: str = "approval_decided"
 _DATA: str = "data:"
 # How long the command waits before it asks again for the stream of a run that is at work, when the stream ended before
 # the run did: a daemon that is stopping ends each stream at once until it has stopped the run.
@@ -283,7 +283,7 @@ async def _read_events(api: DaemonApi, desk: DaemonDesk, run_id: str, queue: asy
             async for event in api.events(run_id, after):
                 after = max(after, event.id)
                 approval_id: object = event.data.get("approval_id")
-                if event.kind == _DECIDED and isinstance(approval_id, str):
+                if ends_wait(event) and isinstance(approval_id, str):
                     desk.saw_decided(approval_id)
                 finished = finished or (event.kind == _FINISHED and event.run_id == run_id)
                 queue.put_nowait(event)
