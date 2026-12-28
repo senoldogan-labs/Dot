@@ -420,6 +420,8 @@ public struct TranscriptLines: Sendable, Equatable {
     /// as on the web); off, the fold starts open. A stretch with a failed step starts open either way in Show all and
     /// Hide successful, as it did before the switch. Zen and the conversation draw no fold for it to open.
     public let foldSteps: Bool
+    /// The run whose steps stay as they stood while it worked though it ended, as the owner reads one of them (item 4375).
+    public var unfolded: String? = nil
 
     public init(autoLines: Bool, workTime: Bool, foldSteps: Bool) {
         self.autoLines = autoLines
@@ -451,7 +453,7 @@ public func transcript(
     withTasks(
         of: chat, context: context, memo: memo,
         builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo)
-            .map { ($0.run, $0.shaped(mode, workTime: lines.workTime, foldSteps: lines.foldSteps)) })
+            .map { ($0.run, $0.shaped(mode, workTime: lines.workTime, foldSteps: lines.foldSteps, folds: $0.run.id != lines.unfolded)) })
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 
@@ -464,7 +466,9 @@ public func flow(
     let built: [MemoRun] = builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo)
     return withTasks(
         of: chat, context: context, memo: memo,
-        built.enumerated().map { ($1.run, $1.flowed(mode, foldSteps: lines.foldSteps, newest: $0 == built.count - 1)) })
+        built.enumerated().map {
+            ($1.run, $1.flowed(mode, foldSteps: lines.foldSteps, newest: $0 == built.count - 1, folds: $1.run.id != lines.unfolded))
+        })
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 
@@ -572,21 +576,21 @@ final class MemoRun {
     var run: RunRecord { inputs.stored.run }
 
     /// The run's rows filtered by `mode` and folded (`shaped`), each mode and switch once.
-    func shaped(_ mode: ToolCallMode, workTime: Bool, foldSteps: Bool) -> [TranscriptItem] {
-        let key: String = "\(mode.rawValue)|\(workTime)|\(foldSteps)"
+    func shaped(_ mode: ToolCallMode, workTime: Bool, foldSteps: Bool, folds: Bool) -> [TranscriptItem] {
+        let key: String = "\(mode.rawValue)|\(workTime)|\(foldSteps)|\(folds)"
         if let kept = byMode[key] { return kept }
         let made: [TranscriptItem] = DotEngine.shaped(
-            built.rows, finished: built.finished, mode: mode, workTime: workTime, foldSteps: foldSteps)
+            built.rows, finished: built.finished && folds, mode: mode, workTime: workTime, foldSteps: foldSteps)
         byMode[key] = made
         return made
     }
 
     /// The run's rows as developer mode tells them (`flowed`), each mode and switch once.
-    func flowed(_ mode: ToolCallMode, foldSteps: Bool, newest: Bool) -> [TranscriptItem] {
-        let key: String = "flow|\(mode.rawValue)|\(foldSteps)|\(newest)"
+    func flowed(_ mode: ToolCallMode, foldSteps: Bool, newest: Bool, folds: Bool) -> [TranscriptItem] {
+        let key: String = "flow|\(mode.rawValue)|\(foldSteps)|\(newest)|\(folds)"
         if let kept = byMode[key] { return kept }
         let made: [TranscriptItem] = DotEngine.flowed(
-            built.rows, run: inputs.stored.run.id, times: built.times, mode: mode, foldSteps: foldSteps, newest: newest)
+            built.rows, run: inputs.stored.run.id, times: built.times, mode: mode, foldSteps: foldSteps, newest: newest, folds: folds)
         byMode[key] = made
         return made
     }

@@ -32,11 +32,14 @@ private struct StretchRow: View {
     let stretch: FlowStretch
     let live: Bool
     @State private var open: Bool = false
+    /// The step the owner opened while it was the stretch's only one: it stays open as others come beside it (item 4375).
+    @State private var openedAlone: String?
     @AppStorage(PrefKey.terminalFontSize) private var terminalSize: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.locale) private var locale: Locale
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
 
     private var only: TranscriptItem? { stretch.steps.count == 1 ? stretch.steps.first : nil }
     private var onlyCall: ToolEntry? { only == nil ? nil : stretch.calls.first }
@@ -67,6 +70,8 @@ private struct StretchRow: View {
             Button {
                 guard opens else { return }
                 transcriptPinned?.wrappedValue = false
+                transcriptHold?.tapped(opened: !open)
+                openedAlone = open ? nil : only?.id
                 open.toggle()
             } label: {
                 line(words, failed: failed)
@@ -136,8 +141,8 @@ private struct StretchRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(stretch.steps) { step in
                         switch step {
-                        case .tool(let entry): WorkToolRow(entry: entry)
-                        case .thought(_, let text, let writing): ThoughtRow(text: text, live: writing)
+                        case .tool(let entry): WorkToolRow(entry: entry, startsOpen: step.id == openedAlone)
+                        case .thought(_, let text, let writing): ThoughtRow(text: text, live: writing, startsOpen: step.id == openedAlone)
                         default: EmptyView()
                         }
                     }
@@ -179,6 +184,7 @@ struct RunLineView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.locale) private var locale: Locale
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
 
     private var open: Bool { chosen ?? line.startsOpen }
 
@@ -226,6 +232,7 @@ struct RunLineView: View {
     @ViewBuilder private var fold: some View {
         button(open: open) {
             transcriptPinned?.wrappedValue = false
+            transcriptHold?.tapped(opened: !open)
             chosen = !open
         } words: {
             words(at: Date())

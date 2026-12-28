@@ -22,7 +22,7 @@ final class HomeUITests: XCTestCase {
         message.tap()
         let pill: XCUIElement = app.buttons["botChat.pill"]
         XCTAssertTrue(pill.waitForExistence(timeout: 10))
-        pill.tap()
+        app.openProfileFromName()
         let gallery: XCUIElement = app.buttons["profile.gallery"]
         XCTAssertTrue(gallery.waitForExistence(timeout: 10), "the profile's Gallery row")
         for _ in 0..<8 where !gallery.isHittable { app.swipeUp() }
@@ -109,7 +109,7 @@ final class HomeUITests: XCTestCase {
             app.buttons["home.bot.dot"].tap()
             let pill: XCUIElement = app.buttons["botChat.pill"]
             XCTAssertTrue(pill.waitForExistence(timeout: 10))
-            pill.tap()
+            app.openProfileFromName()
             let routines: XCUIElement = app.buttons["profile.routines"]
             XCTAssertTrue(routines.waitForExistence(timeout: 10))
             let before: CGFloat = routines.frame.midY

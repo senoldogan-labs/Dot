@@ -301,7 +301,8 @@ async def test_phone_health_counts_all_findings_and_never_exposes_store_details(
         assert "private-goal" not in response.text and str(tmp_path) not in response.text
         report = report_of(db, tmp_path / "dotx.log", body["read_at"], runtime.schedule_zone)
         assert "routine-02" in report.text() and "routine-03" not in report.text()
-        assert "private-goal-2" in report.text() and "private-goal-3" not in report.text()
+        # The three costliest are told by their ids, which the phone names (item 4372).
+        assert report.text().count("run_") == 3 and "private-goal" not in report.text()
         monkeypatch.setattr(routes_about, "db_path", lambda: tmp_path / "unavailable")
         error = await client.get(route)
         assert error.status_code == 500

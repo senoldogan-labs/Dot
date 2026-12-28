@@ -109,7 +109,7 @@ enum WarmChat {
     /// layout and font work for the owner's first tap. The hidden header has no live actions.
     @MainActor static let header: BotChat = BotChat(
         record: AppModel.fallbackDot, team: nil, back: {},
-        openProfile: {}, menu: { _ in }, freshOffer: nil)
+        openProfile: {}, menu: { _ in }, freshOffer: nil, switching: nil)
 
     /// The chat in the warm-up's stages: no row (the screen and its composer), the first run's message and answer, the
     /// whole chat.

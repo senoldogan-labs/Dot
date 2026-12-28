@@ -631,7 +631,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   `anthropic/alwaysLoad` in the door's list, as the model called them by their names alone, with no arguments or
   guessed ones, item 1341; so is `schedule_delete`, which the prompt's schedules section names, as the model called
   it with `id` for its `schedule_id` in 7 of 30 calls, item 2693; so is every tool of Dot's core group but
-  seven that almost no run calls (`LOOKED_UP_CORE`, item 3957), as Dot's own loop gives a run whose tools come in
+  six that almost no run calls (`LOOKED_UP_CORE`, item 3957; `ask_secret` is in the prompt again, item 4376), as Dot's own loop gives a run whose tools come in
   groups the core ones whole, item 1692: "Invalid arguments" came in 19 % of the plan's runs against 6 % of the loop's,
   most of them core tools called before they were looked up; about 25,000 characters more in the prompt; a pre-push
   code review starts with `finish` and the four tools that read files alone, about 4,000 characters, item 3957), no

@@ -28,7 +28,7 @@ final class BulkDeleteLiveUITests: XCTestCase {
         let all: XCUIElement = app.descendants(matching: .any)["profile.chats"]
         // A tap while the chat is still being pushed is lost: tapped again until the profile shows.
         for _ in 0..<4 where !all.exists {
-            pill.tap()
+            app.openProfileFromName()
             _ = all.waitForExistence(timeout: 8)
         }
         XCTAssertTrue(all.exists, "the profile opens Dot's chats")

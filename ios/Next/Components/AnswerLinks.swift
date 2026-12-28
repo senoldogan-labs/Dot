@@ -86,12 +86,14 @@ struct AsksAboutFiles: ViewModifier {
 }
 
 /// An answer whose references open in place (the owner, 2026-11-26): a link in its words opens in Safari's in-app view,
-/// a file it names (`answerInline`'s `dotfile:` address) in its preview sheet. Nothing is listed under the answer. A name
-/// is a file only once the Mac said it can show it (item 4037).
+/// a file it names (`answerInline`'s `dotfile:` address) in its preview sheet, a task it names by its id
+/// (`TaskNames.swift`) in its chat. Nothing is listed under the answer. A name is a file only once the Mac said it can
+/// show it (item 4037).
 struct AnswerBody: View {
     let markdown: String
     let writing: Bool
     @Environment(\.fileThread) private var thread: String?
+    @Environment(AppModel.self) private var model: AppModel?
     @State private var openedLink: OpenedLink?
     @State private var openedFile: OpenedFile?
 
@@ -101,11 +103,17 @@ struct AnswerBody: View {
         let files: FileChips = writing && thread != nil ? .only([]) : NamedFileBook.shared.chips(names, thread: thread)
         AnswerView(markdown: markdown, writing: writing, files: files)
             .modifier(AsksAboutFiles(names: names))
+            .modifier(AsksAboutTasks(ids: writing ? [] : DrawnAnswers.tasks(of: markdown)))
+            .environment(\.namesTasks, !writing)
             .environment(
                 \.openURL,
                 OpenURLAction { url in
                     if let path: String = fileReferencePath(url) {
                         openedFile = OpenedFile(path: path)
+                        return .handled
+                    }
+                    if let run: String = PhoneRunLink.run(inURL: url) {
+                        model?.requestRun(run, source: .link)
                         return .handled
                     }
                     guard let scheme: String = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }

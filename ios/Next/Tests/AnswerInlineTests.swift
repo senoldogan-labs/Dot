@@ -64,6 +64,24 @@ final class AnswerInlineTests: XCTestCase {
         XCTAssertEqual(markStarts(fading).compactMap { $0 }.count, 1)
     }
 
+    func testATaskNamedByItsIdIsDrawnAsItsChatOnceTheNameIsKnown() throws {
+        // Item 4372: in the words and alone in a code span; a command that holds the id stays code.
+        let words: String = "Aşırı: run_a1_b2 12 bin, `run_c3_d4`, `dotx log run_a1_b2`."
+        let text: AttributedString = try answerInline(markdown: words)
+        XCTAssertEqual(taskRuns(text), ["run_a1_b2", "run_c3_d4"])
+        XCTAssertEqual(namedTasks(text, names: [:]), text, "no name: the words as written")
+        let shown: AttributedString = namedTasks(
+            text,
+            names: [
+                "run_a1_b2": TaskName(id: "run_a1_b2", title: "Better pictures", agent: nil),
+                "run_c3_d4": TaskName(id: "run_c3_d4", title: "Mail round", agent: "agent_mail"),
+            ])
+        XCTAssertEqual(String(shown.characters), "Aşırı: Better pictures 12 bin, Mail round, dotx log run_a1_b2.")
+        XCTAssertEqual(markStarts(shown).compactMap { $0 }, [.bot(dotAgentId), .bot("agent_mail")])
+        XCTAssertEqual(shown.runs.compactMap(\.link), [PhoneRunLink.url(forRun: "run_a1_b2"), PhoneRunLink.url(forRun: "run_c3_d4")])
+        XCTAssertEqual(namedTaskRuns(drawnBlocks(words + "\n\n- run_c3_d4")), ["run_a1_b2", "run_c3_d4"])
+    }
+
     func testAMarksGapNeverBreaksTheLine() {
         // Item 4013: the gap is a narrow no-break space, so a service's mark and its linked name stay together.
         XCTAssertEqual(Array(referenceMarkGap.unicodeScalars), ["\u{202F}"])

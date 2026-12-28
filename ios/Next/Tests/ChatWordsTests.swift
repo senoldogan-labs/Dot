@@ -286,7 +286,7 @@ final class ChatWordsTests: XCTestCase {
             .tool(ToolEntry(id: id, tool: "shell", kind: .command, target: "ls", args: "", output: "", state: state, images: [], startedAt: 0, endedAt: 1, waitsAwayUpTo: nil))
         }
         let read: TranscriptItem = .tool(ToolEntry(id: "r", tool: "read_file", kind: .read, target: "/a", args: "", output: "", state: .done, images: [], startedAt: 0, endedAt: 1, waitsAwayUpTo: nil))
-        let groups: [StepGroup] = StepGroup.of([command("c1", .done), command("c2", .done), read, command("c3", .done), command("c4", .failed), command("c5", .done), command("c6", .running)])
+        let groups: [StepGroup] = StepGroup.of([command("c1", .done), command("c2", .done), read, command("c3", .done), command("c4", .failed), command("c5", .done), command("c6", .running)], alone: [])
         // Item 1909: consecutive calls that ended well are one line, of any kinds ("Ran 3 commands and read 1 file");
         // a failed one and one at work each stand alone, and so does a single one between them.
         XCTAssertEqual(groups.map(\.id), ["tools:c1", "c4", "c5", "c6"])
@@ -375,7 +375,9 @@ final class ChatWordsTests: XCTestCase {
         let read: ToolEntry = step("r", "read_file", .read, ["a.png", "b.png"])
         let made: ToolEntry = step("m", generatedPictureTool, .other, ["c.png"])
         let helper: ToolEntry = step("h", "delegate", .helper, [])
-        XCTAssertEqual(StepGroup.of([.tool(read), .tool(made), .tool(helper), .tool(read)]).map(\.id), ["tools:r", "h", "r"])
+        XCTAssertEqual(StepGroup.of([.tool(read), .tool(made), .tool(helper), .tool(read)], alone: []).map(\.id), ["tools:r", "h", "r"])
+        // Item 4375: a step the owner opened keeps its own row as the next one ends beside it.
+        XCTAssertEqual(StepGroup.of([.tool(read), .tool(made)], alone: ["r"]).map(\.id), ["r", made.id])
         XCTAssertEqual(stepPictures([read, made, read], leavesMade: false), ["a.png", "b.png", "c.png"])
         XCTAssertEqual(stepPictures([read, made], leavesMade: true), ["a.png", "b.png"], "the answer's own strip has the made one")
 

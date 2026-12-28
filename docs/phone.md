@@ -335,15 +335,15 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    A row opens the chat it describes (item 2840): the unread chat of the bot, or of the group, else its main chat (the chat
    that moved last on a Mac that names none, and an empty chat after Start fresh). The row's last line, its time and its Done
    mark are that same chat's. A muted row points at no unread chat; VoiceOver says of a row that it is pinned or muted
-   (item 4204). A chat that waits on you has a row of its own in **All**
-   (below), so its bot's or group's row says nothing of the wait there; in the search and on the Hidden page, where no such
-   row stands, the row says **Needs you** and opens that chat (item 3907). The **Unread** chip opens the one unread list, the chats that need
+   (item 4204). In **All** the live chats stand as branches under the row (below), which then says and opens its main chat
+   alone; in the search and on the Hidden page, which draw no branches, the row says **Needs you** and opens that chat
+   (item 3907). The **Unread** chip opens the one unread list, the chats that need
    you or hold something unread (item 3127). No filter sticks: the home goes back to every chat when nothing is
    unread any more and whenever the app returns to the foreground, while opening a chat and coming back within
    one stay keeps the filter.
    A group keeps its bots' faces and is read again when you return to Home or pull to refresh. A chat a team leads is the team's, not Dot's, item 2277: the team's row says where it stands as a
    bot's does (Needs you, Working…, else the last line of its latest chat, else who is in it), with the time, always shown, and the unread dot, and opens its main chat (item 2650) under the team's own header, the pill its bots' faces and its
-   name; Dot's row and Dot's chats no longer carry it. The pill opens the group chat's profile, the one a bot has (below; its chats open
+   name; Dot's row and Dot's chats no longer carry it. The pill's menu (item 4374, below) opens the group chat's profile, the one a bot has (below; its chats open
    in place); **Chats** in its ⋯ menu lists the team's chats (item 2722, below). A chat opened from
    Settings › Agents, from Activity, from a team's Bots, from a schedule's history or from the new chat's day
    strip opens under the same header of its bot or team, pill and ⋯ menu included (item 3647); a chat no bot's
@@ -470,21 +470,32 @@ A filter with no chats shows one empty state in the list's place, centred under 
 own set in the quiet ink, a short title and one calm sentence; it follows the chosen text size, and VoiceOver reads
 it as one element (item 3562).
 
-While chats wait on the owner, **All** lists them directly under Dot's row (items 3624 and 3625): no band
-stands there any more. Each waiting chat is an ordinary chat row — its owner's face and its title, its second line in
+Under the row of a bot, of Dot or of a group, **All** draws its live chats as branches (item 4373): those that wait on
+you first, then those at work, those that wait for something in the background and those that ended unseen, three at
+most, each with its owner's small face, its title and its state, a tap away. The last branch, **N more chats**, opens the
+list of all its chats. The row over them says and opens the main chat, so nothing is said twice; a bot whose main chat
+alone is live has no branch and says it itself, unless that chat waits on you: what waits always has a branch, which
+VoiceOver reads with what it wants. A muted bot's unread chat is no branch. `homeBranches` (`Sync/HomeBranches.swift`)
+is the rule and `ChatBranches` draws it.
+
+The name in the middle of a bot's or a group's chat header opens a menu under it (item 4374): the live chats, then the
+latest, six at most and the open one checked, then **New chat**, **All chats** and **View profile** (a group's **Bots and
+chats**). A chat opens in place, with no way back to the home between. With no other chat to go to, the name opens the
+profile at once. The back button, the call and ⋯ stay as they were.
+
+In **Needs you** and **Unread**, each waiting chat is an ordinary chat row — its owner's face and its title, its second line in
 the warning tone naming what it wants (**Approval needed**, or **Question** and the question's short topic from the Mac,
 such as **Question · Pick a day**, item 3895; VoiceOver reads the same after the title), and a small accent dot under
 its time — and a tap opens that chat on its ask. With no preview (an older Mac) the second line shows only the kind
 and ask count. The rows come one per waiting chat, the one that moved last
-first, under Dot's row and above the bot and group rows; **Needs you** keeps its count and lists the same waiting rows, and the
-**Unread** filter puts them before ordinary unread chats. `homeRowsWaitingFirst` orders the rows with the waiting
+first; **Needs you** keeps its count, and the **Unread** filter puts them before ordinary unread chats. `homeRowsWaitingFirst` orders the rows with the waiting
 ones first (`ios/Next/App/Home.swift`, unit-tested); `waitingCount` (`Sync/Bots.swift`) counts the **Needs you** word,
 the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the **Unread**
 chip counts `unreadCount`. The rows read `ask` from the list response already read: no new route or launch request.
 At accessibility text sizes, Home's names, what a chat waits for, and its state or preview wrap in full, with the time
 on its own line; a draft of yours shows its first two lines. At other sizes each keeps its one line.
 
-Below Dot's row and the waiting rows, **All** shows the **First steps** card while Dot is fresh (item 3595):
+Below Dot's row and its branches, **All** shows the **First steps** card while Dot is fresh (item 3595):
 titles only, a check on a done step, the count done, and **Hide** to put it away for good on this phone. A step
 opens its page (Profile, Access › Passwords, Channels, Devices, Connect apps; the last opens Dot's chat). Home reads
 `GET /api/assistant/first-steps` once when it appears and once on the return from Settings; no polling.
@@ -510,7 +521,7 @@ the bot's header.
    the ⋯ menu of every other action, so nothing floats over what is read (items 2098 and 4143); every file a chat names opens in that sheet (item 2781), a bare name first matched against where that chat's own runs wrote or read it and then looked for in the folders its commands ran in or named, so a file made outside the workspace opens too, under the same place rules (items 3307 and 4037); a name is drawn as a file to tap only once the Mac said it can show it, asked for the answers and messages drawn and again once a run ends, and stands as the words or the code it was written as until then and when it cannot (item 4037; a Mac from before it draws every name as before): a path in any form in an answer or in the owner's own message (backticks, lists, a link's label, a bare or bold name, a name with spaces, a `#` tag; found by the web's rules, `fileParts` in DotEngine's `AnswerReferences.swift`, both held to `tests/fixtures/file_recognition.json`, item 2847), the document, voice note or clip the owner attached, and a file a work-log step wrote, each from a tap, and a changed sound or video plays in the sheet where a diff stays in the change sheet; the ⋯ menu stands under the file's whole path and copies the full path, the path inside the chat's own folder (only for a file in it; a Mac from before item 4056 tells none) or the contents, wraps a source's lines, saves the file to Files (a sound or a video is written to disk as it arrives, one copy at a time, at most 200 MB whatever the Mac says its size is; item 2849). A video's bottom bar offers Save video to Photos and Share, a sound offers Share; each copies the file with a progress sign and Cancel while the copy runs. The copy is removed when cancelled, after Photos finishes or when the share or Files sheet closes, never the original on the Mac. When Photos cannot take the format the same copy can go to Files instead; when Dot may not add to Photos the notice opens iOS Settings. A failed video or sound in the preview or the chat's full-screen player says it could not load and offers Try again; ordinary buffering is not a failure (item 4055). The facts the Mac answers for a file carry its path, its path inside the chat's own folder when it is there (else none, never one that climbs out), and its size, read only once the file is found where the panel shows files, so a refusal tells none of them; a copy Dot keeps of an attachment keeps its path and tells no path inside a folder (item 4056). The ⋯ menu also shows a file in the Finder on the Mac and opens it there; a link is its site's own icon before the words it was written with, a bare address
    shortened to its site or, for a GitHub pull request, `#1012` after the GitHub mark, or, for an account's page on X,
    GitHub, LinkedIn or Instagram, the handle after the service's mark, and opens in Safari's in-app
-   view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961, but the videos and pictures it names (item 4057,
+   view, the icons asked of a site only once the answer is whole; a task a message names by its run's id (`run_…`, in the words or alone in a code span) is drawn as the small face of the bot whose chat it is and then the chat's title, underlined, and a tap opens that task's chat; the id stands as written until the Mac says the name and where it cannot (the task deleted, no connection, a Mac from before item 4372), and Copy and Share keep the id (item 4372); nothing is listed under the answer, items 1935 and 1961, but the videos and pictures it names (item 4057,
    2026-12-24): under the bubble of an answer that is written out, at most three cards stand for the mp4, mov and m4v
    videos and the png, jpg, jpeg, gif and webp pictures the Mac can show (mkv and webm stay names, as iOS does not
    play them, and heic, of which the Mac gives no picture; a picture the strip of made pictures shows gets none), each the video's first frame or the picture inside
@@ -720,6 +731,9 @@ the bot's header.
 
 While a run writes, the conversation follows its new words only while the reader is at its end (item 2110, DotNext's
 `followsAfterScroll`): their own move up stops it at once, and only the end itself or the way down starts it again. A
+step, a thought or a fold they open stays where it is (item 4375): the chat follows nothing until they scroll to the end,
+take the way down or close it, a step they opened keeps its own row as others end beside it, and the steps of a run that
+ends meanwhile fold only then. A
 chat opens at its newest message, whatever message it was left on (item 2748), also when its messages reach the screen
 after it was first drawn, a slow phone or a chat not yet on the phone (item 2618). Its last 20 messages and steps are
 laid out whatever height the rows above them are estimated at, so a scroll to its end lands on drawn rows, and a tap on
@@ -883,8 +897,8 @@ opened inside a tab (Settings' pages, a bot's profile) has no such band: its bar
 so that nothing scrolls behind the title and the clock (item 3700). In a truly empty chat with Dot —
 nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
 "Syncing…" over it once the chat has loaded (item 3645; the spinner stands only while it loads); in every other
-state it stands in the header, so a chat that holds a message never shows no mascot anywhere (item 3605). Tap the header to open Dot's
-profile. The profile and call screen also show the mascot (item 3067), and so do the Live Activity and Dot's notifications
+state it stands in the header, so a chat that holds a message never shows no mascot anywhere (item 3605). Tap the header for Dot's
+other chats and its profile (item 4374). The profile and call screen also show the mascot (item 3067), and so do the Live Activity and Dot's notifications
 (items 4343 and 4344).
 Dot is one character everywhere (item 4108). Wherever it stands as someone else than in those clips — its row in the
 chats list and in search, the pill of a chat, the `@` list and a mention's tag, a helper's or hand-off's line, the

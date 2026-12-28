@@ -134,6 +134,7 @@ from dotagent.store.models import (
     RunCursor,
     RunMade,
     RunMode,
+    RunName,
     RunPicks,
     RunRecord,
     RunSave,
@@ -4922,6 +4923,24 @@ class Store:
         if row is None:
             raise NotFoundError("run not found", {"run_id": run_id})
         return _run(row)
+
+    async def run_names(self, run_ids: Sequence[str]) -> list[RunName]:
+        """The names of the runs ``run_ids`` (item 4372), an id of no run left out. A chat's bot is its own, else the
+        run's, as :meth:`list_mention_chats` says it."""
+        rows: list[aiosqlite.Row] = await self._all(
+            "SELECT r.id, t.title, COALESCE(t.agent_id, r.agent_id) AS agent_id"
+            " FROM runs AS r JOIN threads AS t ON t.id = r.thread_id"
+            " WHERE r.id IN (SELECT value FROM json_each(?))",
+            (dumps_compact(list(run_ids)),),
+        )
+        return [
+            RunName(
+                id=str(row["id"]),
+                title=str(row["title"]),
+                agent=None if row["agent_id"] is None else str(row["agent_id"]),
+            )
+            for row in rows
+        ]
 
     async def restart_cut_context(self, run_id: str, helpers: Collection[str]) -> tuple[bool, dict[str, RunRecord]]:
         """The root's saved restart hold and the contexts of unresolved helpers, in one read."""

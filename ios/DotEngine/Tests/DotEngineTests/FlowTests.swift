@@ -156,6 +156,26 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(timed.map(\.id), ["u:run_a", "f:t:c1", "r:run_a"], "a summary does not cut the working time in two")
     }
 
+    /// Item 4375: the owner reads a step as the run ends. Its steps stay where they stood, under a line that says how long it
+    /// took, and fold only once they are let go.
+    func testTheStepsOfARunThatEndsUnderTheReaderStayWhereTheyStood() {
+        let steps: [EventRecord] = [call(3, "c1", "shell"), result(4, "c1", ok: true), call(6, "c2", "shell"), result(7, "c2", ok: true)]
+        let working: ChatProjection = chat([run("run_a", status: "running", at: 1)], steps)
+        let done: ChatProjection = chat(
+            [run("run_a", status: "done", at: 1)], steps + [event(11, "run_finished", ["status": .string("done"), "result": .string("All done")])])
+        var held: TranscriptLines = .asShipped
+        held.unfolded = "run_a"
+        func told(_ chat: ChatProjection, _ lines: TranscriptLines) -> [String] {
+            flow(of: chat, pending: [], mode: .showAll, streaming: true, context: .none, lines: lines, memo: TranscriptMemo()).map(\.id)
+        }
+        let before: [String] = told(working, .asShipped)
+        XCTAssertEqual(before, ["u:run_a", "rl:run_a:0", "t:c1", "t:c2"])
+        XCTAssertEqual(told(done, held), before + ["r:run_a"])
+        XCTAssertEqual(told(done, .asShipped), ["u:run_a", "rl:run_a:0", "r:run_a"])
+        let shown: [String] = transcript(of: done, pending: [], mode: .showAll, streaming: true, context: .none, lines: held).map(\.id)
+        XCTAssertEqual(shown, ["u:run_a", "t:c1", "t:c2", "r:run_a"], "the other telling holds them too")
+    }
+
     func testTheThoughtBeingWrittenAndAWaitAtWorkAreTheLinesToSay() {
         var working: ChatProjection = chat(
             [run("run_a", status: "running", at: 1)], [call(3, "c1", "shell"), result(4, "c1", ok: true), call(5, "w1", "wait_until")])

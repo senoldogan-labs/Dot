@@ -300,6 +300,8 @@ struct ChatScreen: View {
     @State private var readingPlace: ReadingPlace = ReadingPlace()
     /// The transcript follows new words (the owner is at its end, or went back to it).
     @State private var pinned: Bool = true
+    /// What the owner opened to read, which holds the chat still (item 4375).
+    @State private var hold: TranscriptHold = TranscriptHold()
     /// Whether a sheet or the call screen stands over the chat.
     private var isCovered: Bool { panel != nil || talk.isOn }
     /// The owner's finger moves the transcript, or it glides on after it.
@@ -551,7 +553,8 @@ struct ChatScreen: View {
         guard wearsMascotHead, let botChat else { return nil }
         return MascotHead(
             name: botChat.record.name, atWork: mascotAtWork(work), session: mascot, feed: mascotFeed,
-            size: mascotSize, showsPlayer: !hero && talk.phase == .idle, wordsSized: { headWords = $0 })
+            size: mascotSize, showsPlayer: !hero && talk.phase == .idle,
+            offersChats: botChat.offersSwitch(botChat.switchRows(in: model)), wordsSized: { headWords = $0 })
     }
 
     /// How far the header's mascot head stands below the navigation bar (item 3570): the principal item — the
@@ -585,7 +588,19 @@ struct ChatScreen: View {
         ShownKey(
             version: model.chatVersion(thread), pending: model.pending(in: thread), telling: telling, streaming: streaming,
             context: TranscriptContext(answeredHere: model.answeredHere),
-            lines: TranscriptLines(autoLines: showAutoLines, workTime: showWorkTime, foldSteps: foldSteps))
+            lines: lines)
+    }
+
+    private var lines: TranscriptLines {
+        var lines = TranscriptLines(autoLines: showAutoLines, workTime: showWorkTime, foldSteps: foldSteps)
+        lines.unfolded = hold.run
+        return lines
+    }
+
+    /// Follows the chat's end again, or not, as the scroll says; what was held for the owner's reading is let go with it.
+    private func follow(moved: Int) {
+        pinned = followsAfterScroll(following: pinned, atEnd: atEnd, ownerScrolls: ownerScrolls, moved: moved, reading: hold.reading)
+        if pinned { hold.letGo() }
     }
 
     private func transcript(in mode: DotEngine.ToolCallMode) -> [TranscriptItem] {
@@ -994,6 +1009,7 @@ struct ChatScreen: View {
                                 details: { panel = .inspector }, startsOpen: waitingStartsOpen,
                                 reveal: {
                                     pinned = true
+                                    hold.letGo()
                                     waitingReveal += 1
                                 })
                         case .fold:
@@ -1070,6 +1086,7 @@ struct ChatScreen: View {
         }
         // A row opened or closed by the owner stays where it is: the follow stops (see `transcriptPinned`).
         .environment(\.transcriptPinned, $pinned)
+        .modifier(HoldsReading(hold: hold, working: activeRun?.id))
         .environment(\.waitingRun, activeRun?.id)
         .scrollDismissesKeyboard(.interactively)
         .onScrollPhaseChange { _, now, context in
@@ -1082,7 +1099,7 @@ struct ChatScreen: View {
             // follow.
             let geometry: ScrollGeometry = context.geometry
             atEnd = isAtEnd(distanceFromEnd: Double(geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height))
-            pinned = followsAfterScroll(following: pinned, atEnd: atEnd, ownerScrolls: ownerScrolls, moved: 0)
+            follow(moved: 0)
         }
         // Follow new words only while the owner is at the end (plan §13 S5, item 1848): their own move up stops it at once,
         // their scroll back to the end starts it again; words that grow the transcript never stop it (item 2110). The
@@ -1093,7 +1110,7 @@ struct ChatScreen: View {
                 offset: Int(geometry.contentOffset.y.rounded()))
         } action: { before, now in
             atEnd = now.atEnd
-            pinned = followsAfterScroll(following: pinned, atEnd: now.atEnd, ownerScrolls: ownerScrolls, moved: now.offset - before.offset)
+            follow(moved: now.offset - before.offset)
         }
         .modifier(EndHoldFollow(
             end: ChatEnd(
@@ -1615,11 +1632,12 @@ struct ChatScreen: View {
         VStack(alignment: .leading, spacing: Space.xs) {
             ComposerNotices(voice: voice, talk: talk)
             if let aside { SideAnswerLine(side: aside) { openedAside = aside } }
-            ScrollJumpFollow(pinned: $pinned) { showsJump in
+            ScrollJumpFollow(pinned: $pinned, atEnd: $atEnd) { showsJump in
                 FloatingWorkingControl(
                     link: model.visibleLink, showsScrollToBottom: showsJump, openStatus: { panel = .inspector },
                     scrollToBottom: {
                         pinned = true
+                        hold.letGo()
                         withAnimation { position.scrollTo(edge: .bottom) }
                         jumps += 1
                     }
@@ -2138,7 +2156,7 @@ struct ChatScreen: View {
         _ chat: BotChat, work: ActiveWork?, hero: Bool, placement: ChatPillPlacement
     ) -> BotHeader {
         BotHeader(
-            chat: chat, alive: atWork, find: { startFinding() }, panels: headerPanels, call: call,
+            chat: chat.with(openChats: { panel = .chats }), alive: atWork, find: { startFinding() }, panels: headerPanels, call: call,
             sendResult: sendResult, mascot: mascotHead(work, hero: hero), atWork: mascotAtWork(work),
             stopTask: stops ? { stop() } : nil, pillPlacement: placement)
     }
@@ -2414,19 +2432,32 @@ func plan(of run: String, in items: [TranscriptItem]) -> [PlanStep]? {
 /// wait long enough to show the button, then return to the end; only the floating control needs these changes.
 private struct ScrollJumpFollow<Content: View>: View {
     @Binding var pinned: Bool
+    /// Held still at its end (item 4375), the chat has nowhere to jump to.
+    @Binding var atEnd: Bool
     @ViewBuilder let content: (Bool) -> Content
     @State private var showsJump: Bool = false
 
     var body: some View {
         content(showsJump)
-            .task(id: pinned) {
-                if pinned {
+            .task(id: pinned || atEnd) {
+                if pinned || atEnd {
                     showsJump = false
                     return
                 }
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-                showsJump = !pinned
+                showsJump = !pinned && !atEnd
             }
+    }
+}
+
+/// Hands the rows the chat's hold (item 4375), which knows the run at work.
+private struct HoldsReading: ViewModifier {
+    let hold: TranscriptHold
+    let working: String?
+
+    func body(content: Content) -> some View {
+        content.environment(\.transcriptHold, hold)
+            .onChange(of: working, initial: true) { _, run in hold.working = run }
     }
 }
 

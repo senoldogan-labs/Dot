@@ -700,9 +700,11 @@ public func isAtEnd(distanceFromEnd: Double) -> Bool {
 /// keeps what it was (a lazy stack's moving height is no scroll of theirs). `ownerScrolls` is their finger on the
 /// transcript (touching, dragging) or the glide after it; `moved` the points the transcript moved toward its end since the
 /// last look, below 0 toward its start. Under the owner's scroll the end counts only once they moved to it: a height that
-/// shrinks for one frame brings the end up to where they read, and is no return to it (item 4038).
-public func followsAfterScroll(following: Bool, atEnd: Bool, ownerScrolls: Bool, moved: Int) -> Bool {
-    guard ownerScrolls else { return atEnd || following }
+/// shrinks for one frame brings the end up to where they read, and is no return to it (item 4038). While the owner reads a
+/// step they opened (`reading`), only their own scroll to the end starts it again: the end is often still in sight as the
+/// step opens, and following it pushed the step up from under their eyes (item 4375).
+public func followsAfterScroll(following: Bool, atEnd: Bool, ownerScrolls: Bool, moved: Int, reading: Bool) -> Bool {
+    guard ownerScrolls else { return following || (atEnd && !reading) }
     if moved < 0 { return false }
     return atEnd && (following || moved > 0)
 }

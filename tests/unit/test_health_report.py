@@ -42,7 +42,7 @@ def test_a_count_that_rose_past_its_floor_and_by_half_is_worse_and_a_small_rise_
     before: Health = Health(store=_facts(2, 4, 1, 50_000, ()), log=_log(10))
     slightly: Health = Health(store=_facts(3, 6, 2, 60_000, ()), log=_log(14))
     assert worse_than(slightly, before) == ()
-    big: Outlier = Outlier(run_id="run_x", goal="a goal", tokens=9_000_000)
+    big: Outlier = Outlier(run_id="run_x", tokens=9_000_000)
     much: Health = Health(store=_facts(6, 20, 5, 120_000, (big,)), log=_log(30))
     assert worse_than(much, before) == (
         "başarısız görev 6 (önceki gün 2)",
@@ -83,17 +83,26 @@ def test_the_log_is_read_once_into_each_window_and_lines_that_are_no_entry_are_l
 
 
 def test_an_outlier_spent_five_times_the_usual_run_and_at_least_its_floor() -> None:
-    runs: list[tuple[str, str, int]] = [
-        ("small", "", 10_000),
-        ("five_times_but_small", "", 150_000),
-        ("big", "  a   long\ngoal ", 2_000_000),
-        ("bigger", "", 3_000_000),
+    runs: list[tuple[str, int]] = [
+        ("small", 10_000),
+        ("five_times_but_small", 150_000),
+        ("big", 2_000_000),
+        ("bigger", 3_000_000),
     ]
     assert outliers_of(runs, 30_000)[1] == (
-        Outlier(run_id="bigger", goal="", tokens=3_000_000),
-        Outlier(run_id="big", goal="a long goal", tokens=2_000_000),
+        Outlier(run_id="bigger", tokens=3_000_000),
+        Outlier(run_id="big", tokens=2_000_000),
     )
     assert outliers_of(runs, 1_000_000) == (0, ())
+
+
+def test_a_costly_run_is_told_by_its_id_and_tokens_alone() -> None:
+    """Item 4372: the phone draws the id as the chat's name, so the report says nothing of the run beside it."""
+    big: Outlier = Outlier(run_id="run_my5fef92_9884b8", tokens=12_600_000)
+    health: Health = Health(store=_facts(0, 0, 0, 40_000, (big,)), log=_log(0))
+    window: tuple[float, float] = (datetime(2026, 12, 2, 7).timestamp(), datetime(2026, 12, 3, 7).timestamp())
+    report = compose(health, health, (), window, ZONE)
+    assert "Token: görev başına ortanca 40 bin. Aşırı harcayan: run_my5fef92_9884b8 12,6 milyon." in report.lines
 
 
 def test_the_report_says_each_part_and_its_headline_says_all_is_well_when_nothing_got_worse() -> None:

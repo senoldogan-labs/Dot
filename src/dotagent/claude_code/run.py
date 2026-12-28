@@ -491,9 +491,11 @@ SEARCH_ENV: dict[str, str] = {"ENABLE_TOOL_SEARCH": "true"}
 LOADED_TOOLS: frozenset[str] = frozenset({"terminal_open", "wait_until", "schedule_delete"})
 
 # The core tools a run looks up all the same (item 3957): in two weeks of the owner's runs (1,905) each was called in
-# two at most, and their definitions, a fifth of the core group's, were sent again with every step of every run.
+# two at most, and their definitions, a fifth of the core group's, were sent again with every step of every run. Not
+# ``ask_secret`` (item 4376): looked up, no run called it in the 14 days to 2026-12-28, though the prompt names it,
+# while 18 answers asked for a password or a key in words.
 LOOKED_UP_CORE: frozenset[str] = frozenset(
-    {"ask_secret", "assign_work", "close_question", "consult", "find_help", "review_work", "work_orders"}
+    {"assign_work", "close_question", "consult", "find_help", "review_work", "work_orders"}
 )
 
 # What a code review's run (the pre-push review) starts with (item 3957): 99.5 % of the calls of 1,475 reviews in two

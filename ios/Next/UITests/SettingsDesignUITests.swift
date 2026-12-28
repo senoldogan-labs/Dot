@@ -306,7 +306,7 @@ final class SettingsDesignUITests: XCTestCase {
         XCTAssertTrue(pill.label.contains("Scout"), pill.label)
         XCTAssertTrue(app.buttons["botChat.menu"].exists, "the bot's menu")
         shot(app, "agent-chat-header")
-        pill.tap()
+        app.openProfileFromName()
         XCTAssertTrue(app.descendants(matching: .any)["profile.notifications"].waitForExistence(timeout: 10), "the pill opens the bot's profile")
     }
 

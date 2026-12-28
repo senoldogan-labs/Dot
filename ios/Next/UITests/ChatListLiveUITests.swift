@@ -144,7 +144,7 @@ final class ChatListLiveUITests: XCTestCase {
         let chats: XCUIElement = any(app, "profile.chats").firstMatch
         // A tap while the chat is still being pushed is lost: tapped again until the profile shows.
         for _ in 0..<4 where !chats.exists {
-            pill.tap()
+            app.openProfileFromName()
             _ = chats.waitForExistence(timeout: 8)
         }
         XCTAssertTrue(chats.exists, "the profile's Chats row")

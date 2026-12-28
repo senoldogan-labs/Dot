@@ -179,23 +179,33 @@ func tableCellWords(_ words: String, files: FileChips) -> AttributedString {
     return (try? answerInline(markdown: words, files: files)) ?? AttributedString(words)
 }
 
-/// The names the words of `blocks` draw as files, each once (pure).
-func namedFiles(_ blocks: [DrawnBlock]) -> [String] {
-    let texts: [AttributedString] = blocks.flatMap { block -> [AttributedString] in
+/// The words of `blocks` that may hold references, in order (pure).
+private func referenceWords(_ blocks: [DrawnBlock]) -> [AttributedString] {
+    blocks.flatMap { block -> [AttributedString] in
         switch block {
         case .heading(_, let text), .paragraph(let text), .listItem(_, _, let text), .quote(let text): [text]
         case .table(let header, let rows, _): header + rows.flatMap { $0 }
         case .code, .rule: []
         }
     }
+}
+
+/// The names the words of `blocks` draw as files, each once (pure).
+func namedFiles(_ blocks: [DrawnBlock]) -> [String] {
     var names: [String] = []
     var seen: Set<String> = []
-    for text in texts {
+    for text in referenceWords(blocks) {
         for run in text.runs {
             if let path: String = run.link.flatMap(fileReferencePath), seen.insert(path).inserted { names.append(path) }
         }
     }
     return names
+}
+
+/// The ids of the tasks' runs the words of `blocks` name, each once (pure).
+func namedTaskRuns(_ blocks: [DrawnBlock]) -> [String] {
+    var seen: Set<String> = []
+    return referenceWords(blocks).flatMap(taskRuns).filter { seen.insert($0).inserted }
 }
 
 /// A table's block, with what its cells are drawn as made once (`tableSignature`). Pure.
@@ -214,10 +224,13 @@ enum DrawnAnswers {
         let blocks: [DrawnBlock]
         /// The names the blocks draw as files (`namedFiles`), read once.
         let names: [String]
+        /// The tasks' runs the blocks name (`namedTaskRuns`), read once.
+        let tasks: [String]
 
         init(blocks: [DrawnBlock]) {
             self.blocks = blocks
             names = namedFiles(blocks)
+            tasks = namedTaskRuns(blocks)
         }
     }
 
@@ -239,6 +252,11 @@ enum DrawnAnswers {
     /// The names a whole answer's words hold, for the Mac to be asked about (item 4037).
     static func names(of markdown: String) -> [String] {
         parsed(markdown, files: .every).names
+    }
+
+    /// The ids of the tasks' runs a whole answer names, for the Mac to be asked about (item 4372).
+    static func tasks(of markdown: String) -> [String] {
+        parsed(markdown, files: .every).tasks
     }
 
     private static func parsed(_ markdown: String, files: FileChips) -> Kept {
@@ -327,13 +345,15 @@ struct TableBlock: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.textFace) private var face: TextFace
     @Environment(\.legibilityWeight) private var legibilityWeight: LegibilityWeight?
+    @Environment(\.namesTasks) private var namesTasks: Bool
 
     var body: some View {
         let style = ResolvedTypeRole(.footnote, size: dynamicTypeSize, face: face)
         let cells: [AttributedString] = header + rows.flatMap { $0 }
         let measures: TableMeasureKey = TableMeasureKey(
             cells: signature, type: dynamicTypeSize, face: face, bold: legibilityWeight == .bold,
-            siteIcons: SiteIconBook.shared.drawnIcons(of: siteMarks(cells), side: referenceSide(role: .footnote, type: dynamicTypeSize)))
+            siteIcons: SiteIconBook.shared.drawnIcons(of: siteMarks(cells), side: referenceSide(role: .footnote, type: dynamicTypeSize)),
+            taskNames: namesTasks ? TaskNameBook.shared.named(cells.flatMap(taskRuns)) : 0)
         ScrollView(.horizontal) {
             TableGrid(
                 columns: header.count, fit: max(0, width - Space.s * 2), spacing: Space.m, rowSpacing: Space.xs,
@@ -371,15 +391,17 @@ struct TableBlock: View {
     }
 }
 
-/// What a table's cells measure by: the cells as drawn (`tableSignature`), the text size and face, Bold Text, and how many of the
-/// cells' sites already have their icon at the size the cells draw it (an icon that arrives takes the place of a globe
-/// of another width). Made once per drawing of the table, so a layout's lookup hashes one string.
+/// What a table's cells measure by: the cells as drawn (`tableSignature`), the text size and face, Bold Text, how many of
+/// the cells' sites already have their icon at the size the cells draw it (an icon that arrives takes the place of a globe
+/// of another width) and how many of the tasks they name are drawn by name. Made once per drawing of the table, so a
+/// layout's lookup hashes one string.
 struct TableMeasureKey: Hashable, Sendable {
     let cells: String
     let type: DynamicTypeSize
     let face: TextFace
     let bold: Bool
     let siteIcons: Int
+    let taskNames: Int
 }
 
 /// The cells of a table as they are drawn: each run's words with what decides their width (bold, italic, code and

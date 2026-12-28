@@ -325,6 +325,8 @@ struct MascotHead: View {
     /// Settings › Chat › Size (item 4064).
     let size: MascotSize
     var showsPlayer: Bool = true
+    /// Whether the name offers other chats (item 4374): a small arrow then stands after it.
+    let offersChats: Bool
     /// The size of the capsule with the name and status word, which the chat fades its transcript under (item 4074).
     let wordsSized: (CGSize) -> Void
 
@@ -341,7 +343,10 @@ struct MascotHead: View {
             // The name and the status word on a capsule of their own, with the composer's fill in its glass: bare
             // (item 3629), and on clear glass (item 3699), they could not be read over text scrolled under the header.
             VStack(spacing: 0) {
-                Text(name).textRole(.label).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
+                HStack(spacing: Space.xxs) {
+                    Text(name).textRole(.label).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
+                    if offersChats { NameChevron() }
+                }
                 if let atWork, atWork.showsWords {
                     Text(atWork.words).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)
                         .transition(.opacity)

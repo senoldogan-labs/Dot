@@ -187,6 +187,7 @@ GET /api/repair
 GET /api/rules
 GET /api/rules/usage
 GET /api/runs
+GET /api/runs/names
 GET /api/runs/{run_id}
 GET /api/runs/{run_id}/actions
 GET /api/runs/{run_id}/changes

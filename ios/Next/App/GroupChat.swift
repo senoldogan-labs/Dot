@@ -116,7 +116,13 @@ struct GroupChatScreen: View {
                 default: break
                 }
             },
-            freshOffer: freshOffer)
+            freshOffer: freshOffer,
+            switching: ChatSwitch(
+                open: shownThread ?? "", scope: .groupChats(team: group.id),
+                select: { thread in
+                    chosen = thread
+                    fresh = false
+                }))
     }
 
     /// What the ⋯ menu offers while a chat is open: Start fresh where the Mac has it, the phone's own New chat on a Mac

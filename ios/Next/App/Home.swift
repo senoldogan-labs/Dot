@@ -765,6 +765,8 @@ struct HomeList: View {
     let ownerNavigated: () -> Void
     @State private var searching = false
     @State private var profileOf: String?
+    /// Whose chats the last branch under a row opened (item 4373).
+    @State private var chatsOf: ChatsOf?
     @State private var showsHidden = false
     /// The Mac's emergency stop as last read, for Stop everything and its release at the top (items 3905 and 4131).
     @State private var failsafe: FailsafeRead = FailsafeRead()
@@ -896,6 +898,15 @@ struct HomeList: View {
             let found: Loadable<[FileHit]> = await named
             guard !Task.isCancelled else { return }
             files = found
+        }
+        .sheet(item: $chatsOf) { of in
+            BotChatsSheet(
+                chatSwitch: ChatSwitch(
+                    open: "",
+                    scope: model.groups.contains { $0.id == of.owner }
+                        ? .groupChats(team: of.owner) : .botChats(bot: of.owner, agent: of.owner == dotAgentId ? nil : of.owner),
+                    select: { open(BotRoute(bot: of.owner, thread: $0, find: nil)) }),
+                close: { chatsOf = nil })
         }
         .sheet(item: $deleting) { bot in
             BotDeletionSheet(record: bot.record, deleted: {})
@@ -1101,15 +1112,8 @@ struct HomeList: View {
         .contentMargins(.horizontal, Space.gutter, for: .scrollContent)
     }
 
-    /// The waiting chats Home's All list draws directly under Dot's row (items 3624 and 3625): every chat that
-    /// waits on the owner, newest first, and none while a search stands or a narrower filter lists its own rows.
-    private var waitingRows: [UnreadChat] {
-        guard model.homeFilter == .all, !searching else { return [] }
-        return homeRowsWaitingFirst(waitingChats(bots: bots, groups: model.groups))
-    }
-
     /// The filtered rows carry each chat's exact route, not a shortcut to its bot. A chat waiting on the owner is
-    /// the waiting row All lists under Dot's row (items 3624 and 3625), opening the chat on its ask; the rest keep their filter's
+    /// a waiting row (item 3624), opening the chat on its ask; the rest keep their filter's
     /// route. The waiting rows stand first.
     @ViewBuilder private func filteredChats(_ chats: [UnreadChat], filter: HomeFilter) -> some View {
         LazyVStack(spacing: 0) {
@@ -1129,14 +1133,15 @@ struct HomeList: View {
         }
     }
 
-    /// Every bot and group chat in All (item 3625): Dot's plain row pinned at the top, above every other row,
-    /// the waiting rows directly under it, then the first steps of a fresh Dot, the outbox and the rest.
+    /// Every bot and group chat in All (item 3625): Dot's plain row pinned at the top, above every other row, then the first
+    /// steps of a fresh Dot, the outbox and the rest. Each row has its live chats as branches under it (item 4373), what
+    /// waits on the owner first.
     @ViewBuilder private var everyRow: some View {
         if let dot = bots.first(where: { $0.isDot }) {
             dotRow(dot)
+            branches(dot.branches(muted: model.mutedBots.contains(dot.id)), owner: dot.id)
         }
-        ForEach(waitingRows) { chat in waitingRow(chat) }
-        // Below Dot's row and the waiting rows: the first steps of a fresh Dot (item 3595).
+        // Below Dot's row: the first steps of a fresh Dot (item 3595).
         if model.homeFilter == .all, !searching {
             FirstStepsCard(
                 settingsReturns: settingsReturns, openSettings: openSettings,
@@ -1185,10 +1190,16 @@ struct HomeList: View {
         switch item {
         case .group(let group):
             // A hidden group chat stays in the foot section unless one of its chats waits on the owner (item 2882).
-            if !standsHidden(group) { groupRow(group) }
+            if !standsHidden(group) {
+                groupRow(group)
+                branches(group.branches(muted: model.mutedBots.contains(group.id)), owner: group.id)
+            }
         case .bot(let bot):
             // A hidden bot stays in the foot section unless it waits on the owner.
-            if !bot.isDot, !standsHidden(bot) { botRow(bot) }
+            if !bot.isDot, !standsHidden(bot) {
+                botRow(bot)
+                branches(bot.branches(muted: model.mutedBots.contains(bot.id)), owner: bot.id)
+            }
         }
     }
 
@@ -1201,9 +1212,23 @@ struct HomeList: View {
         }
     }
 
+    /// The live chats under the row of `owner` (item 4373).
+    @ViewBuilder private func branches(_ branches: HomeBranches, owner: String) -> some View {
+        if !branches.shown.isEmpty {
+            ChatBranches(
+                chats: branches.shown.map { row in
+                    ChatBranches.Branch(
+                        chat: ChatRowModel(row: row, now: .now, bots: bots, owner: owner, groups: model.groups, draft: model.draftMark(of: row.summary.id)),
+                        waits: needsOwner(row) ? waitingWords(row) : nil)
+                },
+                more: branches.more, selected: selection?.thread,
+                open: { open(BotRoute(bot: owner, thread: $0, find: nil)) }, openAll: { chatsOf = ChatsOf(owner: owner) })
+        }
+    }
+
     private func groupRow(_ group: GroupChat) -> some View {
         let muted: Bool = model.mutedBots.contains(group.id)
-        let stand: RowStand = group.standBesideWaits(muted: muted)
+        let stand: RowStand = group.standOnHome(muted: muted)
         return Button {
             // The release of a swipe reaches the Button too: it opens nothing then.
             guard !swipedJustNow(swipedAt, now: .now) else { return }
@@ -1223,12 +1248,12 @@ struct HomeList: View {
 
     private func botRow(_ bot: Bot) -> some View {
         let muted: Bool = model.mutedBots.contains(bot.id)
-        let stand: RowStand = bot.standBesideWaits(muted: muted)
+        let stand: RowStand = bot.standOnHome(muted: muted)
         return Button {
             // The release of a swipe reaches the Button too: it opens nothing then.
             guard !swipedJustNow(swipedAt, now: .now) else { return }
-            // The chat the row describes (items 2840 and 3907): where something is unread, else its main chat. A chat
-            // that waits has a row of its own.
+            // The chat the row describes (items 2840 and 4373): its main chat over its branches, else where something waits
+            // or is unread.
             open(BotRoute(bot: bot.id, thread: stand.chat.thread, find: nil))
         } label: {
             BotRowView(bot: bot, stand: stand, muted: muted, pinned: model.pinnedBots.contains(bot.id), now: .now)
@@ -1249,7 +1274,7 @@ struct HomeList: View {
     /// as the large centred face it replaces did.
     private func dotRow(_ dot: Bot) -> some View {
         let muted: Bool = model.mutedBots.contains(dot.id)
-        let stand: RowStand = dot.standBesideWaits(muted: muted)
+        let stand: RowStand = dot.standOnHome(muted: muted)
         return Button {
             open(BotRoute(bot: dot.id, thread: stand.chat.thread, find: nil))
         } label: {
@@ -1668,6 +1693,12 @@ private struct MakeTile: View {
         .background(Tone.card, in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
     }
+}
+
+/// A bot or a group whose chats a sheet of the home lists.
+private struct ChatsOf: Identifiable {
+    let owner: String
+    var id: String { owner }
 }
 
 /// One bot of the home: its face, its name, where it stands (item 1920: what waits on the owner, its work, what it
