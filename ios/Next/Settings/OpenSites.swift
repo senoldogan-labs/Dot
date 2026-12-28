@@ -2,17 +2,21 @@ import DotEngine
 import SwiftUI
 
 /// The sites the owner gave Dot a free hand on (item 4371), from an ask's card: each is taken back here with one tap, from
-/// Dot's next step on. Nothing stands while there is none, or on a Mac from before it.
+/// Dot's next step on. Nothing stands while there is none, or on a Mac from before it; a list that could not be read says so,
+/// as this is where the owner looks for what they gave.
 struct OpenSitesSection: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var sites: [OpenSite] = []
     @State private var reads = PageReads()
     @State private var problem: SettingsFailure?
+    @State private var unread: SettingsFailure?
     @State private var closing: String?
 
     var body: some View {
-        Group {
+        // A stack, not a group: nothing stands in it until the read, and a group of nothing never starts its task.
+        VStack(alignment: .leading, spacing: Space.groupedGutter) {
             if let problem { FailureBanner(failure: problem, retry: nil) }
+            if let unread { FailureBanner(failure: unread, retry: { Task { await load() } }) }
             if !sites.isEmpty {
                 GroupedSection(
                     header: String(localized: "Sites where Dot asks nothing", comment: "Rules: header of the sites the owner gave Dot a free hand on"),
@@ -24,6 +28,8 @@ struct OpenSitesSection: View {
                 }
             }
         }
+        // With nothing to show, the page keeps the one gap it has between its sections.
+        .padding(.top, sites.isEmpty && problem == nil && unread == nil ? -Space.groupedGutter : 0)
         .task { await load() }
         .pullsToRefresh { await load() }
     }
@@ -43,10 +49,16 @@ struct OpenSitesSection: View {
     }
 
     private func load() async {
-        guard let fresh: Loadable<[OpenSite]> = await $reads.newest({
+        guard let fresh: Loadable<[OpenSite]?> = await $reads.newest({
             await model.read { api throws(DaemonRequestError) in try await api.openSites() }
         }) else { return }
-        if case .loaded(let open) = fresh { sites = open }
+        switch fresh {
+        case .loaded(let open):
+            unread = nil
+            sites = open ?? []
+        case .failed(let failure): unread = failure
+        case .loading: break
+        }
     }
 
     private func close(_ site: String) async {

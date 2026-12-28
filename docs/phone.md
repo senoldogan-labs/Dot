@@ -472,11 +472,11 @@ it as one element (item 3562).
 
 Under the row of a bot, of Dot or of a group, **All** draws its live chats as branches (item 4373): those that wait on
 you first, then those at work, those that wait for something in the background and those that ended unseen, three at
-most, each with its owner's small face, its title and its state, a tap away. The last branch, **N more chats**, opens the
-list of all its chats. The row over them says and opens the main chat, so nothing is said twice; a bot whose main chat
-alone is live has no branch and says it itself, unless that chat waits on you: what waits always has a branch, which
-VoiceOver reads with what it wants. A muted bot's unread chat is no branch. `homeBranches` (`Sync/HomeBranches.swift`)
-is the rule and `ChatBranches` draws it.
+most but for those that wait on you, which all stand, each with its owner's small face, its title and its state, a tap
+away. The last branch, **N more chats**, opens the list of all its chats. The row over them says and opens the main
+chat, so nothing is said twice; a bot whose main chat alone is live has no branch and says it itself, unless that chat
+waits on you: what waits always has a branch, which VoiceOver reads with what it wants. A muted bot's unread chat is
+no branch. `homeBranches` (`Sync/HomeBranches.swift`) is the rule and `ChatBranches` draws it.
 
 The name in the middle of a bot's or a group's chat header opens a menu under it (item 4374): the live chats, then the
 latest, six at most and the open one checked, then **New chat**, **All chats** and **View profile** (a group's **Bots and

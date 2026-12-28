@@ -24,19 +24,21 @@ extension EnvironmentValues {
 /// Holds the chat still while the owner reads a row they opened (item 4375). `run` is the run at work as they opened it,
 /// whose steps then do not fold away under them as it ends. Both are let go as the chat follows its end again.
 @MainActor @Observable final class TranscriptHold {
-    @ObservationIgnored private(set) var reading: Bool = false
+    /// How many rows the owner opened and did not close since.
+    @ObservationIgnored private var opened: Int = 0
+    var reading: Bool { opened > 0 }
     /// The chat's run at work, written by its screen.
     @ObservationIgnored var working: String?
     private(set) var run: String?
 
     /// The owner opened a row, or closed one.
     func tapped(opened: Bool) {
-        reading = opened
+        self.opened = max(0, self.opened + (opened ? 1 : -1))
         if opened, let working, run != working { run = working }
     }
 
     func letGo() {
-        reading = false
+        opened = 0
         if run != nil { run = nil }
     }
 }

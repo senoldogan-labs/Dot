@@ -33,17 +33,18 @@ public struct HomeBranches: Sendable, Hashable {
     public let more: Int
 
     public static let none: HomeBranches = HomeBranches(shown: [], more: 0)
-    /// How many live chats stand under one row; the rest are behind the last branch.
+    /// How many live chats stand under one row, but for those that wait on the owner, which all do; the rest are behind the
+    /// last branch.
     public static let most: Int = 3
 }
 
-/// The branches of a row whose main chat is `opens` (pure): its live chats, `HomeBranches.most` at most, and how many
+/// The branches of a row whose main chat is `opens` (pure): its live chats, `HomeBranches.most` or all that wait on the owner, and how many
 /// others it has. None when nothing is live, nor when the main chat alone is, which the row says itself unless it waits on
 /// the owner: what waits always stands as a branch, which says it is the owner's turn and opens it.
 public func homeBranches(_ chats: [ThreadRow], opens: ThreadRow?, group: Bool, muted: Bool) -> HomeBranches {
     let live: [ThreadRow] = liveChats(chats, group: group, muted: muted)
     guard let first = live.first, live.count > 1 || first.summary.id != opens?.summary.id || needsOwner(first) else { return .none }
-    let shown: [ThreadRow] = Array(live.prefix(HomeBranches.most))
+    let shown: [ThreadRow] = Array(live.prefix(max(HomeBranches.most, live.filter(needsOwner).count)))
     let said: Set<String> = Set(shown.map(\.summary.id)).union([opens?.summary.id].compactMap { $0 })
     let others: Int = chats.filter { row in
         !said.contains(row.summary.id) && (needsOwner(row) || (row.summary.hiddenAt == nil && (group || isConversation(row.summary))))

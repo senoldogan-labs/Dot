@@ -254,6 +254,7 @@ from dotagent.notify.owner import tell_owner
 from dotagent.opencode.run import run_in_opencode
 from dotagent.payments.keys import is_payment
 from dotagent.payments.proof import PaymentProof
+from dotagent.policy.chat_permits import EVERY_CHAT
 from dotagent.policy.types import ApprovalMode
 from dotagent.proactive import INITIATIVE_SOURCE, NOTICE_SOURCE, REPLY_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
 from dotagent.proactive.text import one_line
@@ -601,17 +602,22 @@ def _dismissed_input(question: ApprovalRecord) -> UserInput:
     )
 
 
-def _answer_input(question: ApprovalRecord, asked: RunRecord, answer: str, source: str) -> UserInput:
+def _answer_input(
+    question: ApprovalRecord, asked: RunRecord, answer: str, source: str, ended_tainted: bool
+) -> UserInput:
     """The owner's ``answer`` to the ``question`` the run ``asked`` left, as the input of the run at work that takes it:
     the run that asked, or the run that goes on with its task (item 2280). The answer to one a run the owner watches
-    left vouches for nothing (item 508, :meth:`RunManager._carry_on`)."""
+    left vouches for nothing (item 508, :meth:`RunManager._carry_on`), and marks the run that takes it as the run that
+    asked was when it ended (``ended_tainted``), whose words the question is, as a run it starts is marked."""
+    vouches: bool = not can_ask_user(asked.source, asked.parent_run_id, asked.approvals)
     # What the owner typed is their instruction; what they picked is Dot's wording they chose (item 2610).
     told: OwnerAnswer = owner_answer(stored_options(question.args), answer)
     return UserInput(
         text=_answer_text(question, answer),
         files=(),
         question_id=question.id,
-        vouches=not can_ask_user(asked.source, asked.parent_run_id, asked.approvals),
+        vouches=vouches,
+        taints=ended_tainted and not vouches,
         said=f"{ANSWER_MARK}{told.written}" if told.written else "",
         picks=told.picked,
         answers_question=True,
@@ -3447,16 +3453,20 @@ class RunManager:
         # own initiative asks the owner a message, a post or a release outside yolo (item 850): its note goes to none
         # that would do them unasked. Every run asks a payment since item 2140 (the security review of item 2069 had
         # found a yolo sender's note make a schedule's yolo run pay unasked), so a yolo sender's note is refused here
-        # more than it needs; lifting that is a change of its own.
+        # more than it needs; lifting that is a change of its own. On a site the owner gave Dot a free hand on (item
+        # 4371) a run asks nothing in any mode: the same check holds a noted run there, and with it off no such note
+        # goes while a site is open.
+        store: Store = self._runtime.store
         owners_reader: bool = target.gate.owners_chat and (
-            target.gate.approval_mode_now() != "yolo" or self._runtime.config.policy.yolo_taint_check
+            self._runtime.config.policy.yolo_taint_check
+            or (target.gate.approval_mode_now() != "yolo" and not await store.permits_of(EVERY_CHAT))
         )
         if sender.gate.owners_word and not (target.gate.owners_word or owners_reader):
             raise PolicyDenied(
                 "a run of Dot's own initiative sends no note to the run at work in that chat (a schedule's or a "
-                "watcher's, or one of yours in yolo with [policy] yolo_taint_check off): outside yolo it asks the "
-                "owner before a message, a post or a release, which that run would do unasked. Say it in this chat "
-                "instead",
+                "watcher's, or with [policy] yolo_taint_check off one of yours in yolo or with a site open): outside "
+                "yolo it asks the owner before a message, a post or a release, which that run would do unasked. Say it "
+                "in this chat instead",
                 {"run_id": note.from_run_id, "thread_id": thread_id},
             )
         tainted: bool = True
@@ -3464,9 +3474,6 @@ class RunManager:
         # such a run does from then on, as one a spoken request is steered into does.
         if sender.gate.spoken:
             await self._steered_by_voice(target)
-        # What a run of Dot's own initiative asks for is asked of the owner, on a site Dot has a free hand on too.
-        if sender.gate.no_free_hand:
-            target.gate.no_free_hand = True
         try:
             self.note(target.run_id, note.text, tainted, None, None)
         except RunConflict:
@@ -6276,7 +6283,7 @@ class RunManager:
             return asked.thread_id
         if active is not None:
             try:
-                self._hand_kept(active, record, said, source)
+                self._hand_kept(active, record, said, source, await self._ended_tainted(asked.id))
             except asyncio.QueueShutDown:
                 await active.finished.wait()
                 return await self._carry_kept(record, source, note)
@@ -6292,10 +6299,13 @@ class RunManager:
         log.info("kept_step_handed_back", approval_id=record.id, run_id=run.id, delivered="run")
         return None
 
-    def _hand_kept(self, handle: RunHandle, record: ApprovalRecord, said: str, source: str) -> None:
+    def _hand_kept(
+        self, handle: RunHandle, record: ApprovalRecord, said: str, source: str, ended_tainted: bool
+    ) -> None:
         """Give the run at work ``handle`` the owner's answer to the step ``record`` kept for them, with their words
         ``said``, as the next thing it is told: Dot's words, which vouch for nothing (item 482), and a kept send it may
-        do once (item 922). Raises :class:`asyncio.QueueShutDown` when the run reads nothing more."""
+        do once (item 922). It marks the run as the one that kept the step was when it ended (``ended_tainted``).
+        Raises :class:`asyncio.QueueShutDown` when the run reads nothing more."""
         text, send_once = kept_answer_words(record, said)
         if is_kept_send(record.args):
             # The owner is there now: a send this run cannot do on their yes asks them rather than keeps another card
@@ -6308,7 +6318,14 @@ class RunManager:
             handle.gate.ready_for_check(check, record.decided_at or time.time())
         handle.inbox.put_nowait(
             UserInput(
-                text=text, files=(), question_id=record.id, vouches=False, said=said, answer=said, answered_by=source
+                text=text,
+                files=(),
+                question_id=record.id,
+                vouches=False,
+                taints=ended_tainted,
+                said=said,
+                answer=said,
+                answered_by=source,
             )
         )
 
@@ -6426,7 +6443,8 @@ class RunManager:
             return asked.thread_id
         if active is not None:
             try:
-                active.inbox.put_nowait(_answer_input(question, asked, answer, source))
+                tainted: bool = await self._ended_tainted(asked.id)
+                active.inbox.put_nowait(_answer_input(question, asked, answer, source, tainted))
             except asyncio.QueueShutDown:
                 await active.finished.wait()
                 return await self._carry_on(question, source, answer)
@@ -6520,8 +6538,9 @@ class RunManager:
     async def _hand_secret(self, handle: RunHandle, record: ApprovalRecord, source: str) -> None:
         """Tell the run at work ``handle`` that the secrets of the card ``record`` are saved, in Dot's words. The card's
         own line shows the owner's answer, so the pages draw no message for it. When what waited for the secret was
-        asked for by voice, the run that takes it on asks as that one did. Raises :class:`asyncio.QueueShutDown` when
-        the run reads nothing more."""
+        asked for by voice, the run that takes it on asks as that one did, and it is marked as that one was when it
+        ended. Raises :class:`asyncio.QueueShutDown` when the run reads nothing more."""
+        tainted: bool = await self._ended_tainted(record.run_id)
         if await self._marked_spoken(record.run_id):
             await self._steered_by_voice(handle)
         handle.inbox.put_nowait(
@@ -6530,6 +6549,7 @@ class RunManager:
                 files=(),
                 question_id=record.id,
                 vouches=False,
+                taints=tainted,
                 said="",
                 answers_question=True,
                 answered_by=source,
@@ -6627,9 +6647,10 @@ class RunManager:
         if card.severity == SECRET_SEVERITY and card.status == "approved":
             await self._hand_secret(handle, card, source)
         elif card.kept_until is not None:
-            self._hand_kept(handle, card, text, source)
+            self._hand_kept(handle, card, text, source, await self._ended_tainted(asked.id))
         else:
-            handle.inbox.put_nowait(_answer_input(card, asked, text, source))
+            tainted: bool = await self._ended_tainted(asked.id)
+            handle.inbox.put_nowait(_answer_input(card, asked, text, source, tainted))
 
     async def _hand_queued_answers(self, run: RunRecord, asked: RunRecord, started_by: str) -> None:
         """Hand the run ``run``, which a queued answer (``started_by``) to a card of the task of ``asked`` started, the

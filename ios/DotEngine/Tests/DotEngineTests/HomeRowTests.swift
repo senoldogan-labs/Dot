@@ -52,6 +52,7 @@ final class HomeRowTests: XCTestCase {
         XCTAssertEqual(busy.standOnHome(muted: false).chat.row?.summary.id, "main")
         XCTAssertNil(busy.standOnHome(muted: false).chat.thread, "a tap opens the main chat")
         XCTAssertFalse(busy.standOnHome(muted: false).marked)
+        XCTAssertFalse(busy.standOnHome(muted: true).marked)
         XCTAssertEqual(busy.branches(muted: true).shown.map(\.summary.id), ["asks"], "a muted bot's unread is no branch, what waits is")
     }
 
@@ -74,6 +75,9 @@ final class HomeRowTests: XCTestCase {
         let many: Bot = bot((1...5).map { row("n\($0)", updated: Double($0), unread: true) } + [row("main", updated: 9)], main: .chat("main"))
         XCTAssertEqual(many.branches(muted: false).shown.map(\.summary.id), ["n5", "n4", "n3"])
         XCTAssertEqual(many.branches(muted: false).more, 2)
+        let asks: Bot = bot((1...4).map { row("a\($0)", updated: Double($0), asks: 1) } + [row("news", updated: 8, unread: true), row("main", updated: 9)], main: .chat("main"))
+        XCTAssertEqual(asks.branches(muted: false).shown.map(\.summary.id), ["a4", "a3", "a2", "a1"], "all that wait on the owner stand")
+        XCTAssertEqual(asks.branches(muted: false).more, 1)
     }
 
     /// Item 4374: the name over a chat offers the live chats, then the latest, and always the open one.

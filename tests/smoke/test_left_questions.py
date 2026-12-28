@@ -262,6 +262,33 @@ async def test_an_answer_while_the_run_works_reaches_that_run(login_env: dict[st
         assert [event.data["text"] for event in await _events(runtime, run) if event.kind == "steer"] == [CARRIED]
 
 
+@pytest.mark.parametrize("read_a_page", [True, False])
+async def test_an_answer_marks_the_run_that_takes_it_as_the_run_that_asked_ended(
+    login_env: dict[str, str], read_a_page: bool
+) -> None:
+    """Item 4371: the question is the words of a run that ended marked by a page or a note. The owner's own message came
+    between, whose run started clean; it is marked once it takes the answer, as a run the answer starts is."""
+    turns: list[ScriptedTurn] = [
+        ASK,
+        _finish("Asked.", True, ""),
+        _turn(ScriptedCall(tool="shell", arguments={"command": "sleep 2"})),
+        _finish("port.txt holds 8431.", True, ""),
+    ]
+    async with _session(login_env, ScriptedProvider(_PROVIDER, turns), 0.3) as (runtime, manager):
+        asked: RunRecord = await _start(manager, UI_SOURCE, "ask")
+        await _ended(manager, asked)
+        await runtime.bus.emit(asked.id, "tool_result", {"tool": "browser_read", "tainted": read_a_page}, True)
+        [left] = await runtime.store.list_left_questions(asked.id)
+        own: RunRecord = await manager.start(
+            GOAL, "task", SCRIPTED_MODEL, asked.thread_id, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
+        )
+        gate = manager._handles[own.id].gate
+        assert not gate.tainted
+        await manager.decide(left.id, True, UI_SOURCE, ANSWER, None)
+        assert (await _ended(manager, own)).status == "done"
+        assert gate.tainted == read_a_page
+
+
 async def test_an_answer_during_the_last_step_is_read_before_the_run_ends(login_env: dict[str, str]) -> None:
     # The step that finishes is held until the answer is in: the answer cuts it short (item 509), and the step asked
     # again with it finishes.
@@ -301,7 +328,7 @@ async def test_an_answer_that_reaches_a_finishing_run_too_late_carries_the_work_
                 return
             # In the order ``decide`` keeps: the answer is handed over first and the card recorded after, so the late
             # answer must carry the owner's words itself, not read them off the card.
-            await keep_answers(run, status, [*unread, _answer_input(left[0], run, ANSWER, UI_SOURCE)])
+            await keep_answers(run, status, [*unread, _answer_input(left[0], run, ANSWER, UI_SOURCE, False)])
             await runtime.approvals.resolve(left[0].id, True, UI_SOURCE, ANSWER, None)
 
         monkeypatch.setattr(manager, "_keep_answers", answered_as_it_ends)

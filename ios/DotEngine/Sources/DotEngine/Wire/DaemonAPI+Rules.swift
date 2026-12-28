@@ -175,8 +175,16 @@ extension DaemonAPI {
         try await get("/api/rules", query: [])
     }
 
-    /// The sites Dot has a free hand on (item 4371), the newest first.
-    public func openSites() async throws(DaemonRequestError) -> [OpenSite] { try await get("/api/policy/sites", query: []) }
+    /// The sites Dot has a free hand on (item 4371), the newest first; `nil` on a Mac from before it.
+    public func openSites() async throws(DaemonRequestError) -> [OpenSite]? {
+        let route: String = "/api/policy/sites"
+        do throws(DaemonRequestError) {
+            return try await get(route, query: [])
+        } catch {
+            if case .status(let asked, 404, _) = error, asked == route { return nil }
+            throw error
+        }
+    }
 
     /// Has Dot ask again on `site`; answers what is left.
     public func closeSite(_ site: String) async throws(DaemonRequestError) -> [OpenSite] {

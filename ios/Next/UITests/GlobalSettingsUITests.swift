@@ -21,6 +21,7 @@ final class GlobalSettingsUITests: XCTestCase {
         let sandbox: XCUIElement = app.switches["rules.sandbox"]
         XCTAssertTrue(sandbox.waitForExistence(timeout: 15))
         XCTAssertTrue(app.switches["rules.judge"].exists, "the extra checker stands beside it")
+        XCTAssertTrue(app.buttons["rules.site.linkedin.com"].waitForExistence(timeout: 10), "a site with a free hand is listed (item 4371)")
         _ = scrolledTo(sandbox, in: app)
         XCTAssertEqual(sandbox.value as? String, "0")
         XCTAssertTrue(sandbox.isEnabled, "off, it can be switched on from the phone")

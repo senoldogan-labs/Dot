@@ -264,9 +264,11 @@ def _gate(
     )
 
 
-async def _asked(runtime: Runtime, gate: RunGate, step: ActionInfo, seen: set[str]) -> None:
-    """``step`` waits for the owner on ``gate``, who says no."""
-    waiting: asyncio.Task[Authorization] = asyncio.create_task(gate.authorize_recorded(step))
+async def _asked(
+    runtime: Runtime, gate: RunGate, step: ActionInfo, seen: set[str], weighed: ActionInfo | None = None
+) -> None:
+    """``step`` waits for the owner on ``gate``, who says no; ``weighed`` is the step unmasked, when it differs."""
+    waiting: asyncio.Task[Authorization] = asyncio.create_task(gate.authorize_recorded(step, None, weighed))
     card = await _card(_Local(runtime), seen)
     assert card["tool"] == step.tool
     await runtime.approvals.resolve(str(card["id"]), False, "test", "", None)
@@ -391,13 +393,15 @@ async def test_a_site_with_a_free_hand_asks_nothing_but_a_payment(
         await _asked(runtime, spoken, ON_PAGE.model_copy(update=changed), seen)
     await _asked(runtime, asking, ON_PAGE.model_copy(update={"flags": ("credential",)}), seen)
     await _asked(runtime, _gate(runtime, run, other, owners_word=True), ON_PAGE, seen)
-    noted: RunGate = _gate(runtime, run, other)
-    noted.no_free_hand = True
-    await _asked(runtime, noted, ON_PAGE, seen)
     # A rule of the owner's that asks there is still theirs to answer, in a voice task too.
     rule = await runtime.store.add_rule("ask", "browser_act", "social", "ask me on social")
     for gate in (spoken, asking):
         await _asked(runtime, gate, ON_PAGE.model_copy(update={"summary": "click 'Yes'"}), seen)
+    await runtime.store.delete_rule(rule.id)
+    # It is matched on the step as the policy reads it, not as its records show it: with what Dot holds masked.
+    rule = await runtime.store.add_rule("ask", "browser_act", "violet-harbor", "ask me about it")
+    shown = ON_PAGE.model_copy(update={"summary": "type <masked>"})
+    await _asked(runtime, spoken, shown, seen, ON_PAGE.model_copy(update={"summary": "type violet-harbor-9134"}))
     await runtime.store.delete_rule(rule.id)
     assert (await client.delete("/api/policy/sites/social.example")).json() == []
     await _asked(runtime, spoken, ON_PAGE, seen)

@@ -24,6 +24,7 @@ from dotagent.core.notify import Notifier
 from dotagent.core.paths import ensure_layout
 from dotagent.events import FREE_MODE_SWITCHED_EVENT, SYSTEM_RUN_ID
 from dotagent.notify.apns import FLEET_ID
+from dotagent.policy.chat_permits import EVERY_CHAT, site_kind
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
@@ -365,6 +366,28 @@ async def test_a_phone_switches_free_mode_on_only_confirmed_and_the_mac_is_told(
         gone: httpx.Response = await client.put("/policy/free", json={"free": True, "confirmed": True}, headers=phone)
         assert gone.status_code == 401, gone.text
         assert not runtime.approvals.free and len(told) == 1
+
+
+async def test_the_open_sites_ask_again_once_a_phone_is_removed_whatever_step_of_it_fails(
+    own_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4371: a phone the owner removes may have been taken, and it can give Dot a free hand on a site."""
+
+    async def broken(phone_id: str) -> bool:
+        raise OSError("the store is locked")
+
+    async def tell(title: str, message: str) -> None:
+        return None
+
+    async with _served(own_home, tell) as (client, _, runtime):
+        phone_id: str = (await _phone_key(client)).split(".")[1]
+        await runtime.store.add_chat_permit(EVERY_CHAT, site_kind("social.example"), "apr_site")
+        monkeypatch.setattr(runtime.store, "delete_apns_device", broken)
+        removed: httpx.Response = await client.delete(
+            f"/phone/phones/{phone_id}", headers={"Authorization": f"Bearer {TOKEN}"}
+        )
+        assert removed.status_code == 500 and "remove it again" in removed.text
+        assert await runtime.store.permits_of(EVERY_CHAT) == []
 
 
 async def test_each_switch_of_free_mode_is_stored_with_where_it_came_from(own_home: Path) -> None:

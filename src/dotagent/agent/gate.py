@@ -208,6 +208,13 @@ def _card(shown: ActionInfo, decision: Decision) -> JsonObject:
     }
 
 
+async def _rule_asks(info: ActionInfo, rules: Sequence[RuleRecord]) -> bool:
+    """Whether a rule of the owner's asks them about the step ``info``, unmasked, as the policy reads it (item 4371).
+    Matched off the loop, as the policy matches them (item 3498)."""
+    rule: RuleRecord | None = await asyncio.to_thread(ruling_rule, info.tool, haystack_of(info), rules)
+    return rule is not None and rule.behavior == "ask"
+
+
 def masked_action(info: ActionInfo, known: Sequence[str]) -> ActionInfo:
     """``info`` as the records of its step show it (its ``tool_result`` and ``policy`` events, its approval and the card
     of it): the secrets Dot holds (``known``) and keys of a known form masked in its summary and its target, as they are
@@ -403,9 +410,6 @@ class RunGate:
         # Whether the run is of a chat the owner opened (item 860), which a note from a run of Dot's own initiative may
         # reach (``RunManager.note_chat``).
         self.owners_chat: bool = owners_chat
-        # Whether no site's free hand answers this run (item 4371): a run of Dot's own initiative sent it a note, whose
-        # sends the owner is asked about.
-        self.no_free_hand: bool = owners_word
         # Whether the owner is there to answer such a step: a run nobody is there for, in a chat of Dot's own
         # initiative, keeps a message, a post or a release for their yes rather than waits (item 922).
         self.owner_there: bool = owner_there
@@ -920,6 +924,9 @@ class RunGate:
                 if held.source == "owner_asks" and decision.verdict == "ask"
                 else held
             )
+        if decision.verdict == "ask" and site_of_step(info) is not None:
+            asks: bool = await _rule_asks(info if weighed is None else weighed, rules)
+            decision = decision.model_copy(update={"rule_asks": asks})
         # Whatever it became, such a step is the owner's: a hand-off of theirs too, which yolo would waive (the
         # independent review of item 850: a hand-off rule, or a step that also carried a credential, went through).
         note, answered_by = await self._authorize_decision(info, decision, rules, tainted, unkept, held is not None)
@@ -1235,22 +1242,17 @@ class RunGate:
         site is, the main model first checks a step that yolo's check did not see (a deletion, another mode's steps),
         and its refusal stands."""
         site: str | None = site_of_step(info)
-        if site is None or self.no_free_hand or not may_open_site(info.flags, severity, decision.source):
+        if site is None or decision.rule_asks:
+            return None
+        if not may_open_site(info.flags, severity, decision.source):
             return None
         given: str | None = await self._store.chat_permit(EVERY_CHAT, site_kind(site))
-        if given is None or await self._rule_asks(info):
+        if given is None:
             return None
         checked: bool = self._mode_now() == "yolo" and checked_when_tainted(info)
         if self.tainted and self._taint_check and not checked:
             await self._check_taint(info)
         return f"allowed on {site} by your earlier yes ({given})"
-
-    async def _rule_asks(self, info: ActionInfo) -> bool:
-        """Whether a rule of the owner's asks them about the step, also where a guard asked before the rules were read
-        (item 4371). Matched off the loop, as the policy matches them (item 3498)."""
-        rules: list[RuleRecord] = await self._store.list_rules()
-        rule: RuleRecord | None = await asyncio.to_thread(ruling_rule, info.tool, haystack_of(info), rules)
-        return rule is not None and rule.behavior == "ask"
 
     async def _chat_note(self, chat_id: str, info: ActionInfo, decision: Decision, severity: str) -> str | None:
         """What the record says when a yes for the step's kind holds in the chat (item 866), else None."""
