@@ -62,10 +62,6 @@ final class ChatPictureStackTests: XCTestCase {
         XCTAssertEqual(chatStackCount(["a.png", "b.png", "c.png", "d.png", "e.png", "f.png"]), 6)
     }
 
-    func testToolScreenshotsStayIndividual() {
-        XCTAssertFalse(toolImagesStandAsStack(["shot-a.png", "shot-b.png"]), "a tool's pictures stay one tile each")
-    }
-
     func testTheBrowserOpensOnTheTappedPictureAndFollowsASwipeThenAThumb() {
         let photos = ["p1", "p2", "p3", "p4"]
         XCTAssertEqual(photoBrowserStart(photos: photos, tapped: "p3"), "p3")

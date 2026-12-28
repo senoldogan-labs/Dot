@@ -22,12 +22,6 @@ func madeImagesStandAsStack(_ names: [String]) -> Bool {
     names.count >= 2
 }
 
-/// Tool screenshots stay one tile each. Pure.
-func toolImagesStandAsStack(_ names: [String]) -> Bool {
-    _ = names
-    return false
-}
-
 /// The thumbs a stack draws: at most three, in order. Pure.
 func chatStackThumbs<T>(_ pictures: [T]) -> [T] {
     Array(pictures.prefix(3))
@@ -220,8 +214,8 @@ struct OwnerPictureStack: View {
     }
 }
 
-/// The pictures a run made, as a stack when there are two or more.
-struct MadePictureStack: View {
+/// Two or more pictures of a run, those it made or those it saw, as a stack.
+struct RunPictureStack: View {
     let names: [String]
     @Environment(AppModel.self) private var model: AppModel
     @State private var viewing: String?
@@ -232,7 +226,6 @@ struct MadePictureStack: View {
             loadThumb: { await model.image(named: $0) },
             open: { viewing = $0 }
         )
-        .modifier(GalleryBubbleMenu(source: .path, refs: names))
         .fullScreenCover(item: Binding(get: { viewing.map(PhotoOpen.init) }, set: { viewing = $0?.id })) { start in
             PhotoPagesScreen(
                 pages: names.map { name in

@@ -437,7 +437,7 @@ struct DaemonImageThumb: View {
     @ViewBuilder private func picture(_ image: UIImage) -> some View {
         let width: CGFloat = size.width(of: image.size)
         switch size {
-        case .strip, .made:
+        case .made:
             Image(uiImage: image).resizable().scaledToFill().frame(width: width, height: size.height, alignment: .top)
         case .alone:
             // The frame is the picture's own shape: a wider one showed as a box behind it.

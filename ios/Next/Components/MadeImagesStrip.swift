@@ -9,7 +9,8 @@ struct MadeImagesStrip: View {
 
     var body: some View {
         if madeImagesStandAsStack(names) {
-            MadePictureStack(names: names)
+            // The gallery holds what a run made, so this stack can be saved; what a run saw is not in it (item 4362).
+            RunPictureStack(names: names).modifier(GalleryBubbleMenu(source: .path, refs: names))
         } else {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: Space.xs) {
