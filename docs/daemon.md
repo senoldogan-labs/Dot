@@ -52,7 +52,8 @@ leaves it for an empty one.
 The chats of the pre-push review (`dotx run --review`, a thread whose `source` is `review`), of the helpers
 (`delegate`) and of the work sent to a bot (`team`, item 2718) are in no list (item 2464): the daemon leaves them out
 of `GET /api/threads` and `GET /api/threads/view` before their limit, but a helper's or a bot's work while it waits for
-your answer; a link to them, the chat search and `search_chats` still reach them. Nothing of a code review reaches you
+your answer; a link to them, the chat search and `search_chats` still reach them; a code review's until 7 days after its last run,
+when its chat is deleted (item 4401, [Configuration](configuration.md)). Nothing of a code review reaches you
 (item 2761): it is offered no `ask_user` and no `ask_secret` (item 4100), and what else it asks, an approval or a
 `finish`'s questions, is denied at once by `review` with "a code review asks nobody", so it never waits, is never left and is never kept; its runs are in
 no activity, no unread count, no push or Live Activity, no Mac notification and no morning brief. Its findings go to a

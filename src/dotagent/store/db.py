@@ -3687,6 +3687,16 @@ class Store:
             await self._db.execute(chats, (left,))
         await self._db.commit()
 
+    async def idle_chats_of(self, source: str, before: float, limit: int) -> tuple[str, ...]:
+        """The ids of at most ``limit`` chats of ``source`` that nothing changed since ``before`` and that are not
+        pinned, the longest untouched first."""
+        rows: list[aiosqlite.Row] = await self._all(
+            "SELECT id FROM threads WHERE source = ? AND updated_at < ? AND pinned_at IS NULL"
+            " ORDER BY updated_at LIMIT ?",
+            (source, before, limit),
+        )
+        return tuple(str(row["id"]) for row in rows)
+
     async def delete_threads(self, thread_ids: Sequence[str]) -> list[str]:
         """Delete chats with everything they hold, in one transaction: their messages (with what was kept aside of their
         history) and queue, their runs, the runs
