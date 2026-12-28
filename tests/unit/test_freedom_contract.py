@@ -53,7 +53,7 @@ from dotagent.agent.prompt import (
 from dotagent.agent.questions import QuestionOption
 from dotagent.agent.review import Reviewer, ReviewRequest, ReviewVerdict
 from dotagent.config import AppConfig, PaceConfig, PromptStyle, load_default_config
-from dotagent.core.errors import ApprovalRejected, PolicyDenied
+from dotagent.core.errors import ApprovalRejected, PolicyDenied, ToolInputError
 from dotagent.core.outcomes import StepTally
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -1405,6 +1405,25 @@ async def test_the_gate_adds_no_wait_in_yolo_and_free_mode(
 
 
 # ----------------------------------------------------------------------------- what still refuses, and is no question
+
+
+async def test_by_voice_a_typed_schedule_is_neither_moved_nor_switched_on_and_the_rest_goes_as_before(
+    room: Room,
+) -> None:
+    """Item 4384: the runs of such a schedule send and delete without the tap a task started by voice waits for."""
+
+    async def spoken(_run_id: str, _kind: str, _limit: int) -> list[Any]:
+        return [SimpleNamespace(kind="spoken")]
+
+    ctx: Any = room.world.context(Page())
+    ctx.runtime.store.events_of_kind = spoken
+    tool = TOOLS["schedule_change"]
+    schedule: dict[str, Any] = {"schedule_id": "sch_1a2b3c4d5e"}
+    for refused in ({"cron": "0 7 * * *"}, {"at": "2099-01-01T09:00"}, {"enabled": True}):
+        with pytest.raises(ToolInputError, match="started by voice"):
+            await tool.prepare({**schedule, **refused}, ctx)
+    for let_through in ({"enabled": False}, {"watch": ["mail"]}, {"watch": []}, {"precheck": None}):
+        await tool.prepare({**schedule, **let_through}, ctx)
 
 
 async def test_a_research_run_stays_read_only_in_yolo_and_in_free_mode(room: Room) -> None:
