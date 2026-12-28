@@ -2133,6 +2133,28 @@ final class ChatUITests: XCTestCase {
         add(shot)
     }
 
+    /// Item 4378: a website's sign-in is a card that names the site and the account, takes the password in a box that
+    /// shows no letter, and says where it goes and who could read it; Save securely waits for the password.
+    func testASignInCardTakesThePasswordAndSaysWhoCouldReadIt() {
+        let app: XCUIApplication = launch("n2-sign-in")
+        XCTAssertTrue(app.staticTexts["Sign in to shop.example.com as ada"].waitForExistence(timeout: 10), "the site and the account")
+        XCTAssertTrue(app.staticTexts["To read the orders of this week."].exists, "why the run asks")
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your Mac holds it for 24 hours.")).firstMatch.exists,
+            "who could read it")
+        let password: XCUIElement = app.secureTextFields["secret.field.PASSWORD"]
+        let save: XCUIElement = app.buttons["ask.primary"]
+        XCTAssertTrue(password.exists)
+        XCTAssertFalse(save.isEnabled)
+        password.tap()
+        password.typeText("made-up-password")
+        XCTAssertTrue(save.isEnabled, "the one box is filled in")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "sign-in-card"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// The asks a finished run left and went on without stand in the dock as the waiting ones do (item 2223), and no line of
     /// the chat says them again (item 4269), with Show steps off too: a question with options, one of free text, a secret in a box
     /// that shows no letter, a card of several secrets and a kept step, each answerable.

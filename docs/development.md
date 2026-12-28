@@ -112,6 +112,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   still going is not waited for, and a workflow with no such run yet is not green). A red night is named with its run's
   page and exits 1, whatever its commit: fix it, or quarantine its flaky test, and run it again by hand. Before
   `ios/Next/scripts/install_phone.sh` or `ios/Next/scripts/testflight.sh` the same check says whether the iPhone app's night passed.
+  A single commit is tried on what the owner does on the phone every day with `gh workflow run ios.yml --ref <branch> -f
+  part=owner` (item 4383): thirteen screen tests, some minutes, before a build goes on their phone.
 - The pull request guard uses Ruff C901 to keep functions under `src/` at a complexity of 10 or less. Functions
   already over 10 can only get simpler; renaming or moving one does not carry its allowance. Run
   `uv run python .github/check_complexity.py --base origin/main` locally. When simplifying or deleting a listed

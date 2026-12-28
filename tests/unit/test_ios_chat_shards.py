@@ -117,6 +117,15 @@ def test_a_shard_with_no_tests_is_an_error(monkeypatch: pytest.MonkeyPatch) -> N
         shards.only("chat1")
 
 
+def test_the_owners_walk_names_tests_that_exist(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Item 4383: xcodebuild runs nothing for a name no file declares, and is green.
+    assert shards.undeclared_walk() == []
+    assert "-only-testing:DotNextUITests/HomeUITests/testEachRootStandsWhereItWasLeft" in shards.only("owner").split()
+    monkeypatch.setattr(shards, "OWNERS_WALK", ("ChatUITests/testNobodyWroteThis",))
+    (error,) = shards.undeclared_walk()
+    assert "ChatUITests/testNobodyWroteThis" in error
+
+
 def _night_parts() -> list[str]:
     """The parts the `select` job names for the night's run and one asked for: the matrix it echoes, read as JSON."""
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
