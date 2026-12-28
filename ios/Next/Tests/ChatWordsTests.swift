@@ -605,6 +605,23 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertTrue(chatHasStream("thr_named", starting: starting))
     }
 
+    /// Item 4370: a step the owner allowed leaves no line in the chat; a refusal, a lapse, an answer, a hand-off done, a
+    /// secret given and what the reviewer approved (its own switch) keep theirs.
+    func testAStepTheOwnerAllowedLeavesNoLine() {
+        let drawn: (String, String, AskDecider) -> Int = { status, severity, decider in
+            let anchor = AskAnchor(
+                id: "apr_1", approvalId: "apr_1", severity: severity, summary: "click 'Reply'", status: status, decider: decider,
+                note: "", choices: [], decidedBy: "ui")
+            return streamItems([.decision(anchor)]).count
+        }
+        XCTAssertEqual(drawn("approved", "high", .thisPhone), 0)
+        XCTAssertEqual(drawn("approved", "medium", .elsewhere), 0)
+        XCTAssertEqual(drawn("denied", "high", .thisPhone), 1)
+        XCTAssertEqual(drawn("expired", "high", .nobody), 1)
+        XCTAssertEqual(drawn("approved", "low", .automatic("review")), 1)
+        for severity in ["question", "handoff", "secret"] { XCTAssertEqual(drawn("approved", severity, .thisPhone), 1, severity) }
+    }
+
     /// Item 2689: the line a question leaves in the transcript says how its card ended, from the same state the card
     /// folds with. While it waits the box over the composer holds it, and the chat has no line of it (item 4269).
     func testAQuestionLineInTheTranscriptSaysHowItEnded() {

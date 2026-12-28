@@ -66,7 +66,7 @@ from dotagent.core.noted import noted_text
 from dotagent.core.text import redact_known
 from dotagent.core.types import JsonObject
 from dotagent.events import EventBus
-from dotagent.policy.chat_permits import CHAT_PERMIT_DECIDER, key_of_action, may_remember
+from dotagent.policy.chat_permits import CHAT_PERMIT_DECIDER, key_of_action, may_remember, voice_kind
 from dotagent.policy.egress import carries_secret
 from dotagent.policy.engine import (
     approval_severity,
@@ -1176,13 +1176,17 @@ class RunGate:
         """Whether the owner's "don't ask again in this chat" answers this question (item 866): a yes of theirs for the
         step's kind in this run's chat, on a question that may be remembered, in a chat that is not of Dot's own
         initiative. A run that read outside content uses it too, the owner's choice (``NOT_REMEMBERED_SOURCES``).
+        The question of a run started by voice is answered only by a yes given on such a run's card (item 4368).
         Such a step is recorded as answered from that yes."""
         if self.chat_id is None or self.owners_word or decision.verdict != "ask":
             return False
         severity: str = approval_severity(info)
         if not may_remember(info.flags, severity, decision.source, info.tool, info.kind):
             return False
-        given: str | None = await self._store.chat_permit(self.chat_id, key_of_action(info))
+        kind: str = key_of_action(info)
+        given: str | None = await self._store.chat_permit(
+            self.chat_id, voice_kind(kind) if decision.source == "voice" else kind
+        )
         if given is None:
             return False
         shown, said = await _shown(info, decision)

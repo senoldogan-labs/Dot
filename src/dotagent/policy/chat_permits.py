@@ -18,8 +18,12 @@ NOT_REMEMBERED_SEVERITIES: frozenset[str] = frozenset({"handoff", "question", "s
 # the one about Dot's own files. The one a run's reading of outside content raised is remembered, as any other: the
 # owner's word of 2026-10-31, asked whether a yes should hold in a run that read a page, a mail or a tool's answer
 # ("okumuş olsa da sorma"), knowing what that content could plant within the kind. So is the one of a run started by
-# voice (item 4368, the owner's word of 2026-12-28): the tap that says "always" is made on the screen (item 2652).
+# voice (item 4368, the owner's word of 2026-12-28), but only by a yes given on such a run's own card
+# (:func:`voice_kind`).
 NOT_REMEMBERED_SOURCES: frozenset[str] = frozenset({"initiative", "own_files"})
+# What a yes on the card of a run started by voice never covers past its step (item 4368): a misheard sentence must not
+# delete, and "Delete" on a page is one kind, whatever it deletes.
+NOT_REMEMBERED_BY_VOICE: frozenset[Flag] = frozenset({"destructive"})
 # Who answered a step from a chat's permit.
 CHAT_PERMIT_DECIDER: str = "chat-permit"
 _SHELL_KINDS: frozenset[str] = frozenset({"shell"})
@@ -65,6 +69,12 @@ def key_of_action(info: ActionInfo) -> str:
     return permit_key(info.tool, info.kind, info.flags, info.target, info.summary)
 
 
+def voice_kind(kind: str) -> str:
+    """The kind ``kind`` as a run started by voice holds it (item 4368): a yes given on a typed task's card answers no
+    step of such a run, whose words may be the room's and not the owner's."""
+    return f"voice|{kind}"
+
+
 def key_of_record(args: JsonObject, tool: str) -> str | None:
     """The kind of the step an approval's card asked about, from its record (``_describe``); ``None`` for a record
     that does not say it."""
@@ -88,5 +98,6 @@ def may_remember(flags: Collection[str], severity: str, source: str | None, tool
         severity not in NOT_REMEMBERED_SEVERITIES
         and (source is None or source not in NOT_REMEMBERED_SOURCES)
         and not NEVER_REMEMBERED.intersection(flags)
+        and not (source == "voice" and NOT_REMEMBERED_BY_VOICE.intersection(flags))
         and (kind not in _SHELL_KINDS or tool in _COMMAND_TOOLS)
     )

@@ -3724,6 +3724,11 @@ class RunManager:
         handle: RunHandle | None = self._handles.get(run_id)
         return None if handle is None else handle.gate.chat_id
 
+    def asks_as_spoken(self, run_id: str) -> bool:
+        """Whether the run ``run_id``, at work in this process, asks as a run started by voice (item 2652)."""
+        handle: RunHandle | None = self._handles.get(run_id)
+        return handle is not None and handle.gate.spoken
+
     def holding(self, run_id: str) -> bool:
         """Whether the owner holds the run with a ✋ (item 586): it waits for what they write next; false for a run that
         is not active."""

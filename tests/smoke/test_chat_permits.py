@@ -25,9 +25,11 @@ from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
-from dotagent.policy.chat_permits import CHAT_PERMIT_DECIDER, key_of_action, may_remember, permit_key
+from dotagent.policy.chat_permits import CHAT_PERMIT_DECIDER, key_of_action, may_remember, permit_key, voice_kind
+from dotagent.policy.engine import VOICE_REASON
 from dotagent.policy.types import ActionInfo
 from dotagent.runtime import Runtime, build_runtime, close_runtime
+from dotagent.server import VOICE_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
@@ -264,8 +266,35 @@ async def _asked(runtime: Runtime, gate: RunGate, step: ActionInfo, seen: set[st
 async def test_always_allow_on_the_card_of_a_task_started_by_voice_holds(
     served: tuple[Runtime, RunManager, httpx.AsyncClient],
 ) -> None:
-    """Item 4368: a yolo run started by voice asked before every reply on one site, "Always allow" tapped or not. The
-    yes now answers the kind in that chat; a post there, a message on another site, another chat and a payment ask."""
+    """Item 4368: a yolo run started by voice asked before every mail, "Always allow" tapped or not. The tap now lets
+    the same line go unasked; another recipient is asked."""
+    runtime, manager, client = served
+    chat: str = (await runtime.store.create_thread("Spoken", "ui")).id
+    run: RunRecord = await manager.start(
+        "Send the press mails", "task", None, chat, VOICE_SOURCE, None, None, "standard", None, "yolo", False, ()
+    )
+    seen: set[str] = set()
+    first = await _card(client, seen)
+    assert "press-one" in str(first["summary"]) and VOICE_REASON in str(first["summary"])
+    given = await client.post(f"/api/approvals/{first['id']}/decision", json={"approve": True, "remember": True})
+    assert given.status_code == 200, given.text
+    other = await _card(client, seen)
+    assert "press-two" in str(other["summary"])
+    await client.post(f"/api/approvals/{other['id']}/decision", json={"approve": False})
+    async with asyncio.timeout(_WAIT_S):
+        await manager.wait(run.id)
+    records: list[ApprovalRecord] = [r for r in await runtime.store.list_approvals(None, 20) if r.run_id == run.id]
+    assert [r.note for r in records if r.decided_by == CHAT_PERMIT_DECIDER] == [
+        f"allowed in this chat by your earlier yes ({first['id']})"
+    ]
+
+
+async def test_what_a_yes_of_a_voice_task_does_not_reach(
+    served: tuple[Runtime, RunManager, httpx.AsyncClient],
+) -> None:
+    """On the gate, in yolo (item 4368): a yes given on a typed task's card answers no step of a voice task, nor does
+    any yes a deletion or a payment; one given on a voice task's card answers its kind in that chat, and not a post
+    there, a message on another site or another chat."""
     runtime, _, _ = served
     chat: str = (await runtime.store.create_thread("Answer the comments", "ui")).id
     other: str = (await runtime.store.create_thread("Another chat", "ui")).id
@@ -282,19 +311,22 @@ async def test_always_allow_on_the_card_of_a_task_started_by_voice_holds(
     )
     gate: RunGate = _gate(runtime, run, chat, approvals="yolo", spoken=True)
     seen: set[str] = set()
+    await runtime.store.add_chat_permit(chat, key_of_action(reply), "apr_typed")
     await _asked(runtime, gate, reply, seen)
-    await runtime.store.add_chat_permit(chat, key_of_action(reply), "apr_always")
+    delete: ActionInfo = reply.model_copy(update={"summary": "click 'Delete'", "flags": ("destructive",)})
+    pay: ActionInfo = reply.model_copy(update={"summary": "click 'Pay now'", "flags": ("financial",)})
+    for step in (reply, delete, pay):
+        await runtime.store.add_chat_permit(chat, voice_kind(key_of_action(step)), "apr_spoken")
     next_reply: ActionInfo = reply.model_copy(
         update={"summary": "click f2e2 'Reply'", "target": "https://social.example.invalid/feed/update/2"}
     )
     async with asyncio.timeout(_WAIT_S):
         assert (await gate.authorize_recorded(next_reply)).decision.answered_by == "user"
-    pay: ActionInfo = next_reply.model_copy(update={"summary": "click 'Pay now'", "flags": ("financial",)})
-    await runtime.store.add_chat_permit(chat, key_of_action(pay), "apr_planted")
     for step in (
+        delete,
+        pay,
         next_reply.model_copy(update={"summary": "click 'Post'", "flags": ("public_post",)}),
         next_reply.model_copy(update={"target": "https://mail.example.invalid/compose"}),
-        pay,
     ):
         await _asked(runtime, gate, step, seen)
     await _asked(runtime, _gate(runtime, run, other, approvals="yolo", spoken=True), next_reply, seen)

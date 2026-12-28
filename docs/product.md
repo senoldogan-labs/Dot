@@ -17,7 +17,7 @@ What a change to Dot is judged by. [Design principles](design.md) cover how it l
 - Dot does what it was asked, checks that it holds and goes on. A task run that never looks at what it changed does
   not end as done; a chat turn is not held to this ([How a run works](runs.md#how-a-run-works)).
 - In `yolo` and in free mode nothing asks but a payment and, in a run started by voice, a message, a post, a release or
-  a deletion ([the freedom contract](freedom.md#the-guarantee)).
+  a deletion that no **Always allow** of the owner's covers ([the freedom contract](freedom.md#the-guarantee)).
 - A payment waits for the owner's yes in every mode. No model and no rule answers it.
 - The packaged default is `approvals = "ask"` with free mode off: what the policy raises waits for the owner, what it
   refuses is refused, and the rest runs ([Autonomy](autonomy.md)).

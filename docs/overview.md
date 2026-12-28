@@ -115,7 +115,7 @@ starts a run too, and its answer comes back in that conversation ([Channels](cha
   it does as well, but a payment is yours in `yolo` too (item 2069), and in free mode, in every chat and every run, one
   nobody watches included (item 2140): a message, a mail, a post and a release go unasked in `yolo`, but in a run
   started by voice, which waits for your tap on the screen before them and before a deletion, in every mode (item
-  2652, [Freedom](freedom.md)). In a chat Dot opened on its own
+  2652), unless an **Always allow** of yours holds (item 4368, [Freedom](freedom.md)). In a chat Dot opened on its own
   initiative, a message, a post or a project's change put live waits for your own yes in every other mode, `auto` too
   (item 850, [Proactive](proactive.md)). See [Autonomy](autonomy.md).
 - **What leaves this Mac.** There is no telemetry. The models get the run's conversation, and the sites, search engines and services a run

@@ -55,8 +55,8 @@ strictest first (item 398). The phone's chat settings list them under the names 
   every chat and every run, a schedule's, a watcher's and one nobody started included (item 2140: every payment waits
   for your own yes, in every mode, free mode too): it is handed to you, or asked within the caps you pre-approved. A
   message or mail sent for you, a public post and a release go unasked, in every chat (items 860 and 850 asked them
-  before), but in a run started by voice, which waits for your tap before them and before a deletion (item 2652,
-  [Freedom](freedom.md)). Any other action is allowed and recorded: the question that untrusted content
+  before), but in a run started by voice, which waits for your tap before them and before a deletion (item 2652),
+  unless an **Always allow** of yours holds (item 4368, [Freedom](freedom.md)). Any other action is allowed and recorded: the question that untrusted content
   raises (see [Safety](safety.md#safety)), the one about Dot's own files, the guard of money and credentials and of a
   message or a post in your name, a pre-approved spend, and the refusal of a read of your secrets (the keychain,
   `~/.ssh`, the files of a password manager) or of data sent out. Each step the policy stopped at is written into the

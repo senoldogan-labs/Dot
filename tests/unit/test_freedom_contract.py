@@ -63,7 +63,7 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.mcp.naming import exposed_name
 from dotagent.mcp.types import McpTool, ToolHints
 from dotagent.policy import engine
-from dotagent.policy.chat_permits import NOT_REMEMBERED_SOURCES
+from dotagent.policy.chat_permits import may_remember
 from dotagent.policy.engine import PAYMENT_REASON, decide
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, Seal, SwitchedSandbox
 from dotagent.policy.types import ActionInfo, ApprovalMode, Decision, Preset
@@ -1153,8 +1153,9 @@ def test_what_the_engine_asks_in_yolo_is_what_the_contract_lists_and_no_more() -
     assert {_FLAG_OF[kind] for kind in EVERY_RUN_ASKS} == engine._PAYMENT_FLAGS
     assert {_FLAG_OF[kind] for kind in INITIATIVE_CHAT_ASKS} == engine._INITIATIVE_FLAGS
     assert {_FLAG_OF[kind] for kind in VOICE_RUN_ASKS} == engine._VOICE_FLAGS
-    # The owner's "Always allow" on the voice's card holds for its kind in that chat (item 4368); an initiative's never.
-    assert "voice" not in NOT_REMEMBERED_SOURCES and "initiative" in NOT_REMEMBERED_SOURCES
+    # The owner's "Always allow" on the voice's card holds for its kind in that chat, but a deletion's (item 4368).
+    assert may_remember(["message_send"], "high", "voice") and not may_remember(["destructive"], "high", "voice")
+    assert not may_remember(["message_send"], "high", "initiative")
     assert PAYMENT_REASON == "Dot asks you before every payment, in every mode"
 
 
