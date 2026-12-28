@@ -229,11 +229,11 @@ final class QuestionCardsTests: XCTestCase {
                 "end_reason": .string("daemon_shutdown"),
             ])
         var chat: ChatProjection = projection([record("apr_1")])
-        chat.view = threadView([record("apr_1")], status: "blocked")
+        chat.view = threadView([record("apr_1"), record("apr_step", severity: "high")], status: "blocked")
         for event in [left, ended] {
             (chat, _) = ChatReducer.frame(chat, .event(event), connection: 3)
         }
-        XCTAssertEqual(chat.view?.asks.map(\.id), ["apr_1"], "the card can still be answered")
+        XCTAssertEqual(chat.view?.asks.map(\.id), ["apr_1"], "the question can still be answered, the step went with its run")
         XCTAssertEqual(chatPhase(of: chat.view), .waitingOnYou)
     }
 
