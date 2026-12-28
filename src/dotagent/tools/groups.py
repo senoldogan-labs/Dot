@@ -129,7 +129,7 @@ _PURPOSES: dict[str, str] = {
 # its words.
 _PURPOSE_WITH: dict[str, tuple[str, str]] = {
     "chats": ("send_to_chat", ", and a note to the run at work in one"),
-    "recon": ("scope", ", and registering a program's scope from its page"),
+    "recon": ("scope", ", and the scopes registered from a program's page"),
 }
 # A group's line in the prompt names this many of its tools at most and says how many more there are.
 LISTED_TOOLS: int = 16

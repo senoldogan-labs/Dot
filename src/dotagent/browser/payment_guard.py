@@ -165,7 +165,7 @@ _GUARD_TEMPLATE: Final[str] = """
     elementProto, htmlProto, inputProto, formProto, textContent, ownerDocument, innerText, inputValue,
     inputType, tagName, childCount, eventType, eventTarget, submitter, composedPath, preventDefault,
     stopImmediatePropagation, addEventListener, clock, now, submitEventProto, dispatchEvent, PlainEvent,
-    nodeProto, formElements, matchesElement, queue, binding;
+    nodeProto, formElements, matchesElement, containsNode, queue, binding;
   const takeRealm = () => {
     Proxy = win.Proxy;
     getAttribute = win.Element.prototype.getAttribute;
@@ -200,6 +200,7 @@ _GUARD_TEMPLATE: Final[str] = """
     nodeProto = win.Node.prototype;
     formElements = getter(win.HTMLFormElement.prototype, "elements");
     matchesElement = win.Element.prototype.matches;
+    containsNode = win.Node.prototype.contains;
     queue = win.queueMicrotask;
     binding = win[SETTINGS.binding];
   };
@@ -358,6 +359,15 @@ _GUARD_TEMPLATE: Final[str] = """
   let armedFor = null;
   // The submit button whose press the allowance just let through: the send it leads to is that press.
   let sending = null;
+  // The element a step of Dot's own presses now, which the policy judged by what it says before it was let through
+  // (item 4377): that press and the send it leads to are no script's.
+  let judged = null;
+  const isJudged = (event, type) => {
+    if (judged === null) { return false; }
+    if (type !== "submit") { return apply(composedPath, event, [])[0] === judged; }
+    const named = apply(isPrototypeOf, submitEventProto, [event]) ? apply(submitter, event, []) : null;
+    return named !== null && apply(containsNode, named, [judged]);
+  };
   const allowed = (control, type) => (type === "submit" && control === sending)
     || (apply(now, clock, []) < armedUntil && (type === "submit" || control !== armedFor));
   // Whether the console taken at install can tell at all: a page that silenced it before the guard reached it
@@ -400,7 +410,7 @@ _GUARD_TEMPLATE: Final[str] = """
       // A press the guard could not judge is stopped, and the error still surfaces in the page's console.
       failure = error;
     }
-    if (control === null && failure === null) { return; }
+    if ((control === null && failure === null) || isJudged(event, type)) { return; }
     // The approved press pays once: the first press of the page after it, on another control than the one pressed or
     // the form's submit, passes and disarms, so a timer that presses every few milliseconds gets nothing through,
     // not one press for each tick of the window. A press the guard could not judge neither passes nor uses it up.
@@ -527,11 +537,17 @@ _GUARD_TEMPLATE: Final[str] = """
     return true;
   };
   revive.stopsPress = (target, type) => {
-    if (!apply(isPrototypeOf, nodeProto, [target])) { return false; }
+    if (target === judged || !apply(isPrototypeOf, nodeProto, [target])) { return false; }
     const path = [];
     let node = target;
     for (; node; node = node.assignedSlot || node.parentNode || node.host) { path[path.length] = node; }
     return stops(firstPaying(path), type);
+  };
+  // Do `act`, the press of `element` by a step the policy judged, which the guard lets through; what the page presses
+  // from its handlers is judged as ever.
+  revive.pressJudged = (element, act) => {
+    judged = element;
+    try { return act(); } finally { judged = null; }
   };
   revive.stopsSend = (form, submitter) => stops(sender(form, submitter), "submit");
   Object.defineProperty(win, ON, { value: revive });

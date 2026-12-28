@@ -11,7 +11,8 @@ It goes into the page and every frame of its site: those there now, one whose lo
 reads through ``contentWindow`` or ``contentDocument``. A window the script or the page opens is watched as Chrome's
 guard watches one. Since a listener the page put on its window before the guard would hear a script's press first,
 ``click()``, ``dispatchEvent()`` and ``requestSubmit()`` are judged before they send anything. Each stopped press is
-counted, as Safari has no channel back to Dot.
+counted, as Safari has no channel back to Dot. A press of ``safari_act`` is a script's event too, but the policy judged
+its element before: the guard lets that one through, and still stops what the page presses from its handlers.
 
 Safari's ``do JavaScript`` waits for no promise: a script that gives one is started and asked after
 (:mod:`dotagent.safari.desk`) until it settles.
@@ -64,6 +65,8 @@ _AROUND: Final[str] = r"""
   const here = () => { stopped += 1; };
   const there = () => { stopped += 1; outside += 1; };
   here.count = there.count = () => stopped;
+  // A press of a step the policy judged (`safari_act`), in whichever frame its element is.
+  here.press = there.press = (element, act) => install(element.ownerDocument.defaultView).pressJudged(element, act);
   // The window of what a getter or `window.open` gave, where it is of this site.
   const viewOf = (found) => {
     try {

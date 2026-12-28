@@ -125,7 +125,7 @@ Your tool list starts with the core tools. The other tools come in the groups be
 - team: making a lasting teammate agent for a role the work needs again or in parallel (create_agent, create_team)
 - chats: what the other agents do now, reading one's chat to help it, finding and reading any chat or what was said in it, and a note to the run at work in one (agents_now, read_agent_chat, chats, read_chat, send_to_chat, search_chats)
 - replies: handing a reply to a mail Dot sent to the chat that sent it, where that work goes on (pass_reply)
-- recon: a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, technology, open ports and a form's payload check, and registering a program's scope from its page (recon, security_scan, scope)
+- recon: a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, technology, open ports and a form's payload check, and the scopes registered from a program's page (recon, security_scan, scope)
 - pages: showing structured cards or HTML in the conversation (show_page, show_cards)
 - skills: saving how the owner tells you to do a kind of work as a skill, so later runs do it the same way (skill_save)
 - vault: the owner's saved contact details (name, address, phone, email) to type into forms (vault_contacts)

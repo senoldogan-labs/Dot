@@ -529,12 +529,21 @@ __CARD_FIELD_PATTERNS__
     element.scrollIntoView({ block: "center", inline: "center" });
     const view = element.ownerDocument.defaultView;
     const init = { bubbles: true, cancelable: true, composed: true, view: view };
-    for (const type of ["pointerover", "pointerdown", "mousedown", "pointerup", "mouseup"]) {
-      const Kind = type.startsWith("pointer") && view.PointerEvent ? view.PointerEvent : view.MouseEvent;
-      element.dispatchEvent(new Kind(type, init));
-    }
-    focusAsAClick(element);
-    element.click();
+    asJudged(element, () => {
+      for (const type of ["pointerover", "pointerdown", "mousedown", "pointerup", "mouseup"]) {
+        const Kind = type.startsWith("pointer") && view.PointerEvent ? view.PointerEvent : view.MouseEvent;
+        element.dispatchEvent(new Kind(type, init));
+      }
+      focusAsAClick(element);
+      element.click();
+    });
+  }
+
+  function asJudged(element, act) {
+    // The policy judged this element's press before the step came here, so the guard an earlier script left in the
+    // document does not judge it a second time, more loosely (item 4377).
+    const tally = window[cmd.tally];
+    return tally ? tally.press(element, act) : act();
   }
 
   function setValue(element, text) {
@@ -584,8 +593,11 @@ __CARD_FIELD_PATTERNS__
     const view = target.ownerDocument.defaultView;
     const name = String(key);
     const init = { key: name, code: name, bubbles: true, cancelable: true, composed: true };
-    const kept = target.dispatchEvent(new view.KeyboardEvent("keydown", init));
-    target.dispatchEvent(new view.KeyboardEvent("keyup", init));
+    const kept = asJudged(target, () => {
+      const down = target.dispatchEvent(new view.KeyboardEvent("keydown", init));
+      target.dispatchEvent(new view.KeyboardEvent("keyup", init));
+      return down;
+    });
     if (!kept) return "the page handled " + name;
     // Enter sends the key and nothing else (item 4093): it never clicks the focused control and never submits
     // its form, because what it would press was not judged as a click is. The button is clicked by its ref.
@@ -659,14 +671,14 @@ __CARD_FIELD_PATTERNS__
   }
 
   function counted(command) {
-    // A guard an earlier script left in the document stops a press of a step's on a control it reads as paying, and
+    // A guard an earlier script left in the document stops the press a page's handler makes of a control that pays, and
     // nothing says so but its count (item 4377).
     const tally = window[cmd.tally];
     const before = tally ? tally.count() : 0;
     const done = step(command);
     if (!tally || tally.count() === before) return done;
-    return { done: false, detail: "Dot's payment guard stopped it, as it reads as a control that pays: the owner " +
-      "presses it themselves" };
+    return { done: false, detail: "Dot's payment guard stopped what it led to, a press on a control that pays: the " +
+      "owner presses that themselves" };
   }
 
   const kept = (mark) => {
