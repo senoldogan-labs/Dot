@@ -33,7 +33,6 @@ OUTLIER_FACTOR: float = 5.0
 OUTLIER_LEAST: int = 200_000
 # How many of each list the facts keep: the failing tools, the schedules, the outliers.
 TOP: int = 3
-_GOAL_CHARS: int = 80
 _BUSY_TIMEOUT_S: float = 10.0
 _STATUS: TypeAdapter[RunStatus] = TypeAdapter(RunStatus)
 
@@ -49,7 +48,6 @@ class Outlier(FrozenModel):
     """A run that spent far more tokens than the window's usual one."""
 
     run_id: str
-    goal: str
     tokens: int = Field(ge=0)
 
 
@@ -90,7 +88,6 @@ class WindowFacts(FrozenModel):
 
 class _Run(FrozenModel):
     id: str
-    goal: str
     status: RunStatus
     result: str
     end_reason: str | None
@@ -98,11 +95,11 @@ class _Run(FrozenModel):
 
 
 # The runs started in the window with no parent (a helper's work is its parent's), of the runs table and of the ledger
-# of deleted chats (a run is in one of the two, never both); the ledger keeps no goal and no result.
+# of deleted chats (a run is in one of the two, never both); the ledger keeps no result.
 _RUNS_SQL: str = (
-    "SELECT id, goal, status, result, end_reason, input_tokens + output_tokens FROM runs"
+    "SELECT id, status, result, end_reason, input_tokens + output_tokens FROM runs"
     " WHERE created_at >= ? AND created_at < ? AND parent_run_id IS NULL AND source NOT IN (?, ?)"
-    " UNION ALL SELECT id, '', status, '', end_reason, input_tokens + output_tokens FROM run_ledger"
+    " UNION ALL SELECT id, status, '', end_reason, input_tokens + output_tokens FROM run_ledger"
     " WHERE created_at >= ? AND created_at < ? AND parent_run_id IS NULL AND source NOT IN (?, ?)"
 )
 # The tool calls of the runs that are work, as the runs above are: not those of a notice line or an eval's run.
@@ -153,11 +150,10 @@ def _runs(connection: sqlite3.Connection, start: float, end: float) -> list[_Run
     return [
         _Run(
             id=str(row[0]),
-            goal=str(row[1]),
-            status=_status(row[2]),
-            result=str(row[3]),
-            end_reason=None if row[4] is None else str(row[4]),
-            tokens=_int(row[5]),
+            status=_status(row[1]),
+            result=str(row[2]),
+            end_reason=None if row[3] is None else str(row[3]),
+            tokens=_int(row[4]),
         )
         for row in connection.execute(_RUNS_SQL, (*span, *span)).fetchall()
     ]
@@ -167,15 +163,12 @@ def _counted(rows: Sequence[Sequence[object]]) -> tuple[Counted, ...]:
     return tuple(Counted(name=str(row[0]), count=_int(row[1])) for row in rows)
 
 
-def outliers_of(runs: Sequence[tuple[str, str, int]], median: int) -> tuple[int, tuple[Outlier, ...]]:
-    """The runs of ``runs`` (id, goal, tokens) that spent :data:`OUTLIER_FACTOR` times ``median`` and at least
+def outliers_of(runs: Sequence[tuple[str, int]], median: int) -> tuple[int, tuple[Outlier, ...]]:
+    """The runs of ``runs`` (id, tokens) that spent :data:`OUTLIER_FACTOR` times ``median`` and at least
     :data:`OUTLIER_LEAST` tokens: their total and at most :data:`TOP` examples, highest first. Pure."""
     bar: float = max(OUTLIER_FACTOR * median, OUTLIER_LEAST)
-    found: list[tuple[str, str, int]] = sorted((run for run in runs if run[2] >= bar), key=lambda run: -run[2])
-    return len(found), tuple(
-        Outlier(run_id=run_id, goal=" ".join(goal.split())[:_GOAL_CHARS], tokens=tokens)
-        for run_id, goal, tokens in found[:TOP]
-    )
+    found: list[tuple[str, int]] = sorted((run for run in runs if run[1] >= bar), key=lambda run: -run[1])
+    return len(found), tuple(Outlier(run_id=run_id, tokens=tokens) for run_id, tokens in found[:TOP])
 
 
 def _facts(connection: sqlite3.Connection, start: float, end: float) -> WindowFacts:
@@ -188,7 +181,7 @@ def _facts(connection: sqlite3.Connection, start: float, end: float) -> WindowFa
     tools: tuple[object, ...] = connection.execute(_TOOLS_SQL, (*span, *LEFT_OUT_SOURCES)).fetchone() or (0, 0)
     median: int = int(statistics.median([run.tokens for run in runs])) if runs else 0
     failures = connection.execute(_SCHEDULE_FAILURES_SQL, (*span, TOP)).fetchall()
-    outlier_count, outliers = outliers_of([(run.id, run.goal, run.tokens) for run in runs], median)
+    outlier_count, outliers = outliers_of([(run.id, run.tokens) for run in runs], median)
     return WindowFacts(
         started=len(runs),
         done=sum(1 for run in runs if run.status == "done"),

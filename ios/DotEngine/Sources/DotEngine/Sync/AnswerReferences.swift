@@ -6,6 +6,8 @@ import Foundation
 
 /// The longest path taken for a file (item 195).
 let filePathCharacters: Int = 400
+/// The longest id taken for a run's: what `PhoneRunLink` opens.
+let runIdCharacters: Int = 64
 
 /// The site of `url` without a leading `www.`, lowercased; nil for an address with no host (pure).
 public func bareSite(_ url: URL) -> String? {
@@ -275,6 +277,12 @@ public func webAddressRanges(_ text: String) -> [Range<String.Index>] {
     }
 }
 
+/// Where the words `text` name a task's run by its id (`run_my5fef92_9884b8`, item 4372) standing alone: not a part of
+/// a longer word, a path, a link or a file's name; an id is at most `runIdCharacters` long (pure).
+public func runIdRanges(_ text: String) -> [Range<String.Index>] {
+    ranges(of: runId, in: text, group: 0).filter { text[$0].count <= runIdCharacters }
+}
+
 /// What kind of file a name is, by its suffix, for its icon (pure).
 public enum AnswerFileKind: Sendable, Equatable {
     case image
@@ -333,6 +341,7 @@ private func spacedFileName(_ span: String) -> Bool {
     return first.isUppercase || ("0"..."9").contains(first)
 }
 
+private let runId: NSRegularExpression = regex(#"(?<![\w./#-])run_[A-Za-z0-9]+_[A-Za-z0-9]+(?![\w-]|[./]\w)"#, caseless: false)
 /// A file tagged with `#` (the owner's picker): any suffix, the folder part as a document word's.
 private let taggedFile: NSRegularExpression = regex(
     #"(?<![\w/&])#((?:~?/(?:"# + spacedFolder + #")*|(?:[\w-][\w.-]*/)*)[\w-][\w.-]*\.[A-Za-z][A-Za-z0-9]{0,7})(?![\w/-])"#, caseless: false)

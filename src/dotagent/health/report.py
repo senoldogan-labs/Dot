@@ -170,10 +170,7 @@ def _schedules_line(facts: WindowFacts, skipping: Sequence[Skipping]) -> str:
 def _tokens_line(facts: WindowFacts) -> str:
     line: str = f"Token: görev başına ortanca {_tokens(facts.median_tokens)}."
     if facts.outliers:
-        line += " Aşırı harcayan: " + ", ".join(
-            f"{item.run_id} {_tokens(item.tokens)}" + (f" ({item.goal})" if item.goal else "")
-            for item in facts.outliers
-        )
+        line += " Aşırı harcayan: " + ", ".join(f"{item.run_id} {_tokens(item.tokens)}" for item in facts.outliers)
         line += "."
     return line
 

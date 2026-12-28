@@ -156,6 +156,7 @@ from dotagent.store.models import (
     RewindCut,
     RunCursor,
     RunMode,
+    RunName,
     RunPicks,
     RunRecord,
     ScheduleOptions,
@@ -178,6 +179,10 @@ from dotagent.vault.secretstore import VaultStoreError
 
 # As many events as the Actions panel reads of a run: the acting steps are among them.
 _ACTION_EVENTS: int = 20_000
+# The most runs one question of names carries (the phone's ``taskNamesPerAsk``), and the characters their ids take: an
+# id is at most 64, with the comma after it.
+_NAMED_RUNS: int = 50
+_NAMED_IDS_CHARS: int = _NAMED_RUNS * 65
 
 log = get_logger(__name__)
 
@@ -334,6 +339,14 @@ def rewind_router(ctx: ServerContext) -> APIRouter:
         return RewindView.model_validate(kept)
 
     return router
+
+
+async def _run_names(store: Store, ids: str) -> list[RunName]:
+    """The names of the runs ``ids`` names, separated by commas."""
+    asked: list[str] = ids.split(",")
+    if len(asked) > _NAMED_RUNS:
+        raise InvalidValueError("ask for fewer runs at once", {"asked": len(asked), "most": _NAMED_RUNS})
+    return await store.run_names(asked)
 
 
 async def _list_runs(ctx: ServerContext, query: RunsQuery) -> list[RunRecord]:
@@ -978,6 +991,12 @@ def _register_run_reads(router: APIRouter, ctx: ServerContext) -> None:
     async def list_runs(query: Annotated[RunsQuery, Query()]) -> list[RunRecord]:
         """List the daemon's runs, newest first."""
         return await _list_runs(ctx, query)
+
+    # Before ``/runs/{run_id}``, which would take ``names`` for a run's id.
+    @router.get("/runs/names")
+    async def run_names(ids: Annotated[str, Query(max_length=_NAMED_IDS_CHARS)]) -> list[RunName]:
+        """The names of the runs ``ids`` (by commas, at most :data:`_NAMED_RUNS`), an unknown one left out."""
+        return await _run_names(ctx.runtime.store, ids)
 
 
 def _register_run_start(router: APIRouter, ctx: ServerContext, making_loops: asyncio.Lock) -> None:

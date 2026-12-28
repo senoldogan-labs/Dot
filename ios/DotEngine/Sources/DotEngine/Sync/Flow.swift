@@ -37,13 +37,16 @@ struct RunTimes: Equatable {
 }
 
 /// The rows of one run in developer mode, filtered by `mode`, which is not Zen; `newest`: the chat holds no later run. A
-/// message the owner sent into the run splits it once the run read it. Pure.
-func flowed(_ built: [Built], run: String, times: RunTimes, mode: ToolCallMode, foldSteps: Bool, newest: Bool) -> [TranscriptItem] {
+/// message the owner sent into the run splits it once the run read it. Without `folds` the steps of a run that ended stay
+/// where they stood while it worked (item 4375). Pure.
+func flowed(
+    _ built: [Built], run: String, times: RunTimes, mode: ToolCallMode, foldSteps: Bool, newest: Bool, folds: Bool
+) -> [TranscriptItem] {
     let cuts: Set<String> = readMessages(built, ended: times.end != nil)
     // The thought being written is the live line's and a wait at work is the waiting line's: no steps yet.
     let steps: [Built] = times.end == nil ? built.filter { !saidByTheLine($0) } : built
     // Once the run ended its line holds the steps in Hide all too, folded: no live line is left to open them from.
-    let held: ToolCallMode = times.end != nil && mode == .hideAll ? .showAll : mode
+    let held: ToolCallMode = times.end != nil && folds && mode == .hideAll ? .showAll : mode
     let shown: [Built] = speakingOnce(keepingPictures(steps) { $0.category == .compaction || shows($0.category, mode: held) })
     let segments: [[Built]] = split(shown, before: cuts)
     // A hidden step is still work the line times.
@@ -68,7 +71,7 @@ func flowed(_ built: [Built], run: String, times: RunTimes, mode: ToolCallMode, 
                 ? .stopped(seconds: seconds) : index == lined.first ? .worked(seconds: seconds) : .continued(seconds: seconds)
         if opens { out.append(segment[0].item) }
         let told: (parts: [[TranscriptItem]], rest: [TranscriptItem]) =
-            times.end == nil ? ([], body.map(\.item)) : folded(body, keeping: newestSummary)
+            times.end == nil || !folds ? ([], body.map(\.item)) : folded(body, keeping: newestSummary)
         let stopped: Bool = if case .stopped = span { true } else { false }
         // Hide successful is picked for the steps that failed, the only ones the line holds then.
         let failed: Bool = mode == .hideSuccessful && told.parts.joined().contains(where: isFailure)

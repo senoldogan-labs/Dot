@@ -409,7 +409,7 @@ struct RootView: View {
         private var header: BotChat {
             BotChat(
                 record: AppModel.fallbackDot, team: ChatFixture.groupTeam, back: {}, openProfile: {},
-                menu: { _ in }, freshOffer: nil)
+                menu: { _ in }, freshOffer: nil, switching: nil)
         }
     }
 
@@ -447,7 +447,7 @@ struct RootView: View {
                             id: "ag_scout", name: "Scout", role: "Finds leads", instructions: "", effort: nil,
                             approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil, pausedAt: nil,
                             refuses: nil),
-                        team: nil, back: {}, openProfile: {}, menu: { _ in }, freshOffer: nil))
+                        team: nil, back: {}, openProfile: {}, menu: { _ in }, freshOffer: nil, switching: nil))
             } else {
                 content
             }

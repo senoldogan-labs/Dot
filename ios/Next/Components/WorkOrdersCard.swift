@@ -11,6 +11,7 @@ struct WorkOrdersCard: View {
     /// Opens a try's chat.
     let open: (String) -> Void
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
     @State private var unfolded: Bool = false
     @State private var answering: Bool = false
 
@@ -54,6 +55,7 @@ struct WorkOrdersCard: View {
             Button {
                 unfolded.toggle()
                 transcriptPinned?.wrappedValue = false
+                transcriptHold?.tapped(opened: unfolded)
             } label: {
                 HStack(spacing: Space.xs) {
                     Text(head).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1)

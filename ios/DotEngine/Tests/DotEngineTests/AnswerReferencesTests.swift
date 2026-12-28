@@ -4,6 +4,17 @@ import XCTest
 
 /// The files an answer names (backlog LF1): their kinds, and what the Mac's file preview reads as.
 final class AnswerReferencesTests: XCTestCase {
+    /// Item 4372: an id the words say is drawn as its chat's name; one inside a path, a link or a longer word is not.
+    func testATasksRunIsFoundByItsIdWhereItStandsAlone() {
+        let words: String = "Aşırı: run_my5fef92_9884b8 12,6 milyon, run_my6gdsxj_b36208'in işi (run_a1_b2)."
+        XCTAssertEqual(runIdRanges(words).map { String(words[$0]) }, ["run_my5fef92_9884b8", "run_my6gdsxj_b36208", "run_a1_b2"])
+        for other in ["run_my5fef92", "rerun_a1_b2", "run_a1_b2_c3", "run_a1_b2ç", "run_a1_b2.log", "logs/run_a1_b2", "#/runs/run_a1_b2",
+            "#run_a1_b2", "run_a1_b2/out", "run_" + String(repeating: "a", count: 60) + "_b2"]
+        {
+            XCTAssertEqual(runIdRanges(other).count, 0, other)
+        }
+    }
+
     func testAKindIsReadFromTheSuffix() {
         XCTAssertEqual(answerFileKind("Shot.PNG"), .image)
         XCTAssertEqual(answerFileKind("r.pdf"), .pdf)

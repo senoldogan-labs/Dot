@@ -291,7 +291,7 @@ final class BotsLiveUITests: XCTestCase {
         let pill: XCUIElement = app.buttons["botChat.pill"]
         if !pill.waitForExistence(timeout: 30) { shot(app, "no-pill") }
         XCTAssertTrue(pill.exists, "Scribe's chat header")
-        pill.tap()
+        app.openProfileFromName()
         XCTAssertTrue(app.buttons["profile.routines"].waitForExistence(timeout: 20), "the profile")
     }
 
@@ -443,7 +443,7 @@ final class BotsLiveUITests: XCTestCase {
         XCTAssertEqual(app.buttons["botChat.pill"].label, "Desk", "the chat the message started is the team's too")
         shot(app, "team-chat")
         // The pill opens the team's bots and chats; the chat is listed there.
-        app.buttons["botChat.pill"].tap()
+        app.openProfileFromName()
         // Its one chat is under Chats (items 2730 and 2983).
         XCTAssertTrue(app.descendants(matching: .any)["profile.chats"].waitForExistence(timeout: 20), "the team's chats are in its profile, behind its pill")
         XCTAssertFalse(app.buttons["profile.chat"].exists, "the profile lists no chat")
@@ -491,7 +491,7 @@ final class BotsLiveUITests: XCTestCase {
             let pill: XCUIElement = app.buttons["botChat.pill"]
             XCTAssertTrue(pill.waitForExistence(timeout: 20))
             XCTAssertEqual(pill.label, "Writers")
-            pill.tap()
+            app.openProfileFromName()
             XCTAssertTrue(app.buttons["profile.routines"].waitForExistence(timeout: 20), "the group's profile")
             XCTAssertTrue(app.staticTexts["Writes what goes out each week"].exists, "its purpose under its name")
             // Its bots and the routine of its chat.
@@ -547,7 +547,7 @@ final class BotsLiveUITests: XCTestCase {
         dot.tap()
         let pill: XCUIElement = app.buttons["botChat.pill"]
         XCTAssertTrue(pill.waitForExistence(timeout: 20), "Dot's chat header")
-        pill.tap()
+        app.openProfileFromName()
         XCTAssertTrue(app.buttons["profile.routines"].waitForExistence(timeout: 20), "Dot's profile")
         for identifier in ["profile.apps", "profile.skills", "profile.model"] {
             XCTAssertFalse(app.descendants(matching: .any)[identifier].exists, "Dot: \(identifier)")

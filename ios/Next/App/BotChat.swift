@@ -23,6 +23,10 @@ struct BotChat: Sendable {
     /// What the menu offers in place of a second chat while a chat is open to leave (items 2609 and 2650): Start fresh,
     /// or the phone's own New chat on a Mac from before it (issue 1861); `nil` with no chat to leave.
     let freshOffer: BotFresh?
+    /// The owner's chats the name in the header offers (item 4374); `nil` where there is none to go to.
+    let switching: ChatSwitch?
+    /// Opens the list of all of them; `nil` where the chat has no such list.
+    var openChats: (@MainActor @Sendable () -> Void)? = nil
 
     var isDot: Bool { record.id == dotAgentId }
 
@@ -30,7 +34,14 @@ struct BotChat: Sendable {
     func with(menu: @escaping @MainActor @Sendable (BotMenuAction) -> Void) -> BotChat {
         BotChat(
             record: record, team: team, back: back, openProfile: openProfile, menu: menu,
-            freshOffer: freshOffer)
+            freshOffer: freshOffer, switching: switching, openChats: openChats)
+    }
+
+    /// The same header, whose name leads to the open chat's own list of chats.
+    func with(openChats: (@MainActor @Sendable () -> Void)?) -> BotChat {
+        var next = self
+        next.openChats = openChats
+        return next
     }
 }
 
@@ -372,7 +383,13 @@ private struct BotChatContent: View {
     private func header(_ bot: Bot) -> BotChat {
         BotChat(
             record: bot.record, team: nil,
-            back: { back() }, openProfile: { showsProfile = true }, menu: { perform($0, bot: bot) }, freshOffer: freshOffer(bot))
+            back: { back() }, openProfile: { showsProfile = true }, menu: { perform($0, bot: bot) }, freshOffer: freshOffer(bot),
+            switching: ChatSwitch(
+                open: shownThread(bot) ?? "", scope: .botChats(bot: bot.id, agent: bot.isDot ? nil : bot.id),
+                select: { thread in
+                    chosen = thread
+                    fresh = false
+                }))
     }
 
     /// What the ⋯ menu offers while a chat is open: Start fresh where the Mac has it, the phone's own New chat on a Mac
@@ -449,15 +466,16 @@ struct BotHeader: ToolbarContent {
 
     let pillPlacement: ChatPillPlacement
 
-    /// The bot's face and name in a pill, or a group chat's faces and name; a tap opens the profile or the team's sheet.
+    private var nameHint: String {
+        String(localized: "Opens the other chats and the profile", comment: "VoiceOver hint of the name in a bot's or group chat's header")
+    }
+
+    /// The bot's face and name in a pill, or a group chat's faces and name; a tap opens the owner's other chats.
     var pill: some View {
         HeaderPill(
             name: chat.team?.record.name ?? chat.record.name,
             line: headerLine(atWork: atWork, team: groupNames(chat.team), role: shownRole(chat.record)),
-            hint: chat.team == nil
-                ? String(localized: "Opens the bot's profile", comment: "VoiceOver hint of the pill in a bot's chat header")
-                : String(localized: "Opens the group chat's bots and chats", comment: "VoiceOver hint of the pill in a group chat's header"),
-            open: chat.openProfile, placement: pillPlacement
+            hint: nameHint, chat: chat, open: chat.openProfile, placement: pillPlacement
         ) {
             if let team = chat.team {
                 TeamFaces(members: team.members ?? [], size: 30, most: 2)
@@ -473,10 +491,9 @@ struct BotHeader: ToolbarContent {
         if pillPlacement == .navigation {
             ToolbarItem(placement: .principal) {
                 if let mascot {
-                    Button(action: chat.openProfile) { mascot }
-                        .buttonStyle(.plain)
+                    ChatNameButton(chat: chat) { mascot }
                         .accessibilityLabel(chat.record.name)
-                        .accessibilityHint(String(localized: "Opens the bot's profile", comment: "VoiceOver hint of the pill in a bot's chat header"))
+                        .accessibilityHint(nameHint)
                         .accessibilityIdentifier("botChat.pill")
                 } else {
                     pill
@@ -556,7 +573,7 @@ struct TaskHeader: ToolbarContent {
         HeaderPill(
             name: title, line: line,
             hint: String(localized: "Opens what this chat changed", comment: "VoiceOver hint of the pill in a task chat's header"),
-            open: panels.openFiles, placement: pillPlacement
+            chat: nil, open: panels.openFiles, placement: pillPlacement
         ) {
             LivingBotFace(id: faceId, look: look, size: 32, alive: alive)
         }
@@ -657,37 +674,55 @@ private struct HeaderPill<Face: View>: View {
     let name: String
     let line: String?
     let hint: String
+    /// The bot's chat whose other chats a tap offers (item 4374); `nil` where a tap does `open` itself.
+    let chat: BotChat?
     let open: () -> Void
     let placement: ChatPillPlacement
+    @Environment(AppModel.self) private var model: AppModel
     @Environment(\.textFace) private var textFace: TextFace
     @ViewBuilder let face: () -> Face
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: Space.xs) {
-                face()
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(name)
-                        .font(.system(.subheadline, design: textFace.design, weight: .semibold))
-                        .foregroundStyle(Tone.text).lineLimit(placement == .navigation ? 1 : 2)
-                    if let line {
-                        Text(line)
-                            .font(.system(.caption2, design: textFace.design))
-                            .foregroundStyle(Tone.secondary).lineLimit(placement == .navigation ? 1 : 2)
-                    }
-                }
+        Group {
+            if let chat {
+                ChatNameButton(chat: chat) { glass(offers: chat.offersSwitch(chat.switchRows(in: model))) }
+            } else {
+                Button(action: open) { glass(offers: false) }.buttonStyle(.plain)
             }
-            .padding(.leading, Space.xs)
-            .padding(.trailing, Space.m)
-            .padding(.vertical, placement == .belowBar ? Space.xs : 0)
-            .frame(minHeight: Metric.hit)
-            .interactiveGlass(in: Capsule())
         }
-        .buttonStyle(.plain)
         .accessibilityLabel(name)
         .accessibilityValue(line ?? "")
         .accessibilityHint(hint)
         .accessibilityIdentifier("botChat.pill")
+    }
+
+    private func glass(offers: Bool) -> some View {
+        HStack(spacing: Space.xs) {
+            face()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name)
+                    .font(.system(.subheadline, design: textFace.design, weight: .semibold))
+                    .foregroundStyle(Tone.text).lineLimit(placement == .navigation ? 1 : 2)
+                if let line {
+                    Text(line)
+                        .font(.system(.caption2, design: textFace.design))
+                        .foregroundStyle(Tone.secondary).lineLimit(placement == .navigation ? 1 : 2)
+                }
+            }
+            if offers { NameChevron() }
+        }
+        .padding(.leading, Space.xs)
+        .padding(.trailing, Space.m)
+        .padding(.vertical, placement == .belowBar ? Space.xs : 0)
+        .frame(minHeight: Metric.hit)
+        .interactiveGlass(in: Capsule())
+    }
+}
+
+/// The small arrow after a name that offers other chats (item 4374).
+struct NameChevron: View {
+    var body: some View {
+        Image(pen: "chevron.down").font(.system(.caption2, weight: .bold)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
     }
 }
 

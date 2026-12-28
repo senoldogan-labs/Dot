@@ -6,6 +6,7 @@ import SwiftUI
 struct PeerNoteRow: View {
     let note: PeerNote
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
     @State private var unfolded: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
@@ -17,6 +18,7 @@ struct PeerNoteRow: View {
             Button {
                 withAnimation(motionAnimation(.disclosure, reduceMotion: reduceMotion)) { unfolded.toggle() }
                 transcriptPinned?.wrappedValue = false
+                transcriptHold?.tapped(opened: unfolded)
             } label: {
                 head
             }

@@ -256,6 +256,8 @@ def test_rare_core_tools_are_looked_up_and_a_review_starts_with_the_tools_that_r
     assert all(group_of(name) == CORE_GROUP and door_tool(name, False) for name in LOOKED_UP_CORE | REVIEW_LOADED)
     assert loaded_tools(names, "ui") == {*REVIEW_LOADED, "shell", "delegate", "wait_until"}
     assert loaded_tools(names, "review") == REVIEW_LOADED
+    # Item 4376: the prompt sends a run to it, and looked up it was called by none.
+    assert loaded_tools(["ask_secret"], "ui") == {"ask_secret"}
     assert loaded_tools(["shell", "finish"], "review") == {"finish"}
 
 

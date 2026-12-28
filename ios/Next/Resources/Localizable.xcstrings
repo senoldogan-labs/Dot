@@ -1319,6 +1319,35 @@
         }
       }
     },
+    "%lld more chats": {
+      "comment": "Home: the last branch under a bot, which opens its chats; the argument is how many others it has",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more chat"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more chats"
+                }
+              }
+            }
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sohbet daha"
+          }
+        }
+      }
+    },
     "%lld notes": {
       "comment": "Access state: how many notes Dot keeps\nMemory: the number of notes\nMemory: the number of search hits",
       "localizations": {
@@ -3433,6 +3462,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tüm eylemler"
+          }
+        }
+      }
+    },
+    "All chats": {
+      "comment": "Chat header: opens the list of every chat of the bot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm sohbetler"
           }
         }
       }
@@ -18630,17 +18670,6 @@
         }
       }
     },
-    "Opens the bot's profile": {
-      "comment": "VoiceOver hint of the pill in a bot's chat header",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Botun profilini açar"
-          }
-        }
-      }
-    },
     "Opens the chat this one was started from": {
       "comment": "VoiceOver hint of the line at the top of a chat started from an answer",
       "localizations": {
@@ -18674,17 +18703,6 @@
         }
       }
     },
-    "Opens the group chat's bots and chats": {
-      "comment": "VoiceOver hint of the pill in a group chat's header",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grup sohbetinin botlarını ve sohbetlerini açar"
-          }
-        }
-      }
-    },
     "Opens the helper's chat": {
       "comment": "VoiceOver hint of a helper row",
       "localizations": {
@@ -18692,6 +18710,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yardımcının sohbetini açar"
+          }
+        }
+      }
+    },
+    "Opens the other chats and the profile": {
+      "comment": "VoiceOver hint of the name in a bot's or group chat's header",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer sohbetleri ve profili açar"
           }
         }
       }

@@ -40,29 +40,48 @@ final class HomeRowTests: XCTestCase {
         XCTAssertEqual(asking.opens?.summary.id, "main", "the main chat is still the bot's main chat")
     }
 
-    /// Item 3907: on the list where each waiting chat has a row of its own, the bot's row says the rest of it: one wait
-    /// was said on both, and both opened the one chat.
-    func testBesideTheWaitingRowsABotsRowSaysTheRestOfIt() {
-        let asking: Bot = bot([row("main", updated: 10), row("side", updated: 20, asks: 1)], main: .chat("main"))
-        let beside: RowStand = asking.standBesideWaits(muted: false)
-        XCTAssertEqual(beside.state, .rest)
-        XCTAssertEqual(beside.chat, HomeRowChat(why: .main, row: asking.opens))
-        XCTAssertNil(beside.chat.thread, "a tap opens the main chat")
-        XCTAssertFalse(beside.marked)
-        XCTAssertEqual(asking.stand(muted: false).state, .needsYou, "where no waiting row stands it says so itself")
-        XCTAssertTrue(asking.stand(muted: false).marked)
+    /// Item 4373: the chats beside the main one that wait, work or ended unseen stand as branches, strongest first; the row
+    /// over them says its main chat, so nothing is said twice.
+    func testLiveChatsStandAsBranchesUnderTheRowOfTheirBot() {
+        let busy: Bot = bot(
+            [row("main", updated: 50), row("news", updated: 40, unread: true), row("asks", updated: 10, asks: 1), row("old", updated: 5)], main: .chat("main"))
+        let branches: HomeBranches = busy.branches(muted: false)
+        XCTAssertEqual(branches.shown.map(\.summary.id), ["asks", "news"])
+        XCTAssertEqual(branches.more, 1, "the old chat; the main one is the row itself")
+        XCTAssertEqual(busy.standOnHome(muted: false).state, .rest)
+        XCTAssertEqual(busy.standOnHome(muted: false).chat.row?.summary.id, "main")
+        XCTAssertNil(busy.standOnHome(muted: false).chat.thread, "a tap opens the main chat")
+        XCTAssertFalse(busy.standOnHome(muted: false).marked)
+        XCTAssertEqual(busy.branches(muted: true).shown.map(\.summary.id), ["asks"], "a muted bot's unread is no branch, what waits is")
+    }
 
-        let unread: Bot = bot(
-            [row("main", updated: 10), row("side", updated: 30, asks: 1), row("news", updated: 20, unread: true)], main: .chat("main"))
-        XCTAssertEqual(unread.standBesideWaits(muted: false).chat.thread, "news")
-        XCTAssertTrue(unread.standBesideWaits(muted: false).marked)
-        XCTAssertFalse(unread.standBesideWaits(muted: true).marked, "a muted bot wears no dot")
-        XCTAssertNil(unread.standBesideWaits(muted: true).chat.thread)
+    func testTheRowSaysItselfWhatItsMainChatAloneHolds() {
+        let main: Bot = bot([row("main", updated: 10, unread: true), row("old", updated: 5)], main: .chat("main"))
+        XCTAssertEqual(main.branches(muted: false), .none)
+        XCTAssertTrue(main.standOnHome(muted: false).marked)
+        let waits: Bot = bot([row("main", updated: 10, asks: 1)], main: .chat("main"))
+        XCTAssertEqual(waits.branches(muted: false).shown.map(\.summary.id), ["main"], "what waits on the owner is always a branch")
+        XCTAssertEqual(waits.standOnHome(muted: false).state, .rest, "and is said once")
+        XCTAssertEqual(waits.stand(muted: false).state, .needsYou, "where no branch stands, in the search, the row says so itself")
+        XCTAssertTrue(waits.stand(muted: false).marked)
+        XCTAssertEqual(bot([row("main", updated: 10), row("old", updated: 5)], main: .chat("main")).branches(muted: false), .none)
+        let left: Bot = bot([row("side", updated: 10, unread: true)], main: .none)
+        XCTAssertEqual(left.branches(muted: false).shown.map(\.summary.id), ["side"], "with no main chat the live one is a branch")
+        XCTAssertEqual(left.standOnHome(muted: false).chat.why, .empty)
+    }
 
-        // The main chat itself waits: its own row says so, and the bot's row still opens it.
-        let main: Bot = bot([row("main", updated: 10, asks: 1)], main: .chat("main"))
-        XCTAssertEqual(main.standBesideWaits(muted: false).state, .rest)
-        XCTAssertEqual(main.standBesideWaits(muted: false).chat.row?.summary.id, "main")
+    func testThreeBranchesStandAndTheRestIsCounted() {
+        let many: Bot = bot((1...5).map { row("n\($0)", updated: Double($0), unread: true) } + [row("main", updated: 9)], main: .chat("main"))
+        XCTAssertEqual(many.branches(muted: false).shown.map(\.summary.id), ["n5", "n4", "n3"])
+        XCTAssertEqual(many.branches(muted: false).more, 2)
+    }
+
+    /// Item 4374: the name over a chat offers the live chats, then the latest, and always the open one.
+    func testTheNameOfAChatOffersTheLiveChatsThenTheLatest() {
+        let chats: [ThreadRow] = [row("a", updated: 9), row("b", updated: 8), row("asks", updated: 7, asks: 1), row("c", updated: 6), row("open", updated: 1)]
+        XCTAssertEqual(switchChats(chats, open: "open", group: false, most: 4).map(\.summary.id), ["asks", "a", "b", "open"])
+        XCTAssertEqual(switchChats(chats, open: nil, group: false, most: 3).map(\.summary.id), ["asks", "a", "b"])
+        XCTAssertEqual(switchChats(chats, open: "a", group: false, most: 9).count, 5)
     }
 
     func testAnAskBeatsAnUnreadChatAndTheNewestAskWins() {

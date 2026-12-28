@@ -35,6 +35,37 @@ extension DaemonAPI {
     }
 }
 
+/// The most ids one question of task names carries (`GET /api/runs/names`).
+public let taskNamesPerAsk: Int = 50
+
+/// What a task named by its run's id is called (item 4372): its chat's title, and the bot whose chat it is, `nil` for
+/// Dot.
+public struct TaskName: Codable, Sendable, Hashable {
+    public let id: String
+    public let title: String
+    public let agent: String?
+
+    public init(id: String, title: String, agent: String?) {
+        self.id = id
+        self.title = title
+        self.agent = agent
+    }
+}
+
+extension DaemonAPI {
+    /// The names of the runs `ids` (at most `taskNamesPerAsk`), one the Mac does not know left out; `nil` for a Mac from
+    /// before item 4372, which reads `names` as a run's id and finds none.
+    public func taskNames(ids: [String]) async throws(DaemonRequestError) -> [TaskName]? {
+        let route: String = "/api/runs/names"
+        do throws(DaemonRequestError) {
+            return try await get(route, query: [URLQueryItem(name: "ids", value: ids.joined(separator: ","))])
+        } catch {
+            if case .status(let asked, 404, _) = error, asked == route { return nil }
+            throw error
+        }
+    }
+}
+
 /// What **Send to the chat** answers (`POST /api/threads/{id}/send-result`, item 2759, `TaskResultSent`): `sent` when
 /// this press handed the task's result, `alreadySent` when it had been handed before; the task's run, the chat it went
 /// to with its title, and the run at work there that read it (`nil` while it waits for that chat's next run).

@@ -6,7 +6,8 @@ import UIKit
 // The links and files an answer names, where its words name them (the owner, 2026-11-26): a link is its site's mark
 // and a short form (`#1012` with the GitHub mark, an account's handle with its service's mark, `senoldogan.com` with
 // the site's icon, or the words it was written with), a file its kind's symbol and its name; a tap opens the page in Safari's in-app view or the file's preview
-// sheet (`AnswerBody`). Nothing is listed under the answer.
+// sheet (`AnswerBody`). Nothing is listed under the answer. A task named by its run's id is drawn as its chat
+// (`TaskNames.swift`).
 
 /// The mark drawn before a reference in an answer's words.
 enum ReferenceMark: Hashable, Sendable {
@@ -17,6 +18,8 @@ enum ReferenceMark: Hashable, Sendable {
     case service(KnownService)
     /// A file's kind's symbol.
     case file(String)
+    /// The face of the bot whose chat a task is, by the bot's id, before the chat's name (item 4372).
+    case bot(String)
 }
 
 enum ReferenceMarkKey: AttributedStringKey {
@@ -27,6 +30,7 @@ enum ReferenceMarkKey: AttributedStringKey {
 extension AttributeScopes {
     struct DotAttributes: AttributeScope {
         let referenceMark: ReferenceMarkKey
+        let taskRun: TaskRunKey
         let swiftUI: SwiftUIAttributes
     }
 
@@ -81,6 +85,7 @@ func answerInline(markdown: String, files: FileChips) throws -> AttributedString
     markFiles(&text, files)
     markFileLinks(&text, files)
     markLinks(&text)
+    markTaskRuns(&text)
     return text
 }
 
@@ -183,6 +188,19 @@ private func markLinks(_ text: inout AttributedString) {
     }
 }
 
+/// A task's run named by its id in the words, or alone in a code span, is marked (item 4372); the words stay as they
+/// were written.
+private func markTaskRuns(_ text: inout AttributedString) {
+    for run in text.runs.reversed() where run.link == nil {
+        let words: String = String(text[run.range].characters)
+        let isCode: Bool = run.inlinePresentationIntent?.contains(.code) == true
+        for range in runIdRanges(words).reversed() where !isCode || range == words.startIndex..<words.endIndex {
+            guard let span = attributedRange(range, in: words, run: run.range, of: text) else { continue }
+            text[span].taskRun = String(words[range])
+        }
+    }
+}
+
 /// The part of `text` that `range` of the run's words `words` is.
 private func attributedRange(_ range: Range<String.Index>, in words: String, run: Range<AttributedString.Index>, of text: AttributedString)
     -> Range<AttributedString.Index>?
@@ -209,6 +227,10 @@ struct ReferenceText: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.fetchesSiteIcons) private var fetchesSiteIcons: Bool
+    @Environment(\.namesTasks) private var namesTasks: Bool
+    @Environment(\.colorScheme) private var colorScheme: ColorScheme
+    @Environment(\.appTheme) private var theme: AppTheme
+    @Environment(\.displayScale) private var displayScale: CGFloat
     private var icons: SiteIconBook { SiteIconBook.shared }
 
     var body: some View {
@@ -220,13 +242,15 @@ struct ReferenceText: View {
     /// shows as it is. A reference's words may be several runs (a bold word inside a link, the colour steps of words
     /// fading in): its mark is drawn once, before the first of them (`markStarts`).
     private var composed: Text {
+        // Only words that name a task read the names, so a name that comes draws no other words again.
+        let words: AttributedString = namesTasks && !taskRuns(text).isEmpty ? namedTasks(text, names: TaskNameBook.shared.names) : text
         var parts: [Text] = []
-        for (run, mark) in zip(text.runs, markStarts(text)) {
+        for (run, mark) in zip(words.runs, markStarts(words)) {
             if let mark {
                 parts.append(markText(mark))
                 parts.append(Text(verbatim: referenceMarkGap))
             }
-            parts.append(Text(AttributedString(text[run.range])))
+            parts.append(Text(AttributedString(words[run.range])))
         }
         var joined: LocalizedStringKey.StringInterpolation = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: parts.count)
         for part in parts { joined.appendInterpolation(part) }
@@ -251,6 +275,9 @@ struct ReferenceText: View {
                 return Text(Image(decorative: drawn, scale: icon.scale)).baselineOffset(-side * 0.16)
             }
             return Text(decorativeSymbol("globe", side: side)).foregroundStyle(Tone.secondary).baselineOffset(-side * 0.12)
+        case .bot(let id):
+            let face: Image = botMark(id: id, look: model.look(of: id), side: side, scheme: colorScheme, theme: theme, scale: displayScale)
+            return Text(face).baselineOffset(-side * 0.15)
         }
     }
 }
@@ -279,7 +306,8 @@ func markStarts(_ text: AttributedString) -> [ReferenceMark?] {
 
 /// The marks drawn for the references of answers, by kind, name and size: each is drawn once while the app runs, not
 /// on every drawing of the words it stands in (owner 2026-11-27: scrolling a long chat stuttered; each row coming into
-/// sight drew its file and link marks anew). Template images, so one serves every colour and appearance.
+/// sight drew its file and link marks anew). Template images, so one serves every colour and appearance; a bot's face
+/// has colours of its own and is kept per appearance (`botMark`).
 @MainActor private enum DrawnMarks {
     static var images: [String: Image] = [:]
 
@@ -300,6 +328,22 @@ func markStarts(_ text: AttributedString) -> [ReferenceMark?] {
 /// image is read aloud by its name, a decorative image is not.
 @MainActor private func decorativeSymbol(_ name: String, side: CGFloat) -> Image {
     DrawnMarks.image("symbol:\(name)@\(side)") { drawSymbol(name, side: side) }
+}
+
+/// A bot's face at rest as the mark beside words (`BotFaceDrawing.mark`), a decorative picture in its own colours, drawn
+/// once for a shape and colour, a size and an appearance (`DrawnMarks`). Increase Contrast does not reach a picture
+/// drawn apart from the screen, so it wears the usual contrast's colours.
+@MainActor private func botMark(id: String, look: AgentLook?, side: CGFloat, scheme: ColorScheme, theme: AppTheme, scale: CGFloat) -> Image {
+    let (shape, colour): (BotShape, BotColour) = botLook(id: id, look: look)
+    return DrawnMarks.image("bot:\(shape.rawValue)/\(colour.rawValue)@\(side)x\(scale):\(scheme):\(theme)") {
+        let renderer = ImageRenderer(
+            content: BotFaceDrawing(id: id, look: look, size: side, pose: .rest, mark: true)
+                .environment(\.colorScheme, scheme)
+                .environment(\.appTheme, theme))
+        renderer.scale = scale
+        guard let drawn: UIImage = renderer.uiImage, let bitmap: CGImage = drawn.cgImage else { preconditionFailure("a bot's face did not draw: \(id)") }
+        return Image(decorative: bitmap, scale: drawn.scale)
+    }
 }
 
 /// An image of the app's catalog drawn as a decorative template image `side` points square.

@@ -10,6 +10,10 @@ extension EnvironmentValues {
     /// following new words, so that the row they act on stays where it is. Left to follow, the end of the page chased the
     /// growing row with a scroll on every frame of its animation, and the animation stuttered.
     @Entry var transcriptPinned: Binding<Bool>? = nil
+    /// What the owner opened to read (item 4375): the chat's own hold, the same object while the chat stands.
+    @Entry var transcriptHold: TranscriptHold? = nil
+    /// Tells the stretch around a step that the owner opened it, by its id, so that it stands alone from then on.
+    @Entry var openedSteps: OpenedSteps? = nil
     /// The chat's run at work, whose `wait_until` row has the X that ends the wait (item 2754); `nil` with none at work.
     @Entry var waitingRun: String? = nil
 }
@@ -17,6 +21,33 @@ extension EnvironmentValues {
 /// What the transcript stacks: one item, or consecutive steps (tool calls and the model's thinking) drawn as one tight
 /// block (no gap between the rows of a stretch of work; item 1769: a thought is a row of the stretch, not a block of its
 /// own).
+/// Holds the chat still while the owner reads a row they opened (item 4375). `run` is the run at work as they opened it,
+/// whose steps then do not fold away under them as it ends. Both are let go as the chat follows its end again.
+@MainActor @Observable final class TranscriptHold {
+    @ObservationIgnored private(set) var reading: Bool = false
+    /// The chat's run at work, written by its screen.
+    @ObservationIgnored var working: String?
+    private(set) var run: String?
+
+    /// The owner opened a row, or closed one.
+    func tapped(opened: Bool) {
+        reading = opened
+        if opened, let working, run != working { run = working }
+    }
+
+    func letGo() {
+        reading = false
+        if run != nil { run = nil }
+    }
+}
+
+/// The steps of a stretch the owner opened: each keeps its own row as more steps end beside it.
+@MainActor @Observable final class OpenedSteps {
+    private(set) var ids: Set<String> = []
+
+    func open(_ id: String) { ids.insert(id) }
+}
+
 enum TranscriptBlock: Identifiable {
     case item(TranscriptItem)
     case steps([TranscriptItem])
@@ -69,8 +100,9 @@ enum StepGroup: Identifiable, Equatable {
     }
 
     /// The lines of `rows`: two or more consecutive tool calls that all ended well become one line; a call at work, one
-    /// that failed and a helper's (item 3999: its row says who did what in how long) stand alone. Pure.
-    static func of(_ rows: [TranscriptItem]) -> [StepGroup] {
+    /// that failed and a helper's (item 3999: its row says who did what in how long) stand alone, and so does one the owner
+    /// opened (`alone`, by id). Pure.
+    static func of(_ rows: [TranscriptItem], alone: Set<String>) -> [StepGroup] {
         var groups: [StepGroup] = []
         var run: [ToolEntry] = []
         func flush() {
@@ -78,7 +110,7 @@ enum StepGroup: Identifiable, Equatable {
             run = []
         }
         for row in rows {
-            if case .tool(let entry) = row, entry.state == .done, entry.kind != .helper {
+            if case .tool(let entry) = row, entry.state == .done, entry.kind != .helper, !alone.contains(entry.id) {
                 run.append(entry)
             } else {
                 flush()
@@ -147,10 +179,11 @@ enum FlowPart: Identifiable, Equatable {
 /// after (item 4075); the owner's own tap on it stays while steps go on coming in.
 struct StepRun: View {
     let rows: [TranscriptItem]
+    @State private var opened: OpenedSteps = OpenedSteps()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(StepGroup.of(rows)) { group in
+            ForEach(StepGroup.of(rows, alone: opened.ids)) { group in
                 switch group {
                 case .tools(let entries): ToolGroupRow(entries: entries).id(group.id)
                 case .row(.tool(let entry)): WorkToolRow(entry: entry).id(entry.id)
@@ -159,6 +192,7 @@ struct StepRun: View {
                 }
             }
         }
+        .environment(\.openedSteps, opened)
     }
 }
 
@@ -170,12 +204,14 @@ struct ToolGroupRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.locale) private var locale: Locale
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
 
     var body: some View {
         let words: String = toolGroupWords(entries, locale: locale)
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 transcriptPinned?.wrappedValue = false
+                transcriptHold?.tapped(opened: !open)
                 open.toggle()
             } label: {
                 HStack(spacing: Space.xs) {
@@ -199,6 +235,8 @@ struct ToolGroupRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(entries, id: \.id) { entry in WorkToolRow(entry: entry) }
                 }
+                // Its rows are the group's already: one opened here takes nothing apart.
+                .environment(\.openedSteps, nil)
                 .transition(.opacity)
             } else {
                 // A folded group never hides a picture (item 3999).
@@ -221,11 +259,21 @@ func groupSymbol(_ entries: [ToolEntry]) -> String {
 struct WorkToolRow: View {
     let entry: ToolEntry
     @AppStorage(PrefKey.terminalFontSize) private var terminalSize: Double = 0
-    @State private var open: Bool = false
+    @State private var open: Bool
+    @Environment(\.openedSteps) private var openedSteps: OpenedSteps?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
     @Environment(\.waitingRun) private var waitingRun: String?
+
+    init(entry: ToolEntry) { self.init(entry: entry, startsOpen: false) }
+
+    /// `startsOpen`: the owner had opened this step before its row stood here (item 4375).
+    init(entry: ToolEntry, startsOpen: Bool) {
+        self.entry = entry
+        _open = State(initialValue: startsOpen)
+    }
 
     private var detail: String {
         [entry.args, entry.output].filter { !$0.isEmpty }.joined(separator: "\n\n")
@@ -246,6 +294,8 @@ struct WorkToolRow: View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 transcriptPinned?.wrappedValue = false
+                transcriptHold?.tapped(opened: !open)
+                openedSteps?.open(entry.id)
                 open.toggle()
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
@@ -456,6 +506,7 @@ struct WorkFoldView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.locale) private var locale: Locale
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
 
     init(fold: WorkFold, row: @escaping (TranscriptItem) -> AnyView) {
         self.fold = fold
@@ -467,6 +518,7 @@ struct WorkFoldView: View {
         VStack(alignment: .leading, spacing: 1) {
             Button {
                 transcriptPinned?.wrappedValue = false
+                transcriptHold?.tapped(opened: !open)
                 open.toggle()
             } label: {
                 HStack(spacing: Space.xs) {
@@ -667,6 +719,7 @@ struct HelperReportRow: View {
     let report: HelperReport
     let look: AgentLook?
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
     @State private var open: Bool = false
 
     var body: some View {
@@ -675,6 +728,7 @@ struct HelperReportRow: View {
             Button {
                 open.toggle()
                 transcriptPinned?.wrappedValue = false
+                transcriptHold?.tapped(opened: open)
             } label: {
                 HStack(spacing: Space.xs) {
                     if let agentId = report.agentId {
@@ -713,6 +767,7 @@ struct WorkReportRow: View {
     let report: WorkReport
     let look: AgentLook?
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
     @State private var open: Bool = false
 
     var body: some View {
@@ -721,6 +776,7 @@ struct WorkReportRow: View {
             Button {
                 open.toggle()
                 transcriptPinned?.wrappedValue = false
+                transcriptHold?.tapped(opened: open)
             } label: {
                 HStack(alignment: .center, spacing: Space.xs) {
                     if let agentId = report.agentId {
@@ -968,9 +1024,18 @@ struct StandingReactions: View {
 struct ThoughtRow: View {
     let text: String
     let live: Bool
-    @State private var open: Bool = false
+    @State private var open: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.transcriptPinned) private var transcriptPinned
+    @Environment(\.transcriptHold) private var transcriptHold: TranscriptHold?
+
+    init(text: String, live: Bool) { self.init(text: text, live: live, startsOpen: false) }
+
+    init(text: String, live: Bool, startsOpen: Bool) {
+        self.text = text
+        self.live = live
+        _open = State(initialValue: startsOpen)
+    }
 
     var body: some View {
         // The preview the folded row shows, and VoiceOver says with its name (item 4009); nothing once opened,
@@ -979,6 +1044,7 @@ struct ThoughtRow: View {
         return VStack(alignment: .leading, spacing: 0) {
             Button {
                 transcriptPinned?.wrappedValue = false
+                transcriptHold?.tapped(opened: !open)
                 open.toggle()
             } label: {
                 HStack(spacing: Space.xs) {

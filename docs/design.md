@@ -9,6 +9,8 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
   stops the run while a run works and the box is empty. One exception, for a video alone (the owner's ask of
   2026-12-24, item 4057): the card of a video an answer names has Save video, Share and ⋯ under its picture.
 - Each bot and each group chat has one chat. Start fresh leaves it for an empty one, and the old chat stays listed.
+  Its other chats that wait, work or just ended stand as branches under its row on the home, and open from its name in a
+  chat, so that going between them takes no way back.
 - Build a page from the shared parts: `SettingsScroll` and `GroupedSection` for settings, `EmptyState` for nothing to
   show. A page brings no look of its own.
 - One typing sign: the three dots (`TypingDots`). While a run works, the live line is one quiet row: the face and

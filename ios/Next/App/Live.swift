@@ -1220,7 +1220,7 @@ struct BotNewChat: View {
         guard showsMascot, team == nil, botId == dotAgentId, let botChat else { return nil }
         return MascotHead(
             name: botChat.record.name, atWork: nil, session: mascot, feed: mascotFeed, size: mascotSize, showsPlayer: false,
-            wordsSized: { _ in })
+            offersChats: botChat.offersSwitch(botChat.switchRows(in: model)), wordsSized: { _ in })
     }
 
     /// Dot's welcome stands while Dot has no chat at all (item 2185): the list is read and empty.

@@ -369,6 +369,15 @@ class ListedHelper(FrozenModel):
     created_at: float
 
 
+class RunName(FrozenModel):
+    """What a run is called where a text names it by its id (item 4372): its chat's title, and the bot whose chat it is,
+    ``None`` for Dot."""
+
+    id: str
+    title: str
+    agent: str | None
+
+
 class RunRecord(FrozenModel):
     """One run. ``effort`` is the reasoning level it was started with (``None`` for runs stored before it was kept);
     ``speed`` is ``fast`` when it was started in fast mode (item 223), which its steps on a model with fast mode use;
