@@ -170,6 +170,8 @@ def test_a_reply_names_the_agent_and_fences_what_an_untrusted_run_wrote() -> Non
     assert not trusted.is_error and trusted.text.startswith(
         "Scout (run run_2) ended as done after 3 steps.\nTwo sources."
     )
+    needing = render_reply(SCOUT, DelegateOutcome(run=_run("done", "Done."), tainted=False, needs="The key."), "abc")
+    assert "Needs from the user: The key." in needing.text and "ask_secret" in needing.text
     tainted = render_reply(SCOUT, DelegateOutcome(run=_run("failed", ""), tainted=True), "abc")
     assert (
         tainted.is_error

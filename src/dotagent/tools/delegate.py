@@ -21,6 +21,7 @@ from dotagent.agent.plan import (
 from dotagent.core.errors import ToolExecutionError, ToolInputError, ToolSteer
 from dotagent.core.text import has_verification, truncate_tail, unclosing
 from dotagent.policy.types import ActionInfo
+from dotagent.store.db import Store
 from dotagent.store.endings import ended_as, handed_back
 from dotagent.store.models import AgentRecord, EventRecord, RunMode, RunRecord
 from dotagent.tools.base import ALL_MODES, RegisteredTool, ToolArgs, ToolResult, fail, make_tool, mark_untrusted, ok
@@ -312,6 +313,26 @@ def _fence(run: RunRecord, body: str, nonce: str) -> str:
     return f'<delegate_content nonce="{nonce}" run="{run.id}">\n{safe}\n</delegate_content nonce="{nonce}">'
 
 
+# What tells the run that asked that the need it reads is its to ask for: the helper may ask the owner nothing.
+_ASK_FOR_IT: str = (
+    "\nIt could not ask the user for what it needs from them, and they have not seen it. If the work needs it, ask "
+    "now: ask_secret for a password, key or token, ask_user for the rest."
+)
+
+
+async def needs_of(store: Store, run_id: str) -> str:
+    """What the ended run ``run_id`` said only the owner can give (item 4381), empty when it said nothing."""
+    finished: EventRecord | None = await store.last_event(run_id, "run_finished")
+    needs: object = None if finished is None else finished.data.get("needs")
+    return needs.strip() if isinstance(needs, str) else ""
+
+
+def with_needs(report: str, needs: str) -> tuple[str, str]:
+    """A helper's ``report`` with what it needs from the owner under it, as it is that run's words, and the line of
+    Dot's own that goes outside any fence; the line is empty when it needs nothing."""
+    return (report, "") if not needs else (f"{report}\n\nNeeds from the user: {needs}", _ASK_FOR_IT)
+
+
 def render_outcome(outcome: DelegateOutcome, nonce: str, step: int | None, unplanned: str | None) -> ToolResult:
     """What the delegating run reads back: how the run ended, on which model, and its report, fenced when it saw
     untrusted content; with ``step``, the status proposed for the plan; with ``unplanned`` (the note of a step the
@@ -321,12 +342,12 @@ def render_outcome(outcome: DelegateOutcome, nonce: str, step: int | None, unpla
     back: bool = handed_back(run)
     ended: str = f"Delegated run {run.id} on {run.model} ended as {ended_as(run)} after {run.steps} steps."
     header: str = ended if unplanned is None else f"{unplanned}\n{ended}"
-    report: str = run.result.strip() or _NO_REPORT
+    report, ask = with_needs(run.result.strip() or _NO_REPORT, outcome.needs)
     body: str = f"{header}\n{_fence(run, report, nonce)}" if outcome.tainted else f"{header}\n{report}"
     verification: str = "" if has_verification(report) else f"\n{_NO_VERIFICATION}"
     proposed: str = "done" if run.status == "done" and not back else "failed"
     closing: str = "" if step is None else f"\nPlan step {step}: proposed status is {proposed}."
-    text: str = f"{body}{verification}{closing}"
+    text: str = f"{body}{verification}{ask}{closing}"
     # A part handed back reads as not done to the run that asked, its plan step too (item 2243).
     result: ToolResult = ok(text) if proposed == "done" else fail(text)
     return mark_untrusted(result) if outcome.tainted else result
