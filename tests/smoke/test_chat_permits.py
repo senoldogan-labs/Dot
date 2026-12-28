@@ -289,6 +289,36 @@ async def test_always_allow_on_the_card_of_a_task_started_by_voice_holds(
     ]
 
 
+async def test_a_typed_card_makes_no_voice_yes_when_its_run_hears_words_meanwhile(
+    served: tuple[Runtime, RunManager, httpx.AsyncClient],
+) -> None:
+    """Item 4368 (the review of its push): a typed task's card stands as a spoken request reaches the run. "Always
+    allow" on it answers typed steps alone, and the run's next step of the kind asks as a voice task's."""
+    runtime, manager, client = served
+    started = await client.post("/api/runs", json={"goal": "Send the five press mails", "approvals": "ask"})
+    run_id: str = started.json()["id"]
+    seen: set[str] = set()
+    typed = await _card(client, seen)
+    manager._handles[run_id].gate.spoken = True
+    given = await client.post(f"/api/approvals/{typed['id']}/decision", json={"approve": True, "remember": True})
+    assert given.status_code == 200, given.text
+    spoken = await _card(client, seen)
+    assert "press-one" in str(spoken["summary"]) and VOICE_REASON in str(spoken["summary"])
+    # A deletion's card of a voice task takes no lasting yes, whatever offers it.
+    deletion: ApprovalRecord = await runtime.store.create_approval(
+        run_id,
+        "browser_act",
+        "click 'Delete'",
+        "high",
+        {"kind": "browser_click", "flags": ["destructive"], "spoken": True},
+    )
+    refused = await client.post(f"/api/approvals/{deletion.id}/decision", json={"approve": True, "remember": True})
+    assert refused.status_code == 422, refused.text
+    await client.post(f"/api/runs/{run_id}/cancel")
+    async with asyncio.timeout(_WAIT_S):
+        await manager.wait(run_id)
+
+
 async def test_what_a_yes_of_a_voice_task_does_not_reach(
     served: tuple[Runtime, RunManager, httpx.AsyncClient],
 ) -> None:

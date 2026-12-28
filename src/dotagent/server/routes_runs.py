@@ -68,7 +68,7 @@ from dotagent.llm.router import ModelRef, offers_fast_mode, parse_model_ref
 from dotagent.llm.traits import effective_effort
 from dotagent.llm.types import Effort, ModelInfo, split_model_ref
 from dotagent.notify.owner import tell_owner
-from dotagent.policy.chat_permits import key_of_record, may_remember, voice_kind
+from dotagent.policy.chat_permits import key_of_record, may_remember, spoken_card, voice_kind
 from dotagent.proactive import INITIATIVE_SOURCE
 from dotagent.scheduler.loops import LoopRhythm, loop_goal, loop_name, loop_rhythm
 from dotagent.scheduler.plans import ScheduleRequest, create_schedule, plan_schedule
@@ -814,13 +814,11 @@ async def _decide_approval(ctx: ServerContext, approval_id: str, request: Decisi
         # this step alone.
         return await ctx.manager.decide(approval_id, True, request.by, request.note, request.proof)
     chat, kind = found
-    # Read before the answer, which may end the run (item 4368).
-    spoken: bool = ctx.manager.asks_as_spoken(record.run_id)
     decided: ApprovalRecord = await ctx.manager.decide(approval_id, True, request.by, request.note, request.proof)
     # Kept once the yes is stored, so that no step goes on a yes that was not (the pre-push review of item 866).
     if decided.status == "approved":
         await store.add_chat_permit(chat, kind, approval_id)
-        if spoken:
+        if spoken_card(record.args):
             await store.add_chat_permit(chat, voice_kind(kind), approval_id)
         log.info("chat_permit_given", approval_id=approval_id, run_id=record.run_id, tool=record.tool)
     return decided
@@ -835,7 +833,7 @@ async def _rememberable(ctx: ServerContext, record: ApprovalRecord) -> tuple[str
     flags: object = record.args.get("flags")
     listed: list[str] = [str(flag) for flag in flags] if isinstance(flags, list) else []
     step_kind: str = str(record.args.get("kind") or "")
-    source: str | None = "voice" if ctx.manager.asks_as_spoken(record.run_id) else None
+    source: str | None = "voice" if spoken_card(record.args) else None
     if record.status != "pending" or not may_remember(listed, record.severity, source, record.tool, step_kind):
         raise refused
     chat: str | None = ctx.manager.permit_chat(record.run_id)

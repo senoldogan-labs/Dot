@@ -161,9 +161,8 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertFalse(ask(of: record("m", at: 1, args: ["flags": .array([.string("financial")])]), chatRuns: []).rememberable)
         XCTAssertFalse(ask(of: record("k", at: 1, kept: 9), chatRuns: []).rememberable, "a kept step is allowed once")
         // Item 4368: in a task started by voice a message may be allowed always, a deletion never.
-        let voice: String = "click 'Go' — A task you started by voice waits for your tap on the screen before it sends"
         for (flag, holds) in [("message_send", true), ("destructive", false)] {
-            let asked: ApprovalRecord = record("v", at: 1, args: ["flags": .array([.string(flag)])], summary: voice)
+            let asked: ApprovalRecord = record("v", at: 1, args: ["flags": .array([.string(flag)]), "spoken": .bool(true)])
             XCTAssertEqual(ask(of: asked, chatRuns: []).rememberable, holds, flag)
         }
         XCTAssertTrue(ask(of: record("d", at: 1, args: ["flags": .array([.string("destructive")])]), chatRuns: []).rememberable)
