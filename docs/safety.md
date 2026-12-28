@@ -684,7 +684,7 @@ yolo and free mode are what keep runs off those files.
    the page's `https` host without `www.`, a public name on the usual port; `mail.example.com` is another site than
    `example.com`. A rule of yours that asks there still asks, and so does a run of Dot's own initiative.
    The phone asks Face ID and the Mac shows a notification first (`"site": true` with the yes, refused beside
-   `remember`), and **Settings › Access › How Dot asks › Sites where Dot asks nothing** takes it back
+   `remember`), and *Sites where Dot asks nothing* on **Settings › Access › How Dot asks** takes it back
    (`GET /api/policy/sites`, `DELETE /api/policy/sites/{site}`), from the next step on; removing a phone in Dot Pair
    takes every site back. A page of that site may be written by strangers (a comment, a message), so once the run read
    outside content the main model checks such a step against what you asked before it goes, in every mode, unless
