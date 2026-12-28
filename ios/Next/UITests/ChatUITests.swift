@@ -1942,6 +1942,18 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(submit.isEnabled)
     }
 
+    func testWorkingTaskShowsProgressAndControlsInTheChat() {
+        let app = launch("n2-task-lines", defaults: ["-DotNextBotChat", "YES", "-showMascot", "NO"])
+        let progress = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Checking your recent posts")).firstMatch
+        guard progress.waitForExistence(timeout: 10) else { return XCTFail("The task's progress belongs in the chat") }
+        progress.tap()
+        let stop = app.buttons["task.stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.textFields["composer.field"].isHittable, "the chat stays open for a reply")
+        progress.tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 3))
+    }
+
     func testArrivingAtABlockedTaskShowsItsQuestionWithoutAnotherTap() {
         for scene in ["n2-task-sheet", "n2-task-pending-sheet"] {
             let app = launch(scene, defaults: ["-DotNextBotChat", "YES", "-showMascot", "NO"])

@@ -1445,9 +1445,20 @@ struct ChatScreen: View {
                     : String(localized: "The task goes on", comment: "Chat: a message or taking back the hold let this task continue"),
                 open: nil)
         case .task(_, let line):
-            TaskLineRow(line: line) {
+            let details: () -> Void = {
                 resultTask = line.thread
                 panel = .taskResult
+            }
+            if line.phase == .working, tasksAtWork.contains(line.run) {
+                WorkingTaskRow(
+                    line: line, stopping: stoppedTasks.contains(line.run),
+                    stop: {
+                        guard tasksAtWork.contains(line.run), stoppedTasks.insert(line.run).inserted else { return }
+                        model.perform(.stop(run: line.run, thread: line.thread))
+                    }, details: details)
+                    .id(line.run)
+            } else {
+                TaskLineRow(line: line, open: details)
             }
         case .modelSwitched(_, let from, let to, let reason):
             ChatEvent(text: modelSwitchWords(from: from, to: to, reason: reason, label: model.modelLabel))
