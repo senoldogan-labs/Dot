@@ -16,6 +16,7 @@ from dotagent.agent.review import RuleDrafter, RuleWordsRequest, ToolBrief, rule
 from dotagent.config import SchedulerConfig, load_config
 from dotagent.config_edit import set_memory_setting
 from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict
+from dotagent.core.logs import get_logger
 from dotagent.core.paths import config_path
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.llm.pricing import PriceBook, tier_sizes
@@ -51,6 +52,7 @@ from dotagent.memory.service import (
 from dotagent.memory.service import (
     set_owner_lines as write_owner_lines,
 )
+from dotagent.policy.chat_permits import EVERY_CHAT, site_kind, site_of_kind
 from dotagent.policy.drafting import DraftedRule, rule_note, rule_reading
 from dotagent.proactive.brief import read_state
 from dotagent.scheduler import SCHEDULE_SOURCE
@@ -104,6 +106,7 @@ from dotagent.server.views import (
     ScheduleUpdateRequest,
     ScheduleView,
     SearchQuery,
+    SiteView,
     ThreadAutomation,
     TrashedNote,
     TrashView,
@@ -127,6 +130,8 @@ from dotagent.store.models import (
 from dotagent.store.results import RoutineResults
 from dotagent.store.stats import local_day_start
 from dotagent.tools.schedule import edited_plan
+
+log = get_logger(__name__)
 
 
 def _checked_pattern(pattern: str) -> str:
@@ -365,8 +370,33 @@ def _add_delete_rule(router: APIRouter, ctx: ServerContext) -> None:
         return await _delete_rule(ctx, rule_id, http)
 
 
+async def _open_sites(store: Store) -> list[SiteView]:
+    return [
+        SiteView(site=site, since=since)
+        for kind, since in await store.permits_of(EVERY_CHAT)
+        if (site := site_of_kind(kind)) is not None
+    ]
+
+
+def _add_open_sites(router: APIRouter, ctx: ServerContext) -> None:
+    """Register the sites the owner gave Dot a free hand on (item 4371): listing them and taking one back."""
+
+    @router.get("/policy/sites")
+    async def open_sites() -> list[SiteView]:
+        return await _open_sites(ctx.runtime.store)
+
+    @router.delete("/policy/sites/{site}")
+    async def close_site(site: str) -> list[SiteView]:
+        """Have Dot ask again on ``site``, from every run's next step; answers what is left. It narrows: one request
+        from anywhere, and a site that is not there is closed already."""
+        await ctx.runtime.store.drop_chat_permit(EVERY_CHAT, site_kind(site.lower()))
+        log.info("site_closed", site=site.lower())
+        return await _open_sites(ctx.runtime.store)
+
+
 def rules_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
+    _add_open_sites(router, ctx)
     _add_list_rules(router, ctx)
     _add_add_rule(router, ctx)
     _add_rules_usage(router, ctx)

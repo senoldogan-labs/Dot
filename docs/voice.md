@@ -58,7 +58,8 @@ it is still being written, sentence by sentence (item 4345).
 - What you say while Dot works goes to the work at hand. An answer that comes while you speak waits for you to finish.
 - The microphone hears the room, so what a call sets off waits for your tap in the chat before it sends, posts, puts
   live or deletes anything, in Yolo too. **Always allow** on its card lets that kind of step go in that chat from then
-  on, but never a deletion (item 4368, [Freedom](freedom.md)).
+  on, but never a deletion; **Everything on** the site lets every step there go (items 4368 and 4371,
+  [Freedom](freedom.md)).
 - The start of a long answer is read aloud, whole sentences up to about 600 characters, without its code and tables; the
   rest is in the chat. A question or an approval is said, and is answered in the chat after the call.
 - A photo shown with **Show Dot** goes with the next thing you say.

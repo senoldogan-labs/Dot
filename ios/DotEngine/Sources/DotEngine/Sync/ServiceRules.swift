@@ -98,6 +98,12 @@ private func webAddress(_ text: String) -> URL? {
     return url
 }
 
+/// What a site is called where the owner gives or takes back Dot's free hand on it (item 4371): a known service's name for
+/// its own address, and the address itself for any other, a part of a service's site among them, which is another site (pure).
+public func siteName(_ site: String) -> String {
+    KnownService.allCases.first { $0.domains.contains(site) }?.name ?? site
+}
+
 /// The service of the page `address` is on, or nil when it is no web address or no known service's (pure).
 public func knownService(address: String) -> KnownService? {
     guard let url: URL = webAddress(address), let host: String = url.host(percentEncoded: false) else { return nil }

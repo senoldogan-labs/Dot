@@ -68,7 +68,16 @@ from dotagent.llm.router import ModelRef, offers_fast_mode, parse_model_ref
 from dotagent.llm.traits import effective_effort
 from dotagent.llm.types import Effort, ModelInfo, split_model_ref
 from dotagent.notify.owner import tell_owner
-from dotagent.policy.chat_permits import key_of_record, may_remember, spoken_card, voice_kind
+from dotagent.policy.chat_permits import (
+    CARD_SITE,
+    EVERY_CHAT,
+    key_of_record,
+    may_open_site,
+    may_remember,
+    site_kind,
+    spoken_card,
+    voice_kind,
+)
 from dotagent.proactive import INITIATIVE_SOURCE
 from dotagent.scheduler.loops import LoopRhythm, loop_goal, loop_name, loop_rhythm
 from dotagent.scheduler.plans import ScheduleRequest, create_schedule, plan_schedule
@@ -81,6 +90,7 @@ from dotagent.server.away import mark_read, read_away, read_mark
 from dotagent.server.changes import ChangesView, chat_changes, chat_runs
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import local_hosts
+from dotagent.server.phone_changes import phone_of
 from dotagent.server.routine_results import routine_results, usage_results
 from dotagent.server.sending import accepted_send_error, send_once, settled_receipt
 from dotagent.server.stop_events import stop_channel
@@ -795,7 +805,9 @@ async def _end_run_wait(ctx: ServerContext, run_id: str) -> RunDetail:
     return await run_detail(ctx, run_id)
 
 
-async def _decide_approval(ctx: ServerContext, approval_id: str, request: DecisionRequest) -> ApprovalRecord:
+async def _decide_approval(
+    ctx: ServerContext, approval_id: str, request: DecisionRequest, phone: str | None
+) -> ApprovalRecord:
     """Decide an approval or answer a question, and remember a permit when asked."""
     store: Store = ctx.runtime.store
     if request.approve and (await store.get_approval(approval_id)).severity == SECRET_SEVERITY:
@@ -803,6 +815,8 @@ async def _decide_approval(ctx: ServerContext, approval_id: str, request: Decisi
             "a card that asks for a secret is answered with the secret, at /approvals/{id}/secret",
             {"approval_id": approval_id},
         )
+    if request.site:
+        return await _open_site(ctx, approval_id, request, phone)
     if not (request.approve and request.remember):
         return await ctx.manager.decide(
             approval_id, request.approve, request.by, request.note, request.proof, request.allow_payment
@@ -822,6 +836,49 @@ async def _decide_approval(ctx: ServerContext, approval_id: str, request: Decisi
             await store.add_chat_permit(chat, voice_kind(kind), approval_id)
         log.info("chat_permit_given", approval_id=approval_id, run_id=record.run_id, tool=record.tool)
     return decided
+
+
+async def _open_site(
+    ctx: ServerContext, approval_id: str, request: DecisionRequest, phone: str | None
+) -> ApprovalRecord:
+    """Take the owner's yes to a step on a page as a free hand on its site (item 4371). A phone's is told on the Mac
+    first, as its switch of free mode is; a notification that cannot be shown leaves the card as it was, and so does a
+    phone removed, or a card answered, while it was shown."""
+    store: Store = ctx.runtime.store
+    site: str = await _site_to_open(ctx, await store.get_approval(approval_id))
+    if phone is not None:
+        await ctx.runtime.notify(
+            f"Dot is getting a free hand on {site}",
+            f"Your phone asked for it: from then on Dot sends, posts, puts live and deletes on {site} without asking, "
+            "in every chat; a payment still waits for your yes. If this was not you, remove the phone in Dot Pair on "
+            "your Mac: that takes it back too.",
+        )
+        if ctx.phones is not None and all(paired.id != phone for paired in ctx.phones.listed()):
+            raise NotFoundError("that phone is not paired", {})
+        await _site_to_open(ctx, await store.get_approval(approval_id))
+    decided: ApprovalRecord = await ctx.manager.decide(approval_id, True, request.by, request.note, request.proof)
+    if decided.status == "approved":
+        await store.add_chat_permit(EVERY_CHAT, site_kind(site), approval_id)
+        log.info("site_opened", approval_id=approval_id, run_id=decided.run_id, site=site, phone=phone)
+    return decided
+
+
+async def _site_to_open(ctx: ServerContext, record: ApprovalRecord) -> str:
+    """The site the open card ``record`` may give a free hand on, as the gate wrote it on the card; the refusal of any
+    other card: a step on no page, one never answered so, one no longer open and one of a chat of Dot's initiative."""
+    site: object = record.args.get(CARD_SITE)
+    flags: object = record.args.get("flags")
+    listed: list[str] = [str(flag) for flag in flags] if isinstance(flags, list) else []
+    run: RunRecord = await ctx.runtime.store.get_run(record.run_id)
+    chat: str = ctx.manager.permit_chat(record.run_id) or run.thread_id
+    if (
+        not isinstance(site, str)
+        or record.status != "pending"
+        or not may_open_site(listed, record.severity, None)
+        or await ctx.runtime.store.opened_by(chat) == INITIATIVE_SOURCE
+    ):
+        raise InvalidValueError("this card can give no free hand on a site", {"approval_id": record.id})
+    return site
 
 
 async def _rememberable(ctx: ServerContext, record: ApprovalRecord) -> tuple[str, str] | None:
@@ -1196,12 +1253,13 @@ def _register_run_approvals(router: APIRouter, ctx: ServerContext) -> None:
         return await ctx.runtime.store.get_approval(approval_id)
 
     @router.post("/approvals/{approval_id}/decision")
-    async def decide_approval(approval_id: str, request: DecisionRequest) -> ApprovalRecord:
+    async def decide_approval(approval_id: str, request: DecisionRequest, http: Request) -> ApprovalRecord:
         """Decide an approval or answer a question; the answer to a question a run left carries the work on in its
         thread (see ``RunManager.decide``). A card that asks for a secret (item 857) is answered with its value through
         its own route alone: here it may only be skipped, as a yes with no value would tell the run one was given.
-        ``by`` is who decided: the pages, or the terminal of a ``dotx run`` that handed its run to the daemon."""
-        return await _decide_approval(ctx, approval_id, request)
+        ``by`` is who decided: the pages, or the terminal of a ``dotx run`` that handed its run to the daemon.
+        ``site`` gives Dot a free hand on the site the step is on (item 4371)."""
+        return await _decide_approval(ctx, approval_id, request, phone_of(http))
 
     @router.post("/approvals/{approval_id}/secret")
     async def give_secret(approval_id: str, request: SecretRequest) -> SecretGiven:

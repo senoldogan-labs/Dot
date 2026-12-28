@@ -858,6 +858,9 @@ class DecisionRequest(FrozenModel):
     note: str = Field(default="", max_length=_TEXT_CHARS)
     # With a yes, "don't ask again in this chat" (item 866): the yes holds for the step's kind in its chat.
     remember: bool = False
+    # With a yes, a free hand on the site the step is on (item 4371): every step there goes in every chat, until the
+    # owner takes it back (``DELETE /api/policy/sites/{site}``).
+    site: bool = False
     # Who decided: the pages (``ui``), or the terminal of ``dotx run`` following a run it handed to the daemon (``cli``,
     # ``agent.declined.CLI_DECIDER``), which a run of its own process records. Both are the owner's; a no from ``cli``
     # carries no words of theirs to a card that asks for a secret (``tools.meta``).
@@ -873,7 +876,16 @@ class DecisionRequest(FrozenModel):
         """Allowing a payment is a yes of the pages, with no "don't ask again" (item 2965)."""
         if self.allow_payment and not (self.approve and not self.remember and self.by == "ui"):
             raise ValueError("allowing a payment is a yes of the pages, with no 'don't ask again'")
+        if self.site and not (self.approve and not self.remember and not self.allow_payment and self.by == "ui"):
+            raise ValueError("a free hand on a site is a plain yes of the pages")
         return self
+
+
+class SiteView(FrozenModel):
+    """A site the owner gave Dot a free hand on (item 4371), and since when."""
+
+    site: str
+    since: float
 
 
 class RuleRequest(FrozenModel):

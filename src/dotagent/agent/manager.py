@@ -3464,6 +3464,9 @@ class RunManager:
         # such a run does from then on, as one a spoken request is steered into does.
         if sender.gate.spoken:
             await self._steered_by_voice(target)
+        # What a run of Dot's own initiative asks for is asked of the owner, on a site Dot has a free hand on too.
+        if sender.gate.no_free_hand:
+            target.gate.no_free_hand = True
         try:
             self.note(target.run_id, note.text, tainted, None, None)
         except RunConflict:

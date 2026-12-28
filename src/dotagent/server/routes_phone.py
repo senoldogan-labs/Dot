@@ -47,6 +47,7 @@ from dotagent.notify.private_preview import (
 )
 from dotagent.notify.settings import PushSettings, forget_push_settings, keep_push_settings, push_settings_of
 from dotagent.payments.keys import PaymentKeys
+from dotagent.policy.chat_permits import EVERY_CHAT
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import DOT_PAIR, PHONE_STATE, refuse_from_a_phone
 from dotagent.server.pairing import Attempts, PairingCode, Redeemed, new_code, redeem, shown_code, try_source
@@ -300,6 +301,9 @@ async def _remove_phone(ctx: ServerContext, phones: PairedPhones, phone_id: str)
         phone_id, (_key_step(phones, phone_id), *_kept_steps(ctx, phone_id))
     ):
         raise NotFoundError("that phone is not paired", {})
+    # A phone the owner removes may have been taken: the sites it could give Dot a free hand on ask again (item 4371).
+    for kind, _ in await ctx.runtime.store.permits_of(EVERY_CHAT):
+        await ctx.runtime.store.drop_chat_permit(EVERY_CHAT, kind)
     return Response(status_code=204)
 
 

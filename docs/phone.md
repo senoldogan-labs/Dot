@@ -940,7 +940,9 @@ The asks dock of Dot Next offers a waiting step's three choices in the open (ite
 izin ver**. Always allow stands on the card only where policy lets the step hold (never for a payment, a credential,
 a vault fill, a self-change, a typed shell command or a kept step), and its spoken label keeps the scope: steps of
 this kind go without asking in this chat, those of a task started by voice too when it is given on such a
-task's card, which has it for all but a deletion (item 4368). Folded, the dock keeps the
+task's card, which has it for all but a deletion (item 4368). On a step on a page the button opens a
+menu (item 4371): **Steps like this, in this chat**, where policy lets the step hold, and **Everything on** the site,
+which asks Face ID and is listed, with **Ask again**, under Settings › Access › How Dot asks. Folded, the dock keeps the
 mark of the service the step is on before its words (item 4369).
 **Allow all** stays in the arrow menu beside Allow once when other steps of
 the run wait. An open card has one heading, in the card
@@ -1765,7 +1767,7 @@ The card’s approval ID is the `id` in the decision routes:
 
 | `kind` | Answer |
 | ------ | ------ |
-| `approval` | `POST /api/approvals/{id}/decision` with `{"approve": true}` or `{"approve": false}`; `"note"` (text, optional), `"remember": true` (with a yes: do not ask again in this chat), `"by": "ui"` or `"cli"` are the other keys. 200, the approval as it is stored; 409 when it was answered already. |
+| `approval` | `POST /api/approvals/{id}/decision` with `{"approve": true}` or `{"approve": false}`; `"note"` (text, optional), `"remember": true` (with a yes: do not ask again in this chat), `"site": true` (with a yes alone: a free hand on the site of the step, item 4371), `"by": "ui"` or `"cli"` are the other keys. 200, the approval as it is stored; 409 when it was answered already. |
 | `question` | The same route; `"note"` carries the answer: the label of the option chosen (several joined with `"; "` when the question takes several), then what was written on a line of its own. `{"approve": false}` skips it. |
 | `secret` | `POST /api/approvals/{id}/secret` with `{"value": "<the secret>"}` (1 to 8192 characters) for a card of one field, or `{"answers": [{"name": "<NAME>", "value": "…"}]}` with every field of a card of several (item 2040; a file's field takes a key in PEM, up to 16384 characters; `{"value"}` on such a card is a 422 that says to update the app), which the daemon holds for the chat's commands for 24 hours and writes nowhere else; `{"approve": false}` on the decision route skips it (a yes there is a 422). Saving on a card a run left and went on without goes on with the work (item 4040). A card whose `args` carry `keep_max_chars` (the most characters of plain text that can be kept) also takes `"keep": true` (item 4079; a client that sees no `keep_max_chars` sends no `keep`, which an older daemon refuses): each value is then kept as the saved key of its name, and a field with `"saved": true` replaces the one saved. The answer is the approval with `not_kept`, the fields held and not kept, each `{"name", "reason": "too_long" \| "keychain"}`. |
 | `handoff` | The decision route: `{"approve": true}` says you did it and the run goes on, `{"approve": false}` skips it. |

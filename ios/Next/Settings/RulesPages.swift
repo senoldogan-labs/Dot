@@ -84,6 +84,7 @@ struct RulesPage: View {
                     }
                 }
             }
+            OpenSitesSection()
             SavedRulesSection()
         }
         .task { await load() }

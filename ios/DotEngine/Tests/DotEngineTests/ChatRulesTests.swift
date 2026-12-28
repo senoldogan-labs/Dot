@@ -17,6 +17,17 @@ final class ChatRulesTests: XCTestCase {
         }
     }
 
+    /// Item 4371: a card offers the site the Mac named on it, and one kept for later or a hand-off none.
+    func testACardOffersTheSiteTheMacNamed() {
+        let args: [String: JSONValue] = ["target": .string("https://www.linkedin.com/feed"), "site": .string("linkedin.com")]
+        XCTAssertEqual(ask(of: record("s", at: 1, args: args), chatRuns: []).site, "linkedin.com")
+        XCTAssertNil(ask(of: record("k", at: 1, args: args, kept: 9), chatRuns: []).site)
+        XCTAssertNil(ask(of: record("h", at: 1, severity: "handoff", args: args), chatRuns: []).site)
+        XCTAssertNil(ask(of: record("n", at: 1, args: ["target": .string("https://linkedin.com/")]), chatRuns: []).site)
+        XCTAssertEqual(siteName("linkedin.com"), "LinkedIn")
+        XCTAssertEqual(siteName("business.linkedin.com"), "business.linkedin.com", "a part of a site is said whole")
+    }
+
     func testDurationsAreHoursMinutesSecondsWithSecondsDroppedPastTenHours() {
         XCTAssertEqual(DurationParts.of(2475), DurationParts(hours: 0, minutes: 41, seconds: 15, showsSeconds: true))
         XCTAssertEqual(DurationParts.of(6443), DurationParts(hours: 1, minutes: 47, seconds: 23, showsSeconds: true))

@@ -9,6 +9,8 @@ struct AskDockActions {
     let decide: (_ ask: Ask, _ approve: Bool, _ note: String, _ remember: Bool) -> Void
     /// "Allow Dot to do this payment" on a hand-off's card (item 2965): Face ID, then Dot makes that one click.
     let allowPayment: (_ ask: Ask) -> Void
+    /// "Everything on LinkedIn" (item 4371): Face ID, then Dot has a free hand on the site of the ask's step.
+    let openSite: (_ ask: Ask) -> Void
     /// Opens the page of a human check for the owner, who is ready to pass it (item 4080), and shows them the Mac.
     let openCheck: (_ ask: Ask) -> Void
     /// Sends a secret to its own route; the value is held only in the field. `keep`: the Mac keeps it for later (item 4079).
@@ -462,12 +464,12 @@ struct AskCard: View {
                 HStack(spacing: Space.xs) {
                     Spacer(minLength: 0)
                     denyStep.fixedSize()
-                    if ask.rememberable { alwaysButton.fixedSize() }
+                    if ask.rememberable || ask.site != nil { alwaysButton.fixedSize() }
                     allowButton.fixedSize()
                 }
                 VStack(spacing: Space.xs) {
                     allowButton
-                    if ask.rememberable { alwaysButton }
+                    if ask.rememberable || ask.site != nil { alwaysButton }
                     denyStep
                 }
             }
@@ -815,12 +817,45 @@ struct AskCard: View {
     /// Always allow (item 3620 slice C1): the standing way as its own button, shown only where policy lets the step
     /// hold (`rememberable`); its spoken label keeps the scope the short words drop — steps of this kind go without
     /// asking in this chat (item 866).
-    private var alwaysButton: some View {
-        Button { actions.decide(ask, true, "", true) } label: {
-            Text(String(localized: "Always allow", comment: "Ask dock: allows steps of this kind in this chat without asking")).frame(maxWidth: .infinity)
+    @ViewBuilder private var alwaysButton: some View {
+        if let site = ask.site {
+            alwaysMenu(site)
+        } else {
+            Button { actions.decide(ask, true, "", true) } label: {
+                Text(String(localized: "Always allow", comment: "Ask dock: allows steps of this kind in this chat without asking")).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityLabel(String(localized: "Always allow in this chat", comment: "Ask dock: allows steps of this kind in this chat without asking"))
+            .accessibilityIdentifier("ask.always")
         }
+    }
+
+    /// Always allow for a step on a page (item 4371): how far the yes goes is picked in a menu, this kind of step in this
+    /// chat where policy lets it hold, or everything on the site in every chat, which asks Face ID.
+    private func alwaysMenu(_ site: String) -> some View {
+        Menu {
+            if ask.rememberable {
+                Button { actions.decide(ask, true, "", true) } label: {
+                    AppMenuLabel(String(localized: "Steps like this, in this chat", comment: "Ask dock menu: allows steps of this kind in this chat without asking"), systemImage: "checkmark.circle")
+                }
+            }
+            Button { actions.openSite(ask) } label: {
+                AppMenuLabel(String(localized: "Everything on \(siteName(site))", comment: "Ask dock menu: a free hand on one site, in every chat; the argument is the site"), systemImage: "globe")
+                Text(String(localized: "In every chat: sends, posts, deletes", comment: "Ask dock menu: what a free hand on a site lets Dot do there without asking"))
+            }
+            .accessibilityLabel(
+                String(
+                    localized: "Everything on \(siteName(site)), in every chat: sends, posts, deletes",
+                    comment: "VoiceOver: the ask dock menu's free hand on one site; the argument is the site"))
+        } label: {
+            HStack(spacing: Space.xs) {
+                Text(String(localized: "Always allow", comment: "Ask dock: allows steps of this kind in this chat without asking"))
+                Image(pen: "chevron.down").font(.system(.footnote, weight: .semibold)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .menuStyle(.button)
         .buttonStyle(SecondaryButtonStyle())
-        .accessibilityLabel(String(localized: "Always allow in this chat", comment: "Ask dock: allows steps of this kind in this chat without asking"))
         .accessibilityIdentifier("ask.always")
     }
 

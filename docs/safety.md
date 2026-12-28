@@ -676,6 +676,21 @@ yolo and free mode are what keep runs off those files.
    chat asks again. One given on the card of a task started by voice answers
    such tasks too, but for a deletion, whose card has no **Always allow** there; one given on a typed task's card does
    not (item 4368).
+   On the card of a step on a page the button is a menu, whose second choice is a free hand on that site (item 4371,
+   your word of 2026-12-28): Dot's steps on its pages go without asking in every chat and in a task started by voice, a
+   message, a post, a release and a deletion among them. It reaches a step of `browser_act` and `safari_act` whose every
+   element stands in a page of that site (`ActionInfo.on_site`): not one in another site's frame, a point on the page, a
+   script, an upload, a command or a connected app, and not a control whose name offers money ("Send €500"). The site is
+   the page's `https` host without `www.`, a public name on the usual port; `mail.example.com` is another site than
+   `example.com`. A rule of yours that asks there still asks, and so does a run that a run of Dot's own initiative sent
+   a note.
+   The phone asks Face ID and the Mac shows a notification first (`"site": true` with the yes, refused beside
+   `remember`), and **Settings › Access › How Dot asks › Sites where Dot asks nothing** takes it back
+   (`GET /api/policy/sites`, `DELETE /api/policy/sites/{site}`), from the next step on; removing a phone in Dot Pair
+   takes every site back. A page of that site may be written by strangers (a comment, a message), so once the run read
+   outside content the main model checks such a step against what you asked before it goes, in every mode, unless
+   `[policy] yolo_taint_check` is off. What it does not guard: a wrong judgement of that model, and a form of the site's
+   own page that sends to another.
    No rule, model or run gives one, and none is given or used for money, a
    credential, a password manager's fill, Dot's own files, a hand-off, a question of the run's, a secret's card,
    or a step of a chat Dot opened on its own initiative:

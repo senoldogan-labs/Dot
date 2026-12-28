@@ -58,6 +58,7 @@ from dotagent.core.outcomes import (
 )
 from dotagent.core.types import JsonObject
 from dotagent.desktop.remote_hold import DesktopInputPaused
+from dotagent.policy.chat_permits import names_money, web_site
 from dotagent.policy.elements import Element, StepAssessment, combine_assessments, label_asks_to_pay
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.safari.desk import PageRule, SafariNotSent
@@ -855,7 +856,7 @@ def _act_tool() -> RegisteredTool:
         async def text() -> str:
             return page_text
 
-        return await judge_batch(
+        info: ActionInfo = await judge_batch(
             BatchFacts(
                 tool=SAFARI_ACT_TOOL,
                 steps=[step for step, _ in steps],
@@ -870,6 +871,9 @@ def _act_tool() -> RegisteredTool:
             text,
             ctx,
         )
+        # Safari's page script reaches the elements of the page and of frames of its own origin alone (item 4371).
+        named: bool = all(element is not None and not names_money(element.name) for _, element, _ in judged)
+        return info.model_copy(update={"on_site": named and web_site(info.target) is not None})
 
     async def run(args: ActArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
         # What the gate counted for the call (a pace) stays counted once a step may have gone out, however the call
