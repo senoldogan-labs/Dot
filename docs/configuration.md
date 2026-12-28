@@ -105,7 +105,8 @@ Deleting a chat deletes the screenshot files that only it named and the outputs 
 from, its model and effort, how it ended, its steps, tokens and times, its schedule and agent, its tool calls and how many failed or did not parse, its stalls and compactions, and when it was
 deleted; never its goal or answer. `dotx stats`
 counts those runs beside the others, so that tidying chats does not reset what is measured. The store's hourly
-maintenance deletes forgotten notes from the trash after `[memory] trash_days` (30).
+maintenance deletes forgotten notes from the trash after `[memory] trash_days` (30), and for good the chats of code
+reviews (`dotx run --review`) that nothing touched for 7 days, unless you pinned one (item 4401): their numbers stay.
 
 At startup and hourly, the daemon removes superseded internal loop snapshots in small batches. Each run keeps the
 newest snapshot that a resumed run reads. Other old run events stay until their chats are deleted or
