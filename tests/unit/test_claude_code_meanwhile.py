@@ -1,5 +1,6 @@
 """Item 4313: the owner's message ends the reply the model writes on the plan, and nothing that may be half done."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -11,6 +12,7 @@ from tests.unit.test_claude_code_hold import _follow, _input
 from dotagent.claude_code.run import _CUT_AMISS, _MEANWHILE, _Record, _Step, _watched_call
 from dotagent.claude_code.stream import CallAnswered, Result, StepBegan, StepClosed, StepFinished
 from dotagent.llm.types import ToolCall
+from dotagent.tools.base import ok
 from dotagent.tools.meta import FinishArgs
 
 pytestmark = pytest.mark.asyncio
@@ -21,7 +23,7 @@ def _writing(**quiet: Any) -> Any:
     follow: Any = _follow()
     follow.agent.runtime.store.add_run_tokens = AsyncMock()
     follow.quiet.finished = None
-    follow.agent.run.model = "sonnet"
+    follow.agent.run.model, follow.agent.run.speed = "sonnet", "standard"
     follow.__dict__.update(interrupts=True, cuts=0, step=_Step(0.0, 0.0, 1, 0), stream=AsyncMock())
     follow.quiet.__dict__.update(quiet)
     return follow
@@ -170,3 +172,36 @@ async def test_a_message_that_comes_as_the_turn_is_ended_is_waited_for() -> None
     assert _sent(follow) == ["interrupt", f"and the tide\n\n{_MEANWHILE}"]
     assert await follow.result(_cut_turn()) is False
     assert _CUT_AMISS not in _sent(follow)
+
+
+async def test_a_fast_run_that_ends_by_its_finish_still_says_why_it_was_not_fast() -> None:
+    follow: Any = _finishing()
+    follow.agent.run.speed = "fast"
+    await follow.seen(StepClosed())
+    await follow.seen(CallAnswered())
+    assert await follow.result(Result("ses-1", True, "error_during_execution", "", "extra_usage_disabled", True))
+    assert follow.fast_off == "extra_usage_disabled"
+
+
+async def test_delegates_that_end_together_close_their_steps_one_after_the_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The plan is read and written whole: closed at once, the second write undid the first (issue #3922)."""
+    at_work: int = 0
+    most: int = 0
+
+    async def closes(agent: object, outcomes: object) -> None:
+        nonlocal at_work, most
+        at_work += 1
+        most = max(most, at_work)
+        await asyncio.sleep(0)
+        at_work -= 1
+
+    monkeypatch.setattr("dotagent.claude_code.run.close_delegated_steps", closes)
+    follow: Any = _writing()
+    outcome: Any = SimpleNamespace(result=ok("done"), action=None)
+    call: ToolCall = ToolCall(id="c1", name="delegate", arguments={"goal": "a part"})
+    record: Any = SimpleNamespace(called=lambda outcome, result: None)
+    run: AsyncMock = AsyncMock(return_value=outcome)
+    await asyncio.gather(*(_watched_call(follow.quiet, record, AsyncMock(), follow.agent, run, call) for _ in range(3)))
+    assert most == 1

@@ -285,7 +285,7 @@ _MEANWHILE: str = (
 )
 # What a finish that stands says after its result (item 4393): the program then tells its model that the user
 # interrupted it, which the chat's next message would be read after.
-_ENDED_BY_DOT: str = "Dot ends your turn here itself; the user did not interrupt you."
+_ENDED_BY_DOT: str = "If your turn is cut off after this, Dot ended it; the user did not interrupt you."
 _CUT_AMISS: str = "[system note] Your reply was cut short by mistake. Nobody asked you to stop: go on with it."
 _NOT_BEGUN: str = (
     "Not run: a message of the owner's came first. Read it, then make this call again if it is still wanted."
@@ -565,10 +565,10 @@ def _write_private(path: Path, text: str) -> Path:
 
 
 def _thinking(source: str, version: Version | None) -> tuple[str, ...]:
-    """The arguments that pass on the model's thinking, for a message of the owner's alone (item 4392): the program
+    """The arguments that pass on the model's thinking, for the owner's own message alone (item 4392): the program
     holds a step's words or call back until the thinking is summed up, half a second or so, and only the owner reads
     it."""
-    return thinking_display(version) if source in APP_MESSAGE_SOURCES else ()
+    return thinking_display(version) if source in APP_MESSAGE_SOURCES or source == CLI_SOURCE else ()
 
 
 def _finish_nudges(source: str, last_text: str, configured: int) -> int:
@@ -735,6 +735,9 @@ class _Quiet:
     # call that comes then is not begun, as the program would throw its result away half done.
     acted: bool = False
     cutting: bool = False
+    # Held while a delegate call closes its step of the plan, which is read and written whole: delegates may end
+    # together (item 4392).
+    closing_steps: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def end_text(self, answer: str) -> str:
         """What the run ends with and the chat keeps as its closing message: the answer of the finish that stands, else
@@ -809,7 +812,8 @@ async def _watched_call(
     try:
         await chat.begins(call)
         outcome: ToolOutcome = await run(call)
-        result: ToolResult = await _after_call(agent, outcome)
+        async with quiet.closing_steps:
+            result: ToolResult = await _after_call(agent, outcome)
         await chat.ended(call, result.text, result.images)
         record.called(outcome, result)
         # The model's finish, as Dot's own loop reads its own (item 1076): the run ends as it says, not "done" whatever
@@ -1441,6 +1445,9 @@ class _Follow:
         """A turn ended: the run is over once the program has taken in each message sent, whether into a turn of its own
         or folded into the one at work (one result then answers several)."""
         self.quiet.cutting = False
+        if self.agent.run.speed == "fast" and event.fast_off:
+            self.fast_off = event.fast_off
+            log.warning("claude_code_fast_mode_off", run_id=self.agent.run.id, why=event.fast_off)
         by_dot, self.turn_ended = self.turn_ended, False
         if event.cut and (by_dot or self.cuts):
             return await self._cut_turn(event, by_dot)
@@ -1467,9 +1474,6 @@ class _Follow:
                 "Claude Code answered before it said what the model has, so Dot ended the run",
                 {"run_id": self.agent.run.id},
             )
-        if self.agent.run.speed == "fast" and event.fast_off:
-            self.fast_off = event.fast_off
-            log.warning("claude_code_fast_mode_off", run_id=self.agent.run.id, why=event.fast_off)
         self.session_id = event.session_id or self.session_id
         if event.text.strip():
             self.answer = event.text.strip()

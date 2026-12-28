@@ -600,7 +600,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   Dot's own loop builds for the run, whole (item 1691: how to work and verify, the plan, how a run ends, trust and
   safety, the character, the skills listed for the chat, the team, the environment
   and what Dot knows of you; before it, a run on the plan was told 3.9 KB of its own, now about 32 KB), then what this
-  harness changes of it (the door, the tools' names, Claude Code's own tools off), passed with
+  harness changes of it (the door, Claude Code's own tools off; the tools' names are in Claude Code's own list, item 4392), passed with
   `--append-system-prompt-file` at every start, a `--resume` too, so Claude Code's compaction keeps it: a file only you
   can read in the run's private folder, removed as the run ends, since the prompt holds what Dot knows of you and the
   program's arguments are shown by `ps` to every process; Claude Code records it with the session, and a resume sends
@@ -660,8 +660,10 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   calls no tool is not a failed run, and a schedule's row says `failed`, not `done`, for one that ended so.
   The door's secret is in a file only you can read in a folder of the run's own, removed as the run ends, never in the
   program's arguments. The
-  timeline shows the model's text and thinking as they come (the summary of its thinking, which Claude Code 2.1.331 and
-  later is asked for with `--thinking-display summarized`; an older version passes on none) and each step with its
+  timeline shows the model's text as it comes and, for your own message in the app or `dotx run`, its thinking (a summary,
+  which Claude Code 2.1.331 and later is asked for with `--thinking-display summarized`; an older version passes on none).
+  The program holds a step back until the summary is written, so a schedule, a helper and a review ask for none (item
+  4392). It shows each step with its
   tools, its tokens and the plan's window; your messages reach it while it works, and Stop ends the program. Skills and
   connected apps picked in the message box come with the message as on Dot's own models (item 1022): each picked skill's
   instructions in its first message, the apps' tools through the door, and so the accounts picked, whose mail and
