@@ -78,7 +78,6 @@ _LEFT_OUT: tuple[str, ...] = (
     "policy/",
     "vault/",
     "undo/",
-    "pr_review/",
     "agent/approvals.py",
     "agent/review.py",
     "agent/gate.py",
@@ -89,8 +88,8 @@ _LEFT_OUT: tuple[str, ...] = (
     "server/routes_keys.py",
 )
 
-# The two pages whose "Settings ›" is GitHub's.
-_GITHUB_DOCS: frozenset[str] = frozenset({"operations.md", "pr-review.md"})
+# The page whose "Settings ›" is GitHub's.
+_GITHUB_DOCS: frozenset[str] = frozenset({"operations.md"})
 
 # Another app's settings, named with its owner.
 _ELSEWHERE: re.Pattern[str] = re.compile(

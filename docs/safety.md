@@ -36,10 +36,6 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   Claude Code's own clean-up does (`cleanupPeriodDays` in your Claude Code settings, 30 days by default). Dot never reads
   Claude Code's credentials or its Keychain item: it reads only which account is signed in (`~/.claude.json`'s
   `oauthAccount`, an address and an organisation).
-- **To Anthropic and GitHub: the pull request reviewer's work, once `[pr_review] enabled` ([The pull request
-  reviewer](pr-review.md), item 2428).** Each round's session of Claude Code, on your own plan, sends Anthropic the
-  pull request's description and diff and what it reads of the repository. Dot posts the findings and the `dot/review`
-  status to the repository's GitHub with your sign-in; the session itself can only read the worktree.
 - **To GitHub: a pre-push code review's findings (item 2761).** A review (`dotx run --review`) that BLOCKs with an
   Important finding is kept as an issue, or a comment on the open one of its title, of the repository it reviewed,
   through `gh` with your sign-in: its verdict, its run's id and its answer, with every secret Dot holds and every secret

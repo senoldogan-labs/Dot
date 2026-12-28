@@ -1,6 +1,7 @@
 """Claude Code as a session Dot runs (item 919): the ``claude`` program the owner installed and signed in to with their
-own plan, run without a terminal (``claude -p``) in a folder Dot gives it, its answer read as it streams. The pull
-request reviewer (:mod:`dotagent.pr_review`) and the Claude Code provider (:mod:`dotagent.llm.claude_code`) run on it.
+own plan, run without a terminal (``claude -p``) in a folder Dot gives it, its answer read as it streams. What every
+start of the program shares is here: the account, the environment and what a line of its stream says. The Claude Code
+provider (:mod:`dotagent.llm.claude_code`) runs on it.
 
 What Anthropic allows is the owner's own sign-in used through the unmodified program, and that is all this module does:
 it never reads the sign-in's token, and it takes every API key out of the program's environment, since with
@@ -12,18 +13,12 @@ The program streams JSON lines (``--output-format stream-json``): ``system``/``i
 answer, the turns, the tokens and what it would have cost on the API."""
 
 import asyncio
-import contextlib
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 
-from dotagent.core.errors import RepairError
-from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.tools.env_filter import without_secrets
-from dotagent.tools.shell import kill_group
-
-log = get_logger(__name__)
 
 # The names of the environment a session never gets: each makes ``claude`` bill an API or a cloud instead of the plan.
 _BILLING_NAMES: frozenset[str] = frozenset(
@@ -58,20 +53,8 @@ _DROPPED_NAMES: frozenset[str] = frozenset({"SSH_AUTH_SOCK", "GH_HOST", "GH_ENTE
 # The folders of Dot's own state, each pointed somewhere new for a session, so that no test it runs touches the
 # owner's Dot (CLAUDE.md: point DOT_HOME, DOT_LOG_DIR and DOT_CHROME_DIR at throwaway folders).
 SCRATCH_NAMES: tuple[str, ...] = ("DOT_HOME", "DOT_LOG_DIR", "DOT_CHROME_DIR")
-# A line of the stream may be long (a turn that read a big file): the reader takes lines up to this size.
-_LINE_LIMIT: int = 32 * 1024 * 1024
-# How long the stream is read after the program exited and its group was ended.
-_STREAM_END_S: float = 30.0
 # What is kept of what the program wrote to its error stream, for a failure's context.
 _STDERR_KEPT: int = 4000
-# The kinds of line an outcome is read from; the turns in between are the session's own.
-_KEPT_TYPES: frozenset[str] = frozenset({"system", "rate_limit_event", "result"})
-
-
-# The MCP servers a session gets: those Dot gives it, never the owner's own (``--strict-mcp-config``). Without it a
-# session took every server of the owner's Claude Code (measured 2026-11-02: their Chrome DevTools server, Claude Docs
-# and the claude.ai connectors, Gmail and Drive among them, waiting only for a sign-in).
-NO_MCP: str = '{"mcpServers":{}}'
 
 
 class ClaudeAccount(FrozenModel):
@@ -99,23 +82,6 @@ class LimitWindow(FrozenModel):
     resets_at: float | None
     # False for a window an older event recorded, which said nothing of extra usage.
     overage: bool = False
-
-
-class ClaudeOutcome(FrozenModel):
-    """What a session came to. ``ok`` is a result that is no error from a program that exited with 0; ``text`` is the
-    result's words, or why there are none."""
-
-    session_id: str | None
-    ok: bool
-    text: str
-    cost_usd: float
-    input_tokens: int
-    output_tokens: int
-    turns: int
-    denials: int
-    limit: LimitWindow | None
-    exit_code: int | None
-    timed_out: bool
 
 
 def account_of(state_text: str) -> ClaudeAccount | None:
@@ -194,10 +160,6 @@ def limit_of(info: object) -> LimitWindow | None:
     )
 
 
-def _number(value: object) -> float:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0
-
-
 def result_text(result: Mapping[str, object]) -> str:
     """The words of a ``result`` line: its answer, or, when it has none, the reasons in its ``errors``."""
     said: object = result.get("result")
@@ -207,64 +169,6 @@ def result_text(result: Mapping[str, object]) -> str:
     if not isinstance(errors, list):
         return ""
     return ", ".join(item if isinstance(item, str) else json.dumps(item, sort_keys=True) for item in errors)
-
-
-def outcome_of(lines: Iterable[str], exit_code: int | None, timed_out: bool, stderr: str) -> ClaudeOutcome:
-    """What the stream's ``lines`` say a session came to, with how the program ended. A line that is no JSON object is
-    passed over: the program may write a warning among them."""
-    session_id: str | None = None
-    limit: LimitWindow | None = None
-    result: dict[str, object] | None = None
-    for line in lines:
-        try:
-            item: object = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(item, dict):
-            continue
-        kind: object = item.get("type")
-        named: object = item.get("session_id")
-        if isinstance(named, str) and named:
-            session_id = named
-        if kind == "rate_limit_event":
-            limit = limit_of(item.get("rate_limit_info")) or limit
-        elif kind == "result":
-            result = item
-    if result is None:
-        why: str = "the session ran out of time" if timed_out else (stderr.strip() or "the session gave no result")
-        return ClaudeOutcome(
-            session_id=session_id,
-            ok=False,
-            text=why[-_STDERR_KEPT:],
-            cost_usd=0.0,
-            input_tokens=0,
-            output_tokens=0,
-            turns=0,
-            denials=0,
-            limit=limit,
-            exit_code=exit_code,
-            timed_out=timed_out,
-        )
-    usage: object = result.get("usage")
-    tokens: dict[str, object] = usage if isinstance(usage, dict) else {}
-    denied: object = result.get("permission_denials")
-    return ClaudeOutcome(
-        session_id=session_id,
-        ok=result.get("is_error") is False and exit_code == 0 and not timed_out,
-        text=result_text(result),
-        cost_usd=_number(result.get("total_cost_usd")),
-        input_tokens=int(
-            _number(tokens.get("input_tokens"))
-            + _number(tokens.get("cache_creation_input_tokens"))
-            + _number(tokens.get("cache_read_input_tokens"))
-        ),
-        output_tokens=int(_number(tokens.get("output_tokens"))),
-        turns=int(_number(result.get("num_turns"))),
-        denials=len(denied) if isinstance(denied, list) else 0,
-        limit=limit,
-        exit_code=exit_code,
-        timed_out=timed_out,
-    )
 
 
 def window_closed(window: LimitWindow) -> bool:
@@ -279,28 +183,6 @@ def window_refused(window: LimitWindow) -> bool:
     return window_closed(window) and not window.overage
 
 
-def limited(outcome: ClaudeOutcome) -> bool:
-    """Whether the plan's window refused the session (its last ``rate_limit_event`` was not *allowed*)."""
-    return outcome.limit is not None and window_refused(outcome.limit)
-
-
-async def _read_stream(stream: asyncio.StreamReader, kept: list[str]) -> None:
-    """Keep the lines of ``stream`` an outcome is read from (:data:`_KEPT_TYPES`) until it ends."""
-    while True:
-        raw: bytes = await stream.readline()
-        if not raw:
-            return
-        line: str = raw.decode("utf-8", errors="replace")
-        try:
-            item: object = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(item, dict):
-            continue
-        if item.get("type") in _KEPT_TYPES:
-            kept.append(line)
-
-
 async def read_error_tail(stream: asyncio.StreamReader) -> str:
     """Drain through EOF, keeping only the bytes needed for the last 4,000 Unicode characters."""
     # A Unicode character occupies at most four UTF-8 bytes. If the slice starts in a character,
@@ -310,63 +192,3 @@ async def read_error_tail(stream: asyncio.StreamReader) -> str:
     while chunk := await stream.read(byte_limit):
         tail = (tail + chunk)[-byte_limit:]
     return tail.decode("utf-8", errors="replace")[-_STDERR_KEPT:]
-
-
-async def run_claude(argv: Sequence[str], cwd: Path, env: Mapping[str, str], timeout_s: float) -> ClaudeOutcome:
-    """Run one session, the command ``argv``, in ``cwd`` with ``env``, at most ``timeout_s`` (then it is ended, with
-    everything it started). Raises :class:`RepairError` when the program cannot be started."""
-    binary: str = argv[0]
-    try:
-        process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-            *argv,
-            cwd=str(cwd),
-            env=dict(env),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
-            limit=_LINE_LIMIT,
-        )
-    except OSError as error:
-        raise RepairError(
-            "Claude Code could not be started: is it installed?",
-            {"binary": binary, "cwd": str(cwd), "error": str(error)},
-        ) from error
-    assert process.stdout is not None and process.stderr is not None
-    kept: list[str] = []
-    timed_out: bool = False
-    reading: asyncio.Task[None] = asyncio.create_task(_read_stream(process.stdout, kept))
-    tail: asyncio.Task[str] = asyncio.create_task(read_error_tail(process.stderr))
-    try:
-        async with asyncio.timeout(timeout_s):
-            await process.wait()
-        # What the session left behind in its group (a server, a test worker) may hold the stream open: it ends here,
-        # so that the answer already given is read rather than waited past (the ninth review).
-        kill_group(process.pid)
-        async with asyncio.timeout(_STREAM_END_S):
-            await reading
-    except TimeoutError:
-        timed_out = process.returncode is None
-        kill_group(process.pid)
-        await process.wait()
-    finally:
-        # What the session started and left behind (a server, a watcher) ends with it, whatever ended the session.
-        kill_group(process.pid)
-        if process.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                await process.wait()
-        reading.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await reading
-    stderr: str = await tail
-    outcome: ClaudeOutcome = outcome_of(kept, process.returncode, timed_out, stderr)
-    log.info(
-        "repair_claude_session",
-        session_id=outcome.session_id,
-        ok=outcome.ok,
-        turns=outcome.turns,
-        cost_usd=round(outcome.cost_usd, 4),
-        timed_out=timed_out,
-        exit_code=process.returncode,
-    )
-    return outcome

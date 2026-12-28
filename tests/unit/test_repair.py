@@ -1,5 +1,5 @@
 """The look at Dot's own problems (items 919-921, 2727), its pure parts: the book of problems, what is told of it, what
-Claude Code's stream says a session came to and the environment a session gets. The lines of the stream are those
+Claude Code's stream says of the plan's window and of a failure, and the environment a session gets. The window is one
 ``claude -p --output-format stream-json`` printed on the owner's Mac (2026-11-02), shortened."""
 
 import asyncio
@@ -17,8 +17,9 @@ from dotagent.claude_code.session import (
     ClaudeAccount,
     LimitWindow,
     account_of,
-    limited,
-    outcome_of,
+    limit_of,
+    result_text,
+    window_refused,
     worker_env,
 )
 from dotagent.events import EventBus
@@ -45,37 +46,12 @@ from dotagent.runtime import Runtime
 from dotagent.store.db import Store
 from dotagent.store.models import EventRecord
 
-_INIT: str = json.dumps({"type": "system", "subtype": "init", "session_id": "s-1", "apiKeySource": "none"})
-_WINDOW: str = json.dumps(
-    {
-        "type": "rate_limit_event",
-        "session_id": "s-1",
-        "rate_limit_info": {
-            "status": "allowed",
-            "resetsAt": 1793593200,
-            "rateLimitType": "five_hour",
-            "unifiedWindows": {"five_hour": {"utilization": 0.38, "resetsAt": 1793593200, "status": "allowed"}},
-        },
-    }
-)
-_RESULT: str = json.dumps(
-    {
-        "type": "result",
-        "subtype": "success",
-        "is_error": False,
-        "result": "Fixed.\nPR: https://github.com/senoldogann/Dot/pull/12",
-        "session_id": "s-1",
-        "total_cost_usd": 0.1093864,
-        "num_turns": 7,
-        "permission_denials": [],
-        "usage": {
-            "input_tokens": 2,
-            "cache_creation_input_tokens": 13354,
-            "cache_read_input_tokens": 11710,
-            "output_tokens": 4,
-        },
-    }
-)
+_WINDOW: dict[str, object] = {
+    "status": "allowed",
+    "resetsAt": 1793593200,
+    "rateLimitType": "five_hour",
+    "unifiedWindows": {"five_hour": {"utilization": 0.38, "resetsAt": 1793593200, "status": "allowed"}},
+}
 
 
 def test_the_account_is_read_from_the_state_of_claude_and_none_without_a_sign_in() -> None:
@@ -123,21 +99,16 @@ def test_a_session_gets_no_key_that_bills_another_than_the_plan_and_throwaway_fo
     }
 
 
-def test_the_stream_says_the_session_its_answer_its_tokens_and_the_plans_window() -> None:
-    outcome = outcome_of(["warning: not json", _INIT, _WINDOW, _RESULT], 0, False, "")
-    assert outcome.ok and outcome.session_id == "s-1" and outcome.turns == 7
-    assert outcome.text.endswith("pull/12") and outcome.input_tokens == 25066 and outcome.output_tokens == 4
-    assert outcome.limit == LimitWindow(kind="five_hour", status="allowed", utilization=0.38, resets_at=1793593200.0)
-    assert not limited(outcome)
-    refused = outcome_of(
-        [_INIT, _WINDOW.replace('"status": "allowed", "resetsAt"', '"status": "rejected", "resetsAt"')], 1, False, ""
-    )
-    assert limited(refused) and not refused.ok
-    silent = outcome_of([_INIT], None, True, "")
-    assert not silent.ok and silent.text == "the session ran out of time" and silent.session_id == "s-1"
+def test_the_stream_says_the_plans_window_and_why_a_session_failed() -> None:
+    window: LimitWindow | None = limit_of(_WINDOW)
+    assert window == LimitWindow(kind="five_hour", status="allowed", utilization=0.38, resets_at=1793593200.0)
+    assert not window_refused(window)
+    refused: LimitWindow | None = limit_of(_WINDOW | {"status": "rejected"})
+    assert refused is not None and window_refused(refused)
+    assert result_text({"type": "result", "is_error": False, "result": "Fixed."}) == "Fixed."
     # A failed session gives its reasons in ``errors``, with no ``result`` (item 3763).
-    failed: str = '{"type": "result", "is_error": true, "errors": ["No conversation found", "Stream closed"]}'
-    assert outcome_of([_INIT, failed], 1, False, "").text == "No conversation found, Stream closed"
+    failed: dict[str, object] = {"is_error": True, "errors": ["No conversation found", "Stream closed"]}
+    assert result_text(failed) == "No conversation found, Stream closed"
 
 
 def test_two_sightings_of_one_defect_are_one_problem_whatever_ids_numbers_and_paths_differ() -> None:

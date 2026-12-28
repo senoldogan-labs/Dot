@@ -1,12 +1,10 @@
-"""The run and the repair session drain an engine's errors, retaining only its diagnostic tail."""
+"""A run drains its engine's errors, retaining only the diagnostic tail."""
 
 import asyncio
-import sys
-from pathlib import Path
 
 import pytest
 
-from dotagent.claude_code.session import read_error_tail, run_claude
+from dotagent.claude_code.session import read_error_tail
 
 
 class CountedStream(asyncio.StreamReader):
@@ -38,11 +36,3 @@ async def test_error_pipe_is_drained_in_bounded_reads_and_keeps_the_last_4000_ch
     assert await read_error_tail(stream) == suffix.decode(errors="replace")
     assert not stream.chunks
     assert all(0 < n <= 65536 for n in stream.requests), stream.requests
-
-
-async def test_session_returns_exact_diagnostic_from_a_noisy_child(tmp_path: Path) -> None:
-    script = 'import sys; sys.stderr.buffer.write(b"old." * 500000 + b"END"); sys.exit(9)'
-    result = await run_claude([sys.executable, "-I", "-c", script], tmp_path, {}, 15)
-    assert not result.ok and not result.timed_out
-    assert result.exit_code == 9
-    assert result.text == ("old." * 1000 + "END")[-4000:]

@@ -14,7 +14,7 @@ from dotagent.agent.manager import THREAD_INSTRUCTION_RUNS, RunManager, agent_bo
 from dotagent.agent.owner_words import typed_words
 from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, cut_off_by, held_by_owner, origin_run
 from dotagent.agent.team_review import review_due
-from dotagent.config import PrReviewConfig, SchedulerConfig, UpdatesConfig
+from dotagent.config import SchedulerConfig, UpdatesConfig
 from dotagent.core.errors import (
     DotError,
     EmbeddingModelChangedError,
@@ -43,8 +43,6 @@ from dotagent.plugins import scout_service
 from dotagent.plugins.scout import ScoutStopped
 from dotagent.plugins.scout_types import ScoutState
 from dotagent.policy.types import ApprovalMode
-from dotagent.pr_review.daemon import daemon_pass
-from dotagent.pr_review.job import PassReport
 from dotagent.proactive.brief import BriefFiring, is_brief, nothing_to_tell, prepare, tell_brief
 from dotagent.proactive.checkin import is_checkin, prepare_checkin, tell_checkin
 from dotagent.proactive.initiative import Initiative
@@ -467,9 +465,6 @@ class Scheduler:
         # The look at Dot's own problems (items 921, 2727), timed like the plugin scout.
         self._looked_from: float = 0.0
         self._looking: asyncio.Task[bool] | None = None
-        # The local pull request reviewer (item 2428): a pass every [pr_review] interval_minutes, one at a time.
-        self._pr_reviewed_from: float = float("-inf")
-        self._pr_reviewing: asyncio.Task[None] | None = None
         # Notes that have no vector, embedded off the request path. One pass at a time.
         self._backfilling: asyncio.Task[None] | None = None
         # The main model's pass over the notes the rules gave no kind (item 1975), at most once an hour, one at a time.
@@ -603,9 +598,6 @@ class Scheduler:
         updating: asyncio.Task[None] | None = self._updating
         if updating is not None:
             updating.cancel()
-        pr_reviewing: asyncio.Task[None] | None = self._pr_reviewing
-        if pr_reviewing is not None:
-            pr_reviewing.cancel()
         await self._initiative.stop()
         loop: asyncio.Task[None] | None = self._loop
         if loop is None:
@@ -678,7 +670,6 @@ class Scheduler:
             self._maintain_store_if_due,
             self._team_review_if_due,
             self._look_if_due,
-            self._pr_review_if_due,
             self._tell_restart_waits,
             self._initiative.tick,
             self._work_orders_follow_up,
@@ -934,43 +925,6 @@ class Scheduler:
             log.exception("repair_look_crashed")
             return False
         return True
-
-    async def _pr_review_if_due(self, now: float) -> None:
-        """Start a pass of the pull request reviewer (item 2428) in a task when ``[pr_review] interval_minutes`` have
-        passed since the last one began; the daemon's scheduler alone, with ``enabled``, never while one is under way.
-        It runs while the daemon does, so while the Mac is awake. While the emergency stop is engaged none starts, and
-        one under way is cancelled, which ends its session of Claude Code."""
-        if await _emergency_stop_engaged():
-            if self._pr_reviewing is not None and not self._pr_reviewing.done():
-                self._pr_reviewing.cancel()
-                log.info("pr_review_stopped_by_emergency_stop")
-            return
-        config: PrReviewConfig = self._runtime.config.pr_review
-        if not self._daemon_jobs or not config.enabled:
-            return
-        if self._pr_reviewing is not None and not self._pr_reviewing.done():
-            return
-        if now - self._pr_reviewed_from < config.interval_minutes * 60.0:
-            return
-        self._pr_reviewed_from = now
-        self._pr_reviewing = asyncio.create_task(self._pr_review(config), name="pr-review")
-
-    async def _pr_review(self, config: PrReviewConfig) -> None:
-        """Task body of a pass of the pull request reviewer, and the one place its errors end: logged, and the next
-        pass tries again."""
-        try:
-            report: PassReport = await daemon_pass(config, self._runtime.shell_env, self._runtime.program_env)
-        except DotError as exc:
-            log.error("pr_review_pass_failed", error=exc.message, context=exc.context)
-        except Exception:
-            log.exception("pr_review_pass_crashed")
-        else:
-            log.info(
-                "pr_review_pass_done",
-                reviewed=list(report.reviewed),
-                stopped=list(report.stopped),
-                failed=list(report.failed),
-            )
 
     async def _idle_for_updates(self) -> bool:
         """Whether Dot is idle enough to update a program it runs (item 2488): no run works, none of the night's

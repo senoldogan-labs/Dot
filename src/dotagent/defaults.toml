@@ -1189,27 +1189,6 @@ least_seen = 2
 report_time = "07:00"
 canary = true
 
-[pr_review]
-# The local pull request reviewer (docs/pr-review.md, item 2428). While enabled, every interval_minutes the daemon reads
-# the open pull requests of repo (the git checkout of a GitHub repository; gh signed in) and reviews each one with a
-# commit not reviewed yet: a fresh session of Claude Code (the claude command, signed in on this Mac with your plan:
-# never an API key), at model and effort, reads REVIEW.md, the description and the diff in a clean worktree, and may
-# only read and search. Dot posts its findings as inline comments and writes the dot/review commit status: failure
-# while an Important or a security finding is open. The first full_rounds rounds of a pull request review its whole
-# diff, later ones what changed since the last; round max_rounds stops with "needs human". A session ends after
-# session_minutes; a head whose round failed max_failed_tries times waits for a new commit. Claude Code must know
-# --restricted (2.1.332 does). Off by default.
-enabled = false
-repo = ""
-interval_minutes = 10
-claude = "claude"
-model = "default"
-effort = "default"
-session_minutes = 20
-full_rounds = 3
-max_rounds = 5
-max_failed_tries = 3
-
 [apns]
 # Dot's iPhone app (docs/phone.md, item 997): the APNs key from Apple Developer › Keys that Dot signs the app's pushes
 # with (the .p8 file, kept outside Dot's home; empty: the app gets no pushes), Apple's ids of the key and of the team,
