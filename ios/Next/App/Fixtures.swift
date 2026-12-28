@@ -414,7 +414,7 @@
             case .posts:
                 "["
                     + (1...7).map { number in
-                        #"{"id":"apr_x\#(number)","run_id":"run_b","created_at":\#(number),"status":"pending","tool":"browser_act","severity":"high","summary":"click 'Post' (\#(number) of 7)","args":{"kind":"browser_click","target":"https://x.com/compose/post","flags":["public_post"]}}"#
+                        #"{"id":"apr_x\#(number)","run_id":"run_b","created_at":\#(number),"status":"pending","tool":"browser_act","severity":"high","summary":"click 'Post' (\#(number) of 7)","args":{"kind":"browser_click","target":"https://x.com/compose/post","flags":["public_post"],"site":"x.com"}}"#
                     }.joined(separator: ",")
                     + #",{"id":"apr_x8","run_id":"run_b","created_at":8,"status":"pending","tool":"browser_act","severity":"high","summary":"click 'Subscribe to Premium'","args":{"kind":"browser_click","target":"https://x.com/i/premium","flags":["financial"]}}]"#
             case .question:

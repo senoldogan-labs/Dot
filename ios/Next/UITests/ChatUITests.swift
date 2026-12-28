@@ -1840,6 +1840,15 @@ final class ChatUITests: XCTestCase {
         shot.name = "posts-card"
         shot.lifetime = .keepAlways
         add(shot)
+        // On a page's card Always allow is a menu (item 4371): this kind of step here, or everything on the site.
+        app.buttons["ask.always"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Everything on")).firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Steps like this, in this chat"].exists)
+        let always: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        always.name = "posts-always"
+        always.lifetime = .keepAlways
+        add(always)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         app.buttons["More ways to allow"].firstMatch.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Allow all")).firstMatch.waitForExistence(timeout: 3))
         // The count is the item's subtitle and, since iOS 26 keeps a menu item's subtitle out of the tree, its label too.
