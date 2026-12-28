@@ -4,7 +4,7 @@
 
 **Where the bots are.** The phone's home (**Chats**) lists Dot, your bots and your group chats together.
 **Settings › Agents** lists them too, with the work orders that wait for you, **Ready-made bots** and **Handoffs**. A
-long press on the write button of Chats offers **New bot** and **New group chat**.
+tap on the write button of Chats offers **New bot** and **New group chat**.
 
 **The instructions writer** (item 2150) writes a bot's instructions for you: **Write instructions** under the
 instructions of a new bot, or **Create** with the instructions left empty, sends the bot's name, its role line, what you
