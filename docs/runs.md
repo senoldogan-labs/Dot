@@ -1562,15 +1562,15 @@ to a run already at work in the chat. This handoff is available to delegated run
 `wait_until` (item 887, after OpenMausBot's waits) waits for something to happen, checked in code, with no model turn
 spent on the wait. It names one condition:
 
-- a command that only reads on this Mac: it holds when the command exits 0 (`test -f out/report.pdf`, `grep -q done
-  build.log`);
+- a command that only reads on this Mac: it holds when the command exits 0 (`test -f out/report.pdf`, `grep -qE
+  'done|Error' build.log`);
 - an address: it holds when the address answers 2xx or 3xx;
 - a file: it holds when the file is there.
 
 `contains` narrows each one to output, a page or a file that holds a text. The tool checks at least every `every_s`
 seconds (2 to 600, 10 by default) for up to `within_minutes` (60 at most, 10 by default), and sooner at first: the
-pause before the next check is a tenth of the time waited so far, 1 s at least and 5 s for an address (item 4092), so
-that a wait ends soon after its condition holds, whatever `every_s` was asked for. A command may run as long as the wait
+pause before the next check is a tenth of the time waited so far, 1 s at least and 5 s for an address (item 4092). For a
+file or a command it is 5 s at most, whatever `every_s` says (item 4392), so that a wait ends soon after its condition holds. A command may run as long as the wait
 has left, so `sleep 120; test -f out.zip` within 3 minutes is checked after 2 (item 2420); an address that does not answer within 60 s is a
 check that failed. It also reads `condition` as the
 command and a `timeout_s` in seconds as `within_minutes` (item 1340): the names a model on the Claude plan guesses

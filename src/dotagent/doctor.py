@@ -1091,7 +1091,7 @@ async def _machine_checks(config: AppConfig) -> list[CheckResult]:
         *await asyncio.to_thread(_local_checks),
         await _sandbox_exec_row(config),
         await _code_mode_row(config),
-        *_check_desktop(config),
+        *await asyncio.to_thread(_check_desktop, config),
         await asyncio.to_thread(_codes_row, config),
         await asyncio.to_thread(_backup_row, config),
         *await asyncio.to_thread(update_checks, config),

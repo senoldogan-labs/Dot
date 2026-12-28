@@ -222,7 +222,10 @@ class Peers:
 
 def _changed_paths(action: ActionInfo) -> tuple[str, ...]:
     """The files a call changes: a file tool's file, and those a command line changes or removes (item 305)."""
-    return (action.target,) if action.kind == "write" else action.changes
+    if action.kind == "write":
+        return (action.target,)
+    # A pattern names no file: nothing can read it again, so a refusal over it had no end (item 4392).
+    return tuple(path for path in action.changes if not any(mark in path for mark in "*?"))
 
 
 def _within(path: str, root: str) -> bool:

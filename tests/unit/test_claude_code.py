@@ -207,11 +207,11 @@ def test_the_doors_config_is_a_file_only_the_owner_reads(tmp_path: Path) -> None
 
 def test_the_prompt_is_dots_own_followed_by_what_the_harness_changes() -> None:
     """Item 1691: a run on the plan was told 3.9 KB of its own instead of the prompt Dot's own loop builds (how to work,
-    trust and safety, the plan, skills, what Dot learned). It is now that prompt whole, then the door, the tools'
-    names and what this harness changes."""
+    trust and safety, the plan, skills, what Dot learned). It is now that prompt whole, then the door and what this
+    harness changes; the tools' names are Claude Code's to list (item 4392)."""
     prompt: str = system_prompt("DOT PROMPT", DOOR, ["notify", "shell"], Path("/w"))
     assert prompt.startswith("DOT PROMPT\n\n# This run's harness\n")
-    assert f"MCP server {DOOR} (mcp__{DOOR}__<tool>): notify, shell" in prompt
+    assert f"MCP server {DOOR} (mcp__{DOOR}__<tool>). The definitions" in prompt
     assert "Dot's workspace, /w" in prompt and "Claude Code's own tools" in prompt
 
 

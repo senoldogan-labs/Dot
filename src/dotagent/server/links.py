@@ -1,6 +1,6 @@
 """Where the server is."""
 
-from dotagent.server.guard import API_ROOT
+API_ROOT: str = "/api"
 
 
 def base_url(host: str, port: int) -> str:

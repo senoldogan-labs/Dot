@@ -51,6 +51,16 @@ def test_a_file_another_run_changed_is_changed_only_after_it_is_read_again() -> 
     assert peers.conflict("run-b", "write_file", _action("write", _SHARED)) is None
 
 
+def test_a_pattern_another_run_moved_by_holds_no_file_and_a_named_one_does() -> None:
+    def moves(*paths: str) -> ActionInfo:
+        return ActionInfo(tool="shell", kind="shell", risk="low", summary="s", target="mv", flags=(), changes=paths)
+
+    peers: Peers = _two_runs()
+    peers.saw("run-a", "shell", moves(str(_WORKSPACE / "*.jpg"), _SHARED))
+    assert peers.conflict("run-b", "shell", moves(str(_WORKSPACE / "*.jpg"))) is None
+    assert peers.conflict("run-b", "shell", moves(_SHARED)) is not None
+
+
 def test_an_app_another_run_drives_is_its_own_for_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
     peers: Peers = _two_runs()
     peers.saw("run-a", "desktop_act", _action("desktop_input", "Mail"))

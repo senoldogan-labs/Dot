@@ -17,6 +17,7 @@ from dotagent.agent.loop import EMPTY_NOTE, NO_TOOL_NOTE, AgentRun, RunOutcome, 
 from dotagent.agent.plan import EMPTY_PLAN, PlanItem, PlanPayload
 from dotagent.claude_code.run import (
     _checks_owed_outcomes,
+    _finish_nudges,
     _Follow,
     _hand_back_outcome,
     _open_plan_outcome,
@@ -24,6 +25,7 @@ from dotagent.claude_code.run import (
     _Quiet,
     _Record,
     _Step,
+    _thinking,
     _turn_outcome,
     _watched_call,
 )
@@ -55,6 +57,14 @@ def test_uncalled_finish_nudges_fails_empty_replies_and_lets_plain_answers_stand
     assert uncalled_finish(None, True, 1, 2, "") == SendBack(note=EMPTY_NOTE)
     assert uncalled_finish(None, True, 2, 2, "") == empty_fail
     assert uncalled_finish(None, True, 2, 2, "Final words.") is None
+
+
+def test_only_a_reviews_words_stand_without_a_finish_and_only_the_owner_is_shown_thinking() -> None:
+    assert _finish_nudges("review", "The verdict.", 2) == 0
+    assert _finish_nudges("review", "", 2) == 2
+    assert _finish_nudges("team", "The part is done.", 2) == 2
+    assert _thinking("ui", (2, 1, 358)) == ("--thinking-display", "summarized")
+    assert _thinking("team", (2, 1, 358)) == ()
 
 
 def test_turn_outcome_reads_finish_or_falls_back_to_turn_and_run_words() -> None:

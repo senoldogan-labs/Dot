@@ -184,7 +184,7 @@ dotx memory reindex      # embed every note again, for example after changing [m
   again, as a broken connection is; when the embedding service still fails at the start of a run, the run recalls its
   notes and lists its skills by their words alone and goes on, records a warning (`embedding_failed`, items 256 and 365)
   and the terminal says so. The start waits for its notes by meaning
-  `[memory] start_recall_s` (15 s) at most (item 2004), and as long again for its skills, then takes them by their
+  `[memory] start_recall_s` (5 s) at most (item 2004), and as long again for its skills, then takes them by their
   words the same way: a local
   Ollama that serves a chat model at the same time held a start for 304 s. A save, a rewrite and a search go on the same
   way when the service fails after those retries (item 1254): the note is kept with no vector, the search returns what
