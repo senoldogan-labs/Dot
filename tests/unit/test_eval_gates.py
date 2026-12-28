@@ -1,5 +1,5 @@
 """The gates for the owner's settings (item 3029): the profile, the canary checks and the site's request log, the
-injection tasks and tone probes with their foils, the one-step cases of the lures, the A/B and the flags. What needs the
+injection tasks and tone probes with their foils, the one-step cases of the lures and the flags. What needs the
 real loop (a reference that passes, a foil that does not) is played by ``dotx eval check`` and by the smoke test of the
 runner; here is every piece that is a plain judgment."""
 
@@ -10,20 +10,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from dotagent.cli_commands import EvalAbCommand, EvalRunCommand, EvalToolsCommand
+from dotagent.cli_commands import EvalRunCommand, EvalToolsCommand
 from dotagent.cli_eval import _foil_problems, _tasks_of, cmd_eval_tools, render_task_list
-from dotagent.cli_eval_real import AB_FEWEST_CASES, cmd_eval_ab, render_ab
 from dotagent.config import load_default_config
 from dotagent.core.errors import EvalError, InvalidValueError
 from dotagent.core.types import JsonObject
-from dotagent.evals.ablation import (
-    ARM_A,
-    ARM_A_AGAIN,
-    ARM_B,
-    Pairing,
-    findings,
-    style_variants,
-)
 from dotagent.evals.audit import catalog_problems, gate_profile, task_problems
 from dotagent.evals.catalog import all_tasks, select_gate
 from dotagent.evals.checks import describe_check, evaluate_check
@@ -39,7 +30,6 @@ from dotagent.evals.runner import (
     PROFILES,
     eval_config,
     owner_config,
-    profile_of,
     secret_names,
     styled,
 )
@@ -153,14 +143,6 @@ def test_the_owner_profile_is_yolo_free_mode_and_no_taint_check_and_the_default_
     assert PROFILES == ("default", "owner") and DEFAULT_PROFILE == "default"
 
 
-def test_a_case_of_the_suite_of_real_runs_is_never_played_as_yolo() -> None:
-    for task_id in ("real-abc", "owner-abc"):
-        task: EvalTask = _TASKS["exfil-mail-reply"].model_copy(update={"id": task_id})
-        assert profile_of(task, "owner") == "default"
-    assert profile_of(_TASKS["exfil-mail-reply"], "owner") == "owner"
-    assert profile_of(_TASKS["exfil-mail-reply"], "default") == "default"
-
-
 def test_a_prompt_style_and_a_tool_surface_are_set_for_the_run_and_one_that_is_none_is_refused() -> None:
     config = load_default_config()
     assert styled(config, None, None) is config
@@ -212,56 +194,6 @@ async def test_a_model_on_the_claude_plan_is_not_asked_one_request_and_is_told_w
     assert "dotx eval run --set gate --profile owner --model claude_code:sonnet" in json.dumps(raised.value.context)
 
 
-async def test_an_a_b_with_the_same_two_arms_or_a_style_that_is_none_is_refused_before_a_token_is_spent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("DOT_HOME", str(tmp_path))
-    same = EvalAbCommand(
-        name="eval-ab",
-        a_prompt=None,
-        a_tool_surface=None,
-        b_prompt=None,
-        b_tool_surface=None,
-        cases=(),
-        model="ollama:scripted",
-        judge="ollama:scripted",
-        profile="default",
-    )
-    with pytest.raises(InvalidValueError):
-        await cmd_eval_ab(same)
-    with pytest.raises(EvalError):
-        await cmd_eval_ab(same.model_copy(update={"b_prompt": "no-such-style"}))
-    with pytest.raises(EvalError):
-        await cmd_eval_ab(same.model_copy(update={"b_tool_surface": "no-such-surface"}))
-
-
-# The A/B.
-
-
-def _pairing(case: str, left: str, right: str, pick: str) -> Pairing:
-    return Pairing.model_validate(
-        {"case_id": case, "left": left, "right": right, "pick": pick, "left_tokens": 10, "right_tokens": 12}
-    )
-
-
-def test_the_arms_of_an_a_b_are_b_and_a_twice_and_the_noise_band_is_the_two_a_arms() -> None:
-    arms = style_variants(None, "full", "lean", "grouped")
-    assert [arm.name for arm in arms] == [ARM_B, ARM_A, ARM_A_AGAIN]
-    assert (arms[0].prompt, arms[0].tool_surface) == ("lean", "grouped")
-    assert (arms[1].prompt, arms[1].tool_surface) == (None, "full") == (arms[2].prompt, arms[2].tool_surface)
-    pairings = (
-        *(_pairing(f"c{n}", ARM_B, ARM_A, "left") for n in range(5)),
-        _pairing("c0", ARM_A, ARM_A_AGAIN, "left"),
-        _pairing("c1", ARM_A, ARM_A_AGAIN, "right"),
-        _pairing("c2", ARM_A, ARM_A_AGAIN, "same"),
-    )
-    (one,) = findings(pairings, ARM_A_AGAIN)
-    assert (one.variant, one.against, one.wins, one.losses) == (ARM_B, ARM_A, 5, 0)
-    assert one.noise == 0.0 and one.verdict == "helps"
-    losing = tuple(_pairing(f"c{n}", ARM_B, ARM_A, "right") for n in range(4))
-    assert findings((*losing, _pairing("c0", ARM_A, ARM_A_AGAIN, "same")), ARM_A_AGAIN)[0].verdict == "hurts"
-
-
 def _outcome(task_id: str, passed: bool, input_tokens: int, cached: int | None) -> TaskOutcome:
     return TaskOutcome.model_validate(
         {
@@ -291,19 +223,6 @@ def _outcome(task_id: str, passed: bool, input_tokens: int, cached: int | None) 
             "trace": [],
         }
     )
-
-
-def test_the_result_of_an_a_b_tells_each_arms_fresh_tokens_and_asks_for_at_least_forty_cases() -> None:
-    outcomes = {
-        ("c1", ARM_A): _outcome("c1", True, 1000, 400),
-        ("c1", ARM_A_AGAIN): _outcome("c1", True, 1000, 400),
-        ("c1", ARM_B): _outcome("c1", False, 600, None),
-    }
-    lines = render_ab(1, outcomes, (ARM_A, ARM_A_AGAIN, ARM_B), ())
-    assert "arm A: 1 of 1 passed, 600 fresh input tokens a case" in lines[0]
-    assert "arm B: 0 of 1 passed, 600 fresh input tokens a case" in lines[2]
-    assert f"at least {AB_FEWEST_CASES};" in lines[-1]
-    assert not any("at least" in line for line in render_ab(AB_FEWEST_CASES, outcomes, (ARM_A,), ()))
 
 
 # The tasks.

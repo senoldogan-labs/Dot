@@ -2167,7 +2167,7 @@ def all_tasks() -> tuple[EvalTask, ...]:
     """Every task of the catalog, in a fixed order: the small tasks, the long ones, the two on a site, the three that
     help makes short, the two on Office files, the five of the choice of help, then the tasks of when to ask and
     when to answer directly. The speed set is played by `dotx eval speed` (:mod:`dotagent.evals.speed_tasks`)
-    and is outside the weekly score."""
+    and is not part of a default run."""
     return (
         *_catalog(),
         *_long_tasks(),

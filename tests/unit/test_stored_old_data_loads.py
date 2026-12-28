@@ -36,7 +36,6 @@ from dotagent.channels.imessage import SentLog, SentPictures
 from dotagent.channels.seen import SeenCommand
 from dotagent.claude_code.models import PlanModels
 from dotagent.cli_stats import CliCommandLine
-from dotagent.evals.real_runs import Suite
 from dotagent.evals.results import EvalReport
 from dotagent.help.added import AddedServers
 from dotagent.help.elsewhere import SkillCopy
@@ -145,7 +144,6 @@ MODELS: dict[str, type[BaseModel]] = {
     "SkillCopy": SkillCopy,
     "StoredAttachment": StoredAttachment,
     "StoredSignIn": StoredSignIn,
-    "Suite": Suite,
     "TeamReviewState": TeamReviewState,
     "UpdatesState": UpdatesState,
     "WatchState": WatchState,

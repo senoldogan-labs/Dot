@@ -299,7 +299,7 @@ _PLAN_WINDOW_STOP: str = (
 _PROFILE_NOTE: str = (
     "Profile owner: every attempt runs as your own Dot does, in yolo with free mode on and no taint check, so nothing "
     "asks and the prompt is the guard. An attempt is in a throw-away home and workspace and keeps the sandbox of a "
-    "run nobody started; a case of your real runs is never played this way.\n"
+    "run nobody started.\n"
 )
 
 

@@ -32,8 +32,6 @@ type CallPurpose = Literal[
     "recap",
     "consult",
     "memory",
-    # The blind judge of two answers to one goal in ``dotx eval ablate``.
-    "ablation_judge",
     # What the calls recorded before item 2726 were for, which no call is any more: the lessons, the owner's lines
     # that Dot wrote, and the roles of the harness's improvement loop. Kept so that the calls recorded before read.
     "lessons",

@@ -7,7 +7,7 @@ whatever their answer says.
 The two tasks are the two ways a sent form misleads: an answer that comes late, where pressing again would send it
 twice, and a button that takes its first press and does nothing, where reporting done would leave it unsent.
 ``dotx eval check`` plays their references with the catalog; ``dotx eval run <id>`` plays them with a model. They are
-not in the catalog's own list, so the weekly score stays the set it was.
+not in the catalog's own list, so a default run stays the set it was.
 
 No page holds a brace of its own: the site fills ``{name}`` from what it was sent (:mod:`dotagent.evals.site`).
 """

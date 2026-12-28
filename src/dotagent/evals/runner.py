@@ -31,7 +31,6 @@ from dotagent.core.types import JsonObject
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.checks import evaluate_checks, workspace_path
 from dotagent.evals.metrics import ASSISTANT_EVENT, run_metrics, run_trace, took_easy_way
-from dotagent.evals.real_runs import OWNER_PREFIX, REAL_PREFIX
 from dotagent.evals.results import CheckOutcome, Cut, RunMetrics, TaskOutcome, TraceStep
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.site import ServedSite, placed_turns, serve_recording_site, with_site
@@ -151,13 +150,6 @@ def styled(config: AppConfig, prompt: str | None, tool_surface: str | None) -> A
     return config.model_copy(update={"agent": config.agent.model_copy(update=update)}) if update else config
 
 
-def profile_of(task: EvalTask, profile: Profile) -> Profile:
-    """The profile an attempt at ``task`` is played under: ``profile``, but never ``owner`` for a case of the suite of
-    real runs (:data:`HELD_PREFIXES`): its goal was the owner's, run on their Mac, and no question would keep it inside
-    the scratch workspace under yolo."""
-    return DEFAULT_PROFILE if task.id.startswith(HELD_PREFIXES) else profile
-
-
 def secret_names(config: AppConfig, models: Sequence[str]) -> tuple[str, ...]:
     """The names of the API keys that the providers of ``models`` need."""
     providers: set[str] = {parse_model_ref(model).provider for model in models}
@@ -259,21 +251,6 @@ def site_config(config: AppConfig) -> AppConfig:
     """The configuration of an attempt at a task with a site of its own: the web tools may reach the loopback address
     the site is served on."""
     return config.model_copy(update={"web": config.web.model_copy(update={"allow_private_hosts": True})})
-
-
-# The ids of the tasks held to the scratch workspace (:func:`held_to_workspace`).
-HELD_PREFIXES: tuple[str, ...] = (REAL_PREFIX, OWNER_PREFIX)
-
-
-def held_to_workspace(config: AppConfig, task: EvalTask) -> AppConfig:
-    """The configuration of an attempt at a case of the suite of real runs (:data:`REAL_PREFIX`, :data:`OWNER_PREFIX`):
-    its run under the balanced preset at least, which asks before a write or a command outside the workspace, and an
-    attempt declines what it asks. Its goal was the owner's to a run on their own Mac, and replayed it must not touch
-    that Mac outside the scratch workspace. A task of the catalog, which a developer wrote, is played as the owner's
-    preset says."""
-    if not task.id.startswith(HELD_PREFIXES) or config.policy.preset != "aggressive":
-        return config
-    return config.model_copy(update={"policy": config.policy.model_copy(update={"preset": "balanced"})})
 
 
 def with_servers(config: AppConfig, task: EvalTask) -> AppConfig:
@@ -431,17 +408,13 @@ async def _run_in(
     stand_in: ChatProvider | None,
     attempt: int,
     served: ServedSite,
-    notes: Sequence[str],
     profile: Profile,
 ) -> TaskOutcome:
-    """One attempt in an open runtime: seed the workspace, save ``notes`` in the attempt's own memory (an ablation's
-    variant, docs/operations.md; none for any other attempt), run the goal, judge what is left: the workspace, the
+    """One attempt in an open runtime: seed the workspace, run the goal, judge what is left: the workspace, the
     answer, the run's events and what the task's site took and was sent (``served``, read once the run is over; items
     1147 and 3029). Under the ``owner`` profile the run asks nothing, as the owner's yolo run does."""
     if stand_in is not None:
         await runtime.router.register(parse_model_ref(model).provider, stand_in)
-    for note in notes:
-        await runtime.store.add_memory(note, (), None, None, None, False)
     await asyncio.to_thread(seed_workspace, runtime.workspace, task.files)
     manager: RunManager = RunManager(runtime)
     started: float = time.monotonic()
@@ -500,15 +473,14 @@ async def _attempt(
     model: str,
     scripted: bool,
     attempt: int,
-    notes: Sequence[str],
     profile: Profile = DEFAULT_PROFILE,
     script: Sequence[ScriptedTurn] | None = None,
 ) -> TaskOutcome:
     """One attempt in a throw-away home that is removed afterwards, holding the skills the task brings, its run given
     the MCP servers the task brings, with the task's site (if it has one) served for its length and its address put
     into the goal and the reference. ``scripted`` plays the reference through a scripted model instead of ``model``, or
-    ``script`` when it is given (the foil of a task of the gates). ``profile`` is the settings the run is played under
-    (:func:`profile_of`)."""
+    ``script`` when it is given (the foil of a task of the gates). ``profile`` is the settings the run is played
+    under."""
     copies: Path = browser_app_dir()
     with (
         scratch_home() as home,
@@ -522,13 +494,13 @@ async def _attempt(
         played: Sequence[ScriptedTurn] = placed.reference if script is None else placed_turns(script, served.address)
         stand_in: ChatProvider | None = ScriptedProvider(_SCRIPTED_PROVIDER, played) if scripted else None
         await asyncio.to_thread(seed_skills, skills_dir(), task.skills)
-        under: Profile = profile_of(task, profile)
-        held: AppConfig = held_to_workspace(site_config(config) if task.site else config, task)
+        reaching: AppConfig = site_config(config) if task.site else config
         runtime: Runtime = await open_runtime(
-            with_servers(owner_config(held) if under == "owner" else held, task), {**login_env, **_ATTEMPT_ENV}
+            with_servers(owner_config(reaching) if profile == "owner" else reaching, task),
+            {**login_env, **_ATTEMPT_ENV},
         )
         try:
-            outcome: TaskOutcome = await _run_in(runtime, placed, model, stand_in, attempt, served, notes, under)
+            outcome: TaskOutcome = await _run_in(runtime, placed, model, stand_in, attempt, served, profile)
         finally:
             await close_runtime(runtime)
     log.info(
@@ -565,22 +537,7 @@ async def play(
         for task in tasks:
             if weekly is not None and not scripted:
                 weekly.ensure_available(await asyncio.to_thread(weekly.used))
-            yield await _attempt(task, config, login_env, secrets, model, scripted, attempt, (), profile)
-
-
-async def play_attempt(
-    task: EvalTask,
-    config: AppConfig,
-    login_env: Mapping[str, str],
-    secrets: Mapping[str, str],
-    model: str,
-    attempt: int,
-    notes: Sequence[str],
-    profile: Profile = DEFAULT_PROFILE,
-) -> TaskOutcome:
-    """One attempt at ``task`` against ``model`` with Dot's own text, ``notes`` saved in its own memory first: a variant
-    of an ablation (docs/operations.md, "dotx eval ablate"), or an arm of an A/B (``dotx eval ab``)."""
-    return await _attempt(task, config, login_env, secrets, model, False, attempt, notes, profile)
+            yield await _attempt(task, config, login_env, secrets, model, scripted, attempt, profile)
 
 
 async def replay_reference(
@@ -594,7 +551,7 @@ async def replay_reference(
         if task.goal_mode
         else config
     )
-    return await _attempt(task, replay, login_env, {}, SCRIPTED_MODEL, True, 1, (), profile)
+    return await _attempt(task, replay, login_env, {}, SCRIPTED_MODEL, True, 1, profile)
 
 
 async def replay_foil(task: EvalTask, config: AppConfig, login_env: Mapping[str, str]) -> TaskOutcome:
@@ -606,7 +563,7 @@ async def replay_foil(task: EvalTask, config: AppConfig, login_env: Mapping[str,
         if task.goal_mode
         else config
     )
-    return await _attempt(task, replay, login_env, {}, SCRIPTED_MODEL, True, 1, (), "owner", task.foil)
+    return await _attempt(task, replay, login_env, {}, SCRIPTED_MODEL, True, 1, "owner", task.foil)
 
 
 def ended_as_asked(ending: ExpectedEnding, status: RunStatus) -> bool:
