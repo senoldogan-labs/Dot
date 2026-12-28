@@ -2413,7 +2413,7 @@ whose runs its list does not show at work and ends it when they are over, offers
 eight hours with its runs still at work, and draws a stale one with "Not up to date. Open Dot." and no clock (item
 3745). A change goes at most every four seconds, the latest kept, at
 priority 5; a start, a wait and an end go at once at priority 10. iOS counts only priority 10 toward its hourly budget;
-**More Frequent Updates** (Settings › Apps › Dot › Live Activities) allows the app more of them (item 4391).
+**More Frequent Updates**, on Dot's Live Activities page in iOS's own settings, allows the app more of them (item 4391).
 
 **Which pushes a phone is told.** Each event is one of three kinds, switched by `PUT /api/phone/push-settings`: `needs_you`
 (`approval_requested`, `question_left`, the end of a run that is blocked or waits on you, a schedule that did not run or was switched off, a restart
