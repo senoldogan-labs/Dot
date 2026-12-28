@@ -282,8 +282,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    sizes), the chosen root filled on a darker pill, with the round write button beside the bar; there is no Bots root. The
    middle place is no root and is never chosen: it opens the Mac's screen full screen (below), and closing it returns
    to the page and the place in it you came from. Opening it only watches; taking the mouse stays a step of its own. Chats opens
-   under Dot's mark and the word **Dot** at the left with one round glass search button at the right (items 3616 and
-   4065), which opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes
+   under the word **Dot** at the left with one round glass search button at the right (items 3616 and
+   4405), which opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes
    it (item 3804). Settings has its large title at the same place, at the left of the navigation bar's
    own row, with no empty row above it (item 3810). **Stop everything** stands under the chats of the **Working** filter,
    and at the foot of Settings at all times; it asks once and engages the Mac's emergency stop (items 3905 and 4131).
@@ -467,6 +467,8 @@ On the iPhone's Chats root the filters are glass capsule chips under the head, *
 count stands inside it when there is one (**All** lists bots and groups, so it carries none), and nowhere else on
 the page (item 3907: no pill floats over the list with the unread count), each chip is a 44 pt target, and the chips
 stand on one line that scrolls sideways when they do not all fit, never wrapping one chip onto a row of its own.
+While the search is open its own chips stand there instead, over every chat, and the filter is back once it closes (item
+4405).
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
