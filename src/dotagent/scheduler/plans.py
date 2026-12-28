@@ -26,6 +26,7 @@ from dotagent.scheduler.timing import (
     plan_cron,
     plan_timing,
 )
+from dotagent.scheduler.toward import looked_last, next_look, until_the_day
 from dotagent.scheduler.watch import forget_state, watch_sources
 from dotagent.store.db import Store
 from dotagent.store.models import DOT_AGENT_ID, ScheduleCommand, ScheduleOptions, ScheduleRecord
@@ -171,6 +172,8 @@ def _upcoming(record: ScheduleRecord, zone: ZoneInfo, now: float) -> float | Non
     """The next run that a schedule being switched on would wait for."""
     if record.cron is not None:
         return next_firing(record.cron, now, zone)
+    if record.options.toward is not None:
+        return next_look(record.options.toward, now, zone, record.id)
     if record.run_at is not None and record.run_at > now:
         return record.run_at
     return None
@@ -179,7 +182,10 @@ def _upcoming(record: ScheduleRecord, zone: ZoneInfo, now: float) -> float | Non
 def ran_once(record: ScheduleRecord) -> bool:
     """Whether ``record`` is a one-time schedule whose firing at its moment came and started its run, so that it has
     no run left (item 723): switched off by that firing, not by anyone's hand. A firing before the moment it has now
-    (it was given a new time since), one whose start failed, and one that switched it off for its failures are not."""
+    (it was given a new time since), one whose start failed, and one that switched it off for its failures are not; nor
+    is a schedule that comes back to a plan (item 4366) before its last look."""
+    if record.options.toward is not None and not looked_last(record.options.toward, record.last_run_at):
+        return False
     return (
         record.cron is None
         and not record.enabled
@@ -387,6 +393,8 @@ def schedule_timing(record: ScheduleRecord, zone: ZoneInfo) -> str:
     """When a schedule fires: its cron expression, or the one time it runs."""
     if record.cron is not None:
         return f"cron {record.cron}"
+    if record.options.toward is not None:
+        return until_the_day(record.options.toward)
     if record.run_at is not None:
         return f"once, {format_local(record.run_at, zone)}"
     raise StoreError("a schedule has neither a cron expression nor a time", {"schedule_id": record.id})

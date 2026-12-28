@@ -1676,6 +1676,9 @@ _ADDED_SCHEDULE_COLUMNS: tuple[tuple[str, str], ...] = (
     # Who wrote the goal (item 2611): NULL the owner, else a RunMade as JSON, the owner's words of the run that made it.
     # Filled once for the schedules from before (:func:`_fill_made_by_run`). Before skipped_in_row, as precheck.
     ("made_by_run", "TEXT"),
+    # The day of a plan of the owner's the schedule comes back to until the day before (item 4366); NULL for none.
+    # Before skipped_in_row, as precheck.
+    ("toward", "TEXT"),
     # The run of the schedule's last firing (item 3074), written when the run is known to the schedule; NULL before it
     # and for a firing whose run did not start. It ties the firing to its run, so that a restart settles the firing from
     # that run's committed end (:meth:`Store.schedule_last_run_id`). Before
@@ -8558,6 +8561,20 @@ class Store:
             f"SELECT * FROM memories WHERE kind IN ({marks}) AND merged_into IS NULL AND replaced_by IS NULL"
             f" ORDER BY CASE kind {order} END, updated_at DESC LIMIT ?",
             (*kinds, *kinds, limit),
+        )
+        return [_memory(row) for row in rows]
+
+    async def told_of_the_owner(self, limit: int) -> list[MemoryRecord]:
+        """What a run of a chat learned of the owner and the people around them (item 4367), the one changed last first:
+        the notes it or the owner named ``profile`` or ``people``. Like :meth:`told_rules` they lie far in meaning from
+        the requests they help with (a favourite colour from "make me a poster"), so they are handed whatever the
+        goal."""
+        rows = await self._all(
+            "SELECT memories.* FROM memories LEFT JOIN runs ON runs.id = memories.source_run"
+            " WHERE memories.kind IN ('profile', 'people') AND memories.kind_by IN ('run', 'owner')"
+            " AND memories.origin = 'chat' AND memories.merged_into IS NULL AND memories.replaced_by IS NULL"
+            " AND runs.source IS NOT ? ORDER BY memories.updated_at DESC LIMIT ?",
+            (REVIEW_RUN, limit),
         )
         return [_memory(row) for row in rows]
 

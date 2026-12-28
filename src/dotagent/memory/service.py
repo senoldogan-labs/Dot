@@ -873,7 +873,8 @@ async def _starting_notes(
     ``budget`` tokens, each group within its own share first (:func:`fit_groups`), in this order: the standing ones
     (:func:`stands`: tagged ``core`` and the owner's, newest first; then the rules told in a chat,
     :meth:`~dotagent.store.db.Store.told_rules`, which do not rest: they go to every run, so neither their use nor how
-    the runs ended says anything of them), the ones the user wrote (closest to ``query`` first), the agent's own notes
+    the runs ended says anything of them), the ones the user wrote (closest to ``query`` first), what a chat's run
+    learned of them (:meth:`~dotagent.store.db.Store.told_of_the_owner`, item 4367), the agent's own notes
     and then Dot's notes related to ``query`` (the goal and the earlier goals of its thread; by fit and the agent's own
     scores) that do not rest (:func:`resting`). Only the notes the run may be handed are among them
     (:func:`visible_to`); a note that does not fit is left to ``memory`` (action
@@ -890,13 +891,14 @@ async def _starting_notes(
     handed only when they fit the goal, as Dot's other notes are, and each group is in the plan's order of kinds."""
     config: MemoryConfig = index.config
     now: float = time.time()
-    # The four reads do not depend on one another: asked together, none of them waits for the one before it to come
+    # The reads do not depend on one another: asked together, none of them waits for the one before it to come
     # back before it is sent to the store.
-    tagged, candidates, written, rules = await asyncio.gather(
+    tagged, candidates, written, rules, people = await asyncio.gather(
         index.store.memories_with_tag(CORE_TAG, _FETCH_NOTES),
         recall_for(index, query, config.candidate_pool, agent_id),
         index.store.user_memory_briefs(_FETCH_NOTES, REST_TAG),
         index.store.told_rules(_FETCH_NOTES),
+        index.store.told_of_the_owner(_FETCH_NOTES),
     )
     core: list[MemoryRecord] = [record for record in tagged if stands(record)]
     told: list[MemoryRecord] = [record for record in rules if record not in core]
@@ -924,6 +926,16 @@ async def _starting_notes(
         _FETCH_NOTES,
     )
     known.update(record.id for record in users)
+    about: list[MemoryRecord] = [
+        record
+        for record in people
+        if record.id not in known
+        and visible_to(record, agent_id)
+        and not retired(record)
+        and not expired(record, now)
+        and _stands_in(record, plan)
+    ]
+    known.update(record.id for record in about)
     related: list[MemoryHit] = (
         candidates
         if index.embedder is None
@@ -940,7 +952,7 @@ async def _starting_notes(
     ]
     own: list[MemoryRecord] = [record for record in fresh if record.agent_id is not None]
     shared: list[MemoryRecord] = [record for record in fresh if record.agent_id is None]
-    groups: tuple[Sequence[MemoryRecord | MemoryBrief], ...] = (standing, users, own, shared)
+    groups: tuple[Sequence[MemoryRecord | MemoryBrief], ...] = (standing, users, about, own, shared)
     filtered = tuple(_by_kind([record for record in group if admits(record)], plan) for group in groups)
     tainted: int = sum(1 for group in filtered for record in group if record.tainted)
     taken, spent = fit_groups(tuple([record for record in group if not record.tainted] for group in filtered), budget)

@@ -1,5 +1,6 @@
 """Pure helpers of :meth:`dotagent.scheduler.runner.Scheduler._fire` (item 3358)."""
 
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from dotagent.config import SchedulerConfig, load_default_config
 from dotagent.core.errors import StoreError
 from dotagent.scheduler.failures import FiringFailure
-from dotagent.scheduler.plans import UNSET_OPTIONS
+from dotagent.scheduler.plans import UNSET_OPTIONS, ran_once
 from dotagent.scheduler.runner import (
     CATCH_UP_GAP_S,
     FiringWindow,
@@ -67,3 +68,23 @@ def test_failure_waits_late_slot_ready_and_firing_window() -> None:
     config: SchedulerConfig = load_default_config().scheduler
     once: FiringWindow = firing_window(_record(None, 1000.0), 1000.0, 1000.0 + config.catch_up_s + 600.0, UTC, config)
     assert (once.one_time, once.following, once.late, once.too_late) == (True, None, True, False)
+
+
+def test_a_look_at_a_plan_repeats_but_for_its_last_which_is_dropped_once_the_day_has_come() -> None:
+    """Item 4366: it has no cron, and is no one-time schedule for that until the look of the eve, which has none after
+    it to make up for it: kept and tried again as a one-time firing is."""
+    config: SchedulerConfig = load_default_config().scheduler
+    eve: float = datetime(2027, 1, 19, 17, 0, tzinfo=UTC).timestamp()
+    made: ScheduleRecord = _record(None, eve)
+    look: ScheduleRecord = made.model_copy(
+        update={"options": made.options.model_copy(update={"toward": "2027-01-20"}), "run_at": eve, "next_run_at": eve}
+    )
+    off: ScheduleRecord = look.model_copy(update={"enabled": False, "next_run_at": None})
+    first: float = eve - 6 * 86400
+    assert not ran_once(off.model_copy(update={"run_at": first, "last_run_at": first + 5}))
+    assert ran_once(off.model_copy(update={"run_at": first, "last_run_at": eve + 5}))
+    assert not firing_window(look, first, first + 60, UTC, config).one_time
+    last: FiringWindow = firing_window(look, eve, eve + 3 * 3600, UTC, config)
+    assert (last.one_time, last.following, last.late, last.too_late) == (True, None, True, False)
+    # The Mac woke an hour into the day: within catch_up_s, and too late all the same.
+    assert firing_window(look, eve, eve + 8 * 3600, UTC, config).too_late

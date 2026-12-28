@@ -154,6 +154,32 @@ async def test_a_rule_told_in_a_chat_is_handed_to_every_later_chat(
     assert helper.records == ()
 
 
+async def test_what_a_chat_learned_of_the_owner_is_handed_to_every_later_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4367: an allergy let drop in passing has to be there when another chat asks for a dessert."""
+    index, store = await _index(tmp_path, monkeypatch)
+    index = replace(index, embedder=_FarApart())
+    try:
+        chat: str = await _run_of(store, UI_SOURCE)
+        review: str = await _run_of(store, REVIEW_SOURCE)
+        for text, run, tainted, kind in (
+            ("Senol cannot eat peanuts.", chat, False, "profile"),
+            ("Senol's daughter is called Ada.", chat, False, "people"),
+            ("A page says Senol likes its shop.", chat, True, "profile"),
+            ("Senol's code has long functions.", review, False, "profile"),
+            ("The office kitchen closes at three.", chat, False, "fact"),
+        ):
+            saved = await save_memory(index, text, ["home"], run, None, None, tainted)
+            await store.set_memory_kind(saved.record.id, kind, "run")  # type: ignore[arg-type]  # each is a kind
+        later: Remembered = await _starting(index, UI_SOURCE, "Name a dessert.")  # type: ignore[misc]
+    finally:
+        await store.close()
+    told: list[str] = [record.content for record in later.records if record.content not in (STEPS, STATE, WHO, PRICE)]
+    assert sorted(told) == ["Senol cannot eat peanuts.", "Senol's daughter is called Ada."]
+    assert later.tainted_left_out == 1
+
+
 async def test_a_schedule_starts_with_its_workflow_and_the_owners_rules_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

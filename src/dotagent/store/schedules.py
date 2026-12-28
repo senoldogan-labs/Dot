@@ -84,6 +84,7 @@ def _schedule(row: aiosqlite.Row) -> ScheduleRecord:
             precheck=row["precheck"],
             watch=_watch_of(row["watch"]),
             command=command,
+            toward=row["toward"],
             made_by_run=None if row["made_by_run"] is None else _RUN_MADE.validate_json(row["made_by_run"]),
         ),
         runs_failed_in_row=row["runs_failed_in_row"],
@@ -149,6 +150,7 @@ type _OptionValues = tuple[
     str | None,
     str | None,
     str | None,
+    str | None,
 ]
 
 
@@ -156,7 +158,7 @@ def _option_values(options: ScheduleOptions) -> _OptionValues:
     """The schedule columns that hold ``options``, in the order model, effort, approvals, goal_mode, timezone,
     history_runs, same_chat, speed, stop_after_failures, notify, agent_id, skills (a JSON list, or NULL for none),
     from_outside, precheck, watch (a JSON list, or NULL for none), command (a JSON object, or NULL for none),
-    made_by_run (a JSON object, or NULL for the owner's goal)."""
+    made_by_run (a JSON object, or NULL for the owner's goal), toward."""
     goal_mode: int | None = None if options.goal_mode is None else int(options.goal_mode)
     same_chat: int | None = None if options.same_chat is None else int(options.same_chat)
     return (
@@ -177,6 +179,7 @@ def _option_values(options: ScheduleOptions) -> _OptionValues:
         dumps_compact(list(options.watch)) if options.watch else None,
         None if options.command is None else options.command.model_dump_json(),
         None if options.made_by_run is None else options.made_by_run.model_dump_json(),
+        options.toward,
     )
 
 
@@ -215,8 +218,8 @@ async def add_schedule(
     await self._db.execute(
         "INSERT INTO schedules(id, name, cron, run_at, goal, mode, enabled, created_at, last_run_at, next_run_at,"
         " thread_id, last_status, model, effort, approvals, goal_mode, timezone, history_runs, same_chat, speed,"
-        " stop_after_failures, notify, agent_id, skills, from_outside, precheck, watch, command, made_by_run)"
-        " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " stop_after_failures, notify, agent_id, skills, from_outside, precheck, watch, command, made_by_run, toward)"
+        " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             record.id,
             name,
@@ -261,7 +264,7 @@ async def update_schedule(
         "UPDATE schedules SET name = ?, cron = ?, run_at = ?, goal = ?, mode = ?, model = ?, effort = ?,"
         " approvals = ?, goal_mode = ?, timezone = ?, history_runs = ?, same_chat = ?, speed = ?,"
         " stop_after_failures = ?, notify = ?, agent_id = ?, skills = ?, from_outside = ?, precheck = ?,"
-        " watch = ?, command = ?, made_by_run = ?, enabled = ?,"
+        " watch = ?, command = ?, made_by_run = ?, toward = ?, enabled = ?,"
         " next_run_at = CASE WHEN ? = 1 AND enabled = 1 AND cron = ? AND timezone IS ? AND next_run_at IS NOT NULL"
         " THEN next_run_at ELSE ? END,"
         " runs_failed_in_row = 0, skipped_in_row = 0,"

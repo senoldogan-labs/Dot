@@ -1225,6 +1225,9 @@ class ScheduleOptions(FrozenModel):
     # The command each firing runs, with no model, in place of a run of the goal (item 2323); the goal then says what it
     # runs. None for every schedule before, and for one whose firings run a model.
     command: ScheduleCommand | None = None
+    # The day (``2027-01-20``) of a plan of the owner's that a schedule with no cron comes back to every few days until
+    # the day before (item 4366, scheduler/toward.py). None for every schedule before, and for any other.
+    toward: str | None = None
     # Who wrote the goal (item 2611): None, the owner (Settings, the phone, the API, `dotx schedule`, a loop, a taught
     # task, the brief and the check-in they switch on), whose goal its firings take as their words; a run's
     # (`schedule_create`), whose goal is Dot's wording, and whose firings take the owner's words of the run that made it
@@ -1254,6 +1257,11 @@ class ScheduleRecord(FrozenModel):
     # firing that fails to start set it to 0, and so does switching the schedule on again or changing it. 0 for every
     # schedule before the column.
     skipped_in_row: int = 0
+
+    @property
+    def repeats(self) -> bool:
+        """Whether it fires more than once: on its cron, or coming back to a plan of the owner's (item 4366)."""
+        return self.cron is not None or self.options.toward is not None
 
 
 class StepRow(FrozenModel):

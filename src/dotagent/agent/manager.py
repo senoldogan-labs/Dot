@@ -6,6 +6,7 @@ import json
 import secrets
 import sqlite3
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Coroutine, Iterator, Sequence, Set, Sized
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
@@ -84,6 +85,7 @@ from dotagent.agent.limits import over_the_hop_limit
 from dotagent.agent.loop import AgentRun, RunOpening, RunOutcome, TakenPlan, run_agent
 from dotagent.agent.loop_state import LoopState, load_loop_state
 from dotagent.agent.mode_words import resolve_mode_with_reason, resolved_mode
+from dotagent.agent.noticing import MOST_HEARD, notice, notices
 from dotagent.agent.orders import WorkDesk
 from dotagent.agent.owed import ASSESSMENT_KEY, OutcomeAssessment, assessment_of, declare_owed, owed_ending
 from dotagent.agent.owner_words import ANSWER_MARK, answer_words, lasting, said_text, typed_words, without_repeats
@@ -1126,6 +1128,9 @@ class RunManager:
         # told, by helper run id.
         self._not_resumed: dict[str, str] = {}
         self._followers: set[asyncio.Task[None]] = set()
+        # The listenings beside the owner's messages (item 4367), which outlive a run that answers in two seconds.
+        self._listening: set[asyncio.Task[None]] = set()
+        self._heard: deque[tuple[str, str]] = deque(maxlen=MOST_HEARD)
         # The task runs whose end hands their result to a chat (item 2759), and those whose result is being handed now,
         # by run id: a result is handed once.
         self._task_runs_followed: set[str] = set()
@@ -3125,6 +3130,17 @@ class RunManager:
         except asyncio.QueueShutDown as exc:
             raise RunConflict("the run is not active", {"run_id": run_id}) from exc
         mark_steered(run_id, handle.thread_id)
+        self._listen(run_id, source, (text,))
+
+    def _listen(self, run_id: str, source: str, texts: tuple[str, ...]) -> None:
+        """Listen beside the run ``run_id`` to what the owner's messages ``texts`` tell of them (item 4367)."""
+        if self._stopping or not notices(self._runtime, source):
+            return
+        task: asyncio.Task[None] = asyncio.create_task(
+            notice(self._runtime, run_id, source, texts, self._heard), name=f"notice-{run_id}"
+        )
+        self._listening.add(task)
+        task.add_done_callback(self._listening.discard)
 
     async def steer_claimed(
         self,
@@ -5760,6 +5776,8 @@ class RunManager:
         for run_id in active:
             self.end_by_emergency_stop(run_id)
         self._runtime.notes_ahead.stop_all()
+        for listening in self._listening:
+            listening.cancel()
         # What a run typed into a terminal and the program has not read yet would be typed after the stop, and what a
         # run left running there would go on (item 683).
         # The runs of other processes are stopped even when closing a terminal fails; that failure is raised after
@@ -6098,6 +6116,10 @@ class RunManager:
         await self.desk.close()
         if self._asks is not None:
             self._asks.cancel()
+        if self._listening:
+            for listening in self._listening:
+                listening.cancel()
+            await asyncio.wait(set(self._listening))
         # The releases of what the owner's input left pressed are bounded: they end on their own (item 479).
         if self._releases:
             await asyncio.wait(list(self._releases))
@@ -7953,6 +7975,8 @@ class RunManager:
             runtime.bus, runtime.store, run, None if opening.resumed is None else opening.resumed.from_run_id
         )
         await _start_side_tasks(runtime, run, side_tasks)
+        if run.parent_run_id is None:
+            self._listen(run.id, run.source, tuple(word.text for word in run.owner_words if word.kind == "typed"))
         # No run works before the saved keys' values are masked (item 4079), so that none meets one in the open.
         await runtime.saved_keys.masked()
         agent: AgentRun = AgentRun(runtime, run, gate, cancel, inbox, self, opening, len(gate.words))

@@ -770,6 +770,9 @@ def _update_plan(current: ScheduleRecord, request: ScheduleUpdateRequest) -> Sch
             precheck=precheck,
             watch=watch,
             command=command,
+            # The form has no field for it either (item 4366): a schedule that comes back to a plan goes on doing so,
+            # unless it is given a rhythm of its own.
+            toward=kept.toward if request.cron is None else None,
             # A goal the owner wrote anew is theirs; one the form sends back as it was keeps who wrote it, so that
             # saving a run's schedule for its time or its notices never makes its goal the owner's words (item
             # 2611).

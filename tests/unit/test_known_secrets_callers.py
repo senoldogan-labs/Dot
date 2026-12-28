@@ -182,6 +182,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # A step of a run that read outside content is refused for the secret it would send out of the Mac; its record
     # masks them all.
     "agent/gate.py:RunGate._refuse_carried_secret": (False, True),
+    "agent/noticing.py:_ask": (True,),
     # The words of the owner for a change of a skill: refused for a secret; the draft is written with the values masked.
 }
 

@@ -127,6 +127,7 @@ from dotagent.scheduler.timing import (
     next_firing,
 )
 from dotagent.scheduler.told import tell_schedules_changed
+from dotagent.scheduler.toward import has_come, next_look
 from dotagent.scheduler.watch import QUIET_STATUS as WATCH_QUIET_STATUS
 from dotagent.scheduler.watch import (
     Looked,
@@ -308,7 +309,10 @@ def _with_check(record: ScheduleRecord, opening: str, woken: CheckVerdict | None
 
 
 def _following(record: ScheduleRecord, now: float, zone: ZoneInfo) -> float | None:
-    """When the schedule fires after a firing at ``now``: the next cron time, or never again for a one-time schedule."""
+    """When the schedule fires after a firing at ``now``: the next cron time, the next look at the plan it comes back to
+    (item 4366), or never again for a one-time schedule."""
+    if record.options.toward is not None:
+        return next_look(record.options.toward, now, zone, record.id)
     return None if record.cron is None else next_firing(record.cron, now, zone)
 
 
@@ -361,7 +365,10 @@ def firing_window(
     """The timing of ``record``'s firing read due at ``due`` and weighed at ``now`` in ``zone``. Counting its missed
     firings can walk a long absence, so call it off the event loop (item 3734)."""
     following: float | None = _following(record, now, zone)
-    one_time: bool = record.cron is None
+    # The last look at a plan has none after it, so it is kept and tried again as a one-time firing is.
+    one_time: bool = not record.repeats or (record.options.toward is not None and following is None)
+    # A look at a plan whose day has come says nothing any more (item 4366), however short a while it waited.
+    past: bool = record.options.toward is not None and has_come(record.options.toward, now, zone)
     missed: MissedFirings = (
         MissedFirings(newest=due, older=0) if record.cron is None else newest_missed(record.cron, due, now, zone)
     )
@@ -374,7 +381,7 @@ def firing_window(
         missed=missed,
         overdue_s=overdue_s,
         late=late,
-        too_late=late and not one_time and overdue_s > config.catch_up_s,
+        too_late=past or (late and not one_time and overdue_s > config.catch_up_s),
     )
 
 
@@ -1855,7 +1862,7 @@ class Scheduler:
         # The missed firings before this one that are told: once the oldest is past the grace (item 1204); within
         # it they collapse unsaid, and the log names them either way (item 3252).
         told: int = missed if now - due > self._runtime.config.scheduler.misfire_grace_s else 0
-        one_time: bool = record.cron is None
+        one_time: bool = window.one_time
         # As the store had it when it was found due: what the claim below compares (the brief rewrites its goal).
         found: ScheduleRecord = record
         same_chat, digest = await self._history(record, zone)
@@ -2409,7 +2416,7 @@ class Scheduler:
         except NotFoundError:
             return False
         limit: int = stop_limit(record.options.stop_after_failures, self._runtime.config.scheduler.stop_after_failures)
-        if not switches_off(record.cron is not None, record.enabled, failed_in_row, limit):
+        if not switches_off(record.repeats, record.enabled, failed_in_row, limit):
             return False
         status: str = f"switched off: its last {failed_in_row} tasks failed"
         if not await store.switch_off_schedule(schedule_id, status):
