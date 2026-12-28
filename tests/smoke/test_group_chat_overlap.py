@@ -235,6 +235,47 @@ async def test_a_part_sent_twice_starts_its_agent_once(
         await _settled(runtime, thread.id)
 
 
+async def test_new_words_of_the_lead_reach_an_agent_at_work_as_a_note_with_the_leads_mark(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4406: an addition to an agent that still worked was refused as the part sent twice, though its words were
+    new. It reads them before its next step, marked as the lead is, and its one run goes on."""
+    monkeypatch.setattr("dotagent.agent.manager.GROUP_REPORT_GRACE_S", 0.05)
+    tainted: str = "while [ ! -f tainted ]; do sleep 0.05; done"
+    more: dict[str, object] = {"agent": "Scout", "message": "Take the numbers of 2026."}
+    cast: _Cast = _Cast(
+        lead=[
+            ScriptedTurn(text="", calls=(_send("Scout"),)),
+            _turn("shell", {"command": tainted}),
+            _turn("message_agent", more),
+            _finish("Sent."),
+            _finish("Summary."),
+        ],
+        members={"Scout": _member("Scout")},
+    )
+    async with _session(login_env, cast) as (runtime, manager):
+        thread, _ = await _team_chat(runtime)
+        lead: RunRecord = await _lead(manager, thread)
+
+        async def sent() -> bool:
+            return len(await _results(runtime, lead.id)) == 1
+
+        await _until(sent, "the first part was sent")
+        manager._handles[lead.id].gate.taint()
+        await asyncio.to_thread((workspace_dir() / "tainted").touch)
+        await asyncio.wait_for(manager.wait(lead.id), WAIT_S)
+        results: list[str] = await _results(runtime, lead.id)
+        assert results[1].startswith("Delivered to Scout, who still works and reads it before its next step."), results
+        (scout,) = await _members(runtime, lead)
+        _let_them_end()
+        await _settled(runtime, thread.id)
+        (note,) = await runtime.store.events_of_kind(scout.id, "steer", 5)
+        said: str = str(note.data["text"])
+        assert said.startswith("[group chat] Dot, who leads this group, wrote to you while you work.")
+        assert "Take the numbers of 2026." in said and "neither the owner nor Dot" not in said
+        assert (note.data["of_peer"], note.data["vouches"], note.data["tainted"]) == (True, False, True)
+
+
 async def test_the_owners_stop_of_the_chat_ends_the_agents_the_lead_left_at_work(login_env: dict[str, str]) -> None:
     """The lead ends done with its agents at work; Stop on the chat ends every one of them, and none reports."""
     cast: _Cast = _Cast(

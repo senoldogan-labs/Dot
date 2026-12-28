@@ -44,7 +44,7 @@ from dotagent.agent.command_run import run_command_firing
 from dotagent.agent.first_text import measures_first_text, record_first_text
 from dotagent.agent.first_words import tell_first_words, tells_first_words
 from dotagent.agent.gate import HANDBACK_EVENT, TAINT_EVENTS, TAKEOVER_EVENT, RunGate, tainted_after
-from dotagent.agent.group_talk import PeerLedger, answer_note, is_chatter, message_note
+from dotagent.agent.group_talk import PeerLedger, answer_note, is_chatter, lead_note, message_note
 from dotagent.agent.held_notes import dismiss_held_note, save_held_note
 from dotagent.agent.held_secrets import SECRET_SEVERITY, card_names, grant_sign_in, sign_in_key
 from dotagent.agent.helper_reports import (
@@ -63,6 +63,7 @@ from dotagent.agent.helper_reports import (
     report_in,
     reports_as_agent,
     unread_reports,
+    works_on_note,
 )
 from dotagent.agent.helpers import MODEL_SWITCHED_EVENT
 from dotagent.agent.human_checks import CheckToPass, check_of, ready_text
@@ -2344,10 +2345,11 @@ class RunManager:
         The delegated run starts as untrusted as its parent is, can do no more than its parent (a research run only
         delegates research) and cannot delegate again. It answers the policy's questions the way its parent does and
         takes the parent's instructions as its own; the parent checks its result, so goal mode is not applied to it
-        again. It is stopped when the waiting caller is cancelled, and the cancellation goes on once its end is stored,
-        so that the end of a run is stored after the ends of the runs it delegated (item 197). A run of one of the
-        owner's agents delegates helpers that carry its id and are bound as it is (item 553). With ``agent_id`` (item
-        87, a message to an agent) the run is the agent's: its source is ``team``, it carries the agent's id, the
+        again. It is stopped when the waiting caller is cancelled because the parent was stopped or has ended, and the
+        cancellation goes on once its end is stored, so that the end of a run is stored after the ends of the runs it
+        delegated (item 197); when only the call was cut, a detachable one works on (:meth:`_after_cut`). A run of one
+        of the owner's agents delegates helpers that carry its id and are bound as it is (item 553). With ``agent_id``
+        (item 87, a message to an agent) the run is the agent's: its source is ``team``, it carries the agent's id, the
         agent's own effort bounds it where the agent names it. Otherwise the helper runs on the model chosen
         for the part, else the parent's, and inherits the parent's effort. It
         answers the policy's questions the stricter way of the agent's and the parent's (item 135). A delegated run
@@ -2391,11 +2393,9 @@ class RunManager:
             if not released:
                 await handle.finished.wait()
         except asyncio.CancelledError:
-            if handle.run_id in self._handles:
-                self.cancel(handle.run_id)
-            # The page of the run that waits reads its events up to its own end: the delegated run's end is
-            # stored first.
-            await uncancelled(handle.finished.wait())
+            await uncancelled(
+                self._after_cut(handle, parent, agent, plan_step) if detachable else self._stop_and_wait(handle)
+            )
             raise
         if released:
             return await self._detach(handle, parent, plan_step, not wait)
@@ -2408,6 +2408,47 @@ class RunManager:
             )
         needs: str = await needs_of(self._runtime.store, child.id)
         return DelegateOutcome(run=child, tainted=handle.gate.tainted, needs=needs)
+
+    async def _after_cut(
+        self, helper: RunHandle, parent: RunRecord, agent: AgentRecord | None, plan_step: int | None
+    ) -> None:
+        """The detachable call that waited for ``helper`` was cut. When the run that made it goes on (the call met its
+        time limit, or the program that drives the run was cut and is started again), the helper works on and that run
+        is told so in one note (item 4406): 4 helpers and 2.7 hours of their work were lost in 30 days. A run that was
+        stopped or has ended, a daemon that stops and a command whose helpers end with it stop the helper, as does a
+        chat with no room for one more. The page of the run that waits reads its events up to its own end: the end of a
+        helper stopped here is stored first."""
+        asking: RunHandle | None = self._handles.get(parent.id)
+        if asking is None or asking.cancel.is_set() or self._stopping or self._leaves_queues:
+            await self._stop_and_wait(helper)
+            return
+        try:
+            await self._detach(helper, parent, plan_step, False)
+            # One that ended meanwhile reports by itself.
+            if not handle_ended(helper):
+                asking.inbox.put_nowait(works_on_note(helper.run_id, agent, plan_step))
+        except asyncio.QueueShutDown:
+            await self._stop_detached(
+                parent.id, [one for one in self._detached.values() if one.helper_run_id == helper.run_id]
+            )
+        except (DotError, sqlite3.Error, OSError) as error:
+            # No room in the chat, or the store cannot keep it: the helper was stopped (:meth:`_detach`).
+            log.error("cut_helper_not_left_at_work", run_id=helper.run_id, parent_run_id=parent.id, error=str(error))
+
+    async def _stop_and_wait(self, helper: RunHandle) -> None:
+        """Stop ``helper`` unless it has ended, and wait until its end is stored."""
+        if helper.run_id in self._handles:
+            self.cancel(helper.run_id)
+        await helper.finished.wait()
+
+    async def _stop_untold(self, parent_run_id: str, unread: Sequence[UserInput]) -> None:
+        """Stop the helpers of cut calls that the run ``parent_run_id``, which ends, never read to be at work (its
+        ``unread`` notes): it ended while the call was still open, with an answer that does not wait for them, and
+        nobody would want their reports (item 4406)."""
+        untold: set[str | None] = {sent.works_on for sent in unread}
+        await self._stop_detached(
+            parent_run_id, [one for one in self._detached.values() if one.helper_run_id in untold]
+        )
 
     async def _released_before_end(self, helper: RunHandle, parent_run_id: str, wait: bool) -> bool:
         """Whether the wait for ``helper`` is given up before it ends (item 1351): it was asked not to wait, or a
@@ -2459,8 +2500,7 @@ class RunManager:
         try:
             self._refuse_without_room(parent)
         except RunConflict:
-            self.cancel(helper.run_id)
-            await uncancelled(helper.finished.wait())
+            await uncancelled(self._stop_and_wait(helper))
             raise
         entry: DetachedHelper = DetachedHelper(
             helper_run_id=helper.run_id,
@@ -2494,9 +2534,7 @@ class RunManager:
             await keep_detached(self._runtime.store, entry)
         except Exception:
             self._detached.pop(helper.run_id, None)
-            if helper.run_id in self._handles:
-                self.cancel(helper.run_id)
-            await helper.finished.wait()
+            await self._stop_and_wait(helper)
             raise
         follower: asyncio.Task[None] = asyncio.create_task(
             self._follow_helper(helper, entry), name=f"follow-{helper.run_id}"
@@ -2626,14 +2664,29 @@ class RunManager:
         """The names of the agents of ``entry``'s chat, other than the one that reported, whose run still works there
         (item 2893): what the lead is told so that it does not summarise while they do."""
         names: list[str] = []
-        for one in list(self._detached.values()):
-            if one.thread_id != entry.thread_id or one.helper_run_id == entry.helper_run_id:
-                continue
-            run: RunRecord = await self._runtime.store.get_run(one.helper_run_id)
-            if run.status not in WORKING_STATUSES or run.agent_id is None or not reports_as_agent(run):
+        for run in await self._at_work_for(entry.thread_id):
+            if run.id == entry.helper_run_id or run.agent_id is None or not reports_as_agent(run):
                 continue
             with contextlib.suppress(NotFoundError):
                 names.append((await self._runtime.store.get_agent(run.agent_id)).name)
+        return names
+
+    async def _at_work_for(self, thread_id: str) -> list[RunRecord]:
+        """The runs of the helpers that work in the background for the chat ``thread_id``."""
+        kept: list[DetachedHelper] = [one for one in self._detached.values() if one.thread_id == thread_id]
+        runs: list[RunRecord] = [await self._runtime.store.get_run(one.helper_run_id) for one in kept]
+        return [run for run in runs if run.status in WORKING_STATUSES]
+
+    async def helpers_at_work(self, thread_id: str) -> list[str]:
+        """The helpers at work in the background for the chat ``thread_id``, as a run reads them (item 4406): an agent
+        a message went to by its name, any other by the first line of its goal and its run's id."""
+        names: list[str] = []
+        for run in await self._at_work_for(thread_id):
+            name: str = f"{thread_title(run.goal)} (run {run.id})"
+            if run.agent_id is not None and reports_as_agent(run):
+                with contextlib.suppress(NotFoundError):
+                    name = (await self._runtime.store.get_agent(run.agent_id)).name
+            names.append(name)
         return names
 
     async def _hand_reports_to_new_run(self, thread_id: str, run_id: str) -> None:
@@ -3384,6 +3437,28 @@ class RunManager:
         self.peer_note(target.id, message_note(writer, text), tainted)
         self._peers.sent(from_run_id, to_agent_id, target.id)
         log.info("agent_told", run_id=from_run_id, to_run_id=target.id, chat_id=member[0])
+
+    async def tell_part(self, from_run_id: str, to_run_id: str, text: str) -> bool:
+        """Write ``text`` from the run ``from_run_id``, which leads a group chat, to the run ``to_run_id`` of an agent
+        at work on a part it sent (item 4406): the lead's own words (:func:`lead_note`), read before the agent's next
+        step and marked as the lead is. Whether it reached the run: ``False`` when that run has ended or ends. A
+        message that says nothing (:func:`is_chatter`), or one to a run that has taken in the most notes, is refused
+        with a ``RunConflict``; the lead's own messages are not counted, as no agent answers one."""
+        if is_chatter(text):
+            raise RunConflict("that message says nothing the agent lacks: write what it needs", {"run_id": to_run_id})
+        if not self._peers.has_room(to_run_id):
+            raise RunConflict(
+                "that agent has had as many notes as a run takes in: wait for its reply, which comes as a note, and "
+                "send the rest as its next part",
+                {"run_id": to_run_id},
+            )
+        try:
+            self.peer_note(to_run_id, lead_note(text), self._handle(from_run_id).gate.tainted)
+        except RunConflict:
+            return False
+        self._peers.took(to_run_id)
+        log.info("agent_told_by_lead", run_id=from_run_id, to_run_id=to_run_id)
+        return True
 
     async def _share_member_answer(self, run: RunRecord, answer: str) -> None:
         """An agent of a group chat ended done and said ``answer`` in the group (item 2895): the agents of the chat that
@@ -8003,6 +8078,7 @@ class RunManager:
                 task.cancel()
             runtime.peers.end(run.id)
             inbox.shutdown()
+            await _to_its_end(self._stop_untold(run.id, inbox.unread()))
             if _settles_detached(end.status, run.id, self._detached.values()):
                 await _to_its_end(self._wait_detached_of(run.id) if self._stopping else self._stop_detached_of(run.id))
             # Read before the end is recorded: a stop from here on holds what this end would start (item 3722).
@@ -9191,9 +9267,12 @@ class RunManager:
     async def _keep_unread_notes(self, run: RunRecord, unread: Sequence[UserInput]) -> None:
         """Keep each note of Dot's from another run (a chat's, a work order's, a group member's) that ``run`` never
         read in its thread, where the chat's next run reads it, and mark the run as reading it would have. A helper's
-        report and a task's result are kept to be told instead."""
+        report and a task's result are kept to be told instead, and a note that a helper works on is dropped: that
+        helper ended with the run (:meth:`_stop_untold`)."""
         notes: list[UserInput] = [
-            sent for sent in unread if sent.of_dot and sent.helper_run_id is None and sent.task_result is None
+            sent
+            for sent in unread
+            if sent.of_dot and sent.helper_run_id is None and sent.task_result is None and sent.works_on is None
         ]
         if not notes:
             return

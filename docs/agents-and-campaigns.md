@@ -271,8 +271,9 @@ the lead ends its turn when every part is sent, and each reply reaches the chat 
 ends. The chat shows each of those replies as the bot's own message, its face and name over its report (item 2912).
 Replies of bots that end within two seconds of each other are told to the lead in one run, and each note says
 which bots still work in the chat, so the lead says in one line who is back while some do and ends with one short
-message to you, what was decided, what comes next and what only you can decide, when none does. A bot that is still
-working on a part is not sent another: the call is refused until its reply has come. It does no bot's part itself.
+message to you, what was decided, what comes next and what only you can decide, when none does. What the lead writes to a
+bot that is still working on a part reaches that bot before its next step (item 4406); the same part again is refused.
+It does no bot's part itself.
 A message you send while the lead works is read by it at its next step, as any is; the bots are not stopped, and each
 reply still reaches the chat as a note when it ends (item 2263). Your Stop of the chat ends the lead and every bot it
 left at work, even after the lead has ended; the emergency stop ends them all. Only your own message reaches the lead
@@ -429,12 +430,10 @@ run, its record keeps the run that made it. The prompt's Team section
 tells a run with no team that when the work splits into roles (finding sources, writing, checking) or into parts
 that recur, it makes the teammates it needs, each with one job (and every tool unless it names some), and sends them the parts with
 `message_agent` (several at once work in parallel); with a team, it reuses a member before it makes one, never for a
-single step. `delegate` takes `agents_considered`, the bots nearest the work and why none fits, when a bot of yours
-is near the part: the goal says a word of its name or a third of its role's words (item 2271); a call without it is
-then refused with those bots listed by name and role (item 950: runs delegated research that Research Desk was made
-for, and made a Growth Strategist beside a Growth Lead). A part no bot's words come near goes to a helper at once:
-before item 2271 any bot in the store refused every `delegate` call once (4 of 4 on 2026-11-29 and 11-30, none near any
-of the 14 bots, and the run refused three times sent its parts to a bot they did not fit). `create_agent` asks for it only when a bot of
+single step. `delegate` takes a part at once and asks nothing about your bots (item 4406; the rule that a part a bot's
+role fits is that bot's stands in the prompt). `create_agent` takes `agents_considered`, the bots nearest the work and
+why none fits, and is refused without it, with those bots listed by name and role (item 950: a run made a Growth
+Strategist beside a Growth Lead), only when a bot of
 yours is close to the new one, by a word of its name or a third of its role's words, and lists those alone (item 2242:
 asked for three job bots, a run was refused twice with every bot listed, none of them close). A bot a run makes gets
 every tool when it names none, kept as every tool, or the tools it names (item 2242,

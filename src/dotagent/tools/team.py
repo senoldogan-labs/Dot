@@ -263,7 +263,8 @@ def render_reply(agent: AgentRecord, outcome: DelegateOutcome, nonce: str) -> To
 _SENDING: set[tuple[str, str]] = set()
 _WORKING: str = (
     "{name} is still working on a part you sent it; its reply will reach this chat as a note from Dot when it ends. "
-    "Do not send it the part again and do not poll: send the other agents theirs, or end your turn."
+    "Do not send it the part again and do not poll: send it only what is new, send the other agents theirs, or end "
+    "your turn."
 )
 # The runs of an agent read to find one of this chat's that still works.
 _RECENT_RUNS: int = 20
@@ -300,21 +301,44 @@ async def _send(
     return render_reply(agent, outcome, secrets.token_hex(_NONCE_BYTES))
 
 
+async def _tell_working(
+    ctx: ToolContext, spawner: Spawner, agent: AgentRecord, working: RunRecord, message: str
+) -> ToolResult | None:
+    """Hand ``message`` to ``working``, the run in which ``agent`` still does the part the lead sent it, as a note
+    (item 4406); ``None`` when that run ended in the meantime. The same words again are the part sent twice, which is
+    refused."""
+    if " ".join(message.split()) == " ".join(working.goal.split()):
+        raise ToolInputError(_WORKING.format(name=agent.name), {"agent": agent.name, "run_id": working.id})
+    try:
+        told: bool = await spawner.tell_part(ctx.run_id, working.id, message)
+    except RunConflict as exc:
+        raise ToolInputError(exc.message, exc.context) from exc
+    if not told:
+        return None
+    return ok(
+        f"Delivered to {agent.name}, who still works and reads it before its next step. Its one reply to all you sent "
+        "will reach this chat as a note from Dot when it ends: do not poll and do not wait for it."
+    )
+
+
 async def _start_member(
     ctx: ToolContext, spawner: Spawner, agent: AgentRecord, message: str, mode: RunMode, opening: str | None
 ) -> ToolResult:
     """Start ``agent``, of the lead's team, on its part (item 2893): it works while the others do, and the lead's call
     returns once its run has started, so that the next part goes at once; its reply reaches the chat as a note when it
-    ends. A part sent twice would start the agent twice, in one reply or a step later: the second is refused while the
-    first works."""
+    ends. An agent that still works on a part is not started again: new words reach that run (item 4406), and a part
+    sent twice, in one reply or a step later, is refused."""
     claim: tuple[str, str] = (ctx.thread_id, agent.id)
     if claim in _SENDING:
         raise ToolInputError(_WORKING.format(name=agent.name), {"agent": agent.name})
     _SENDING.add(claim)
     try:
         working: RunRecord | None = await _working_for_chat(ctx, agent)
-        if working is not None:
-            raise ToolInputError(_WORKING.format(name=agent.name), {"agent": agent.name, "run_id": working.id})
+        told: ToolResult | None = (
+            None if working is None else await _tell_working(ctx, spawner, agent, working, message)
+        )
+        if told is not None:
+            return told
         return await _send(ctx, spawner, agent, message, mode, opening, wait=False)
     finally:
         _SENDING.discard(claim)
@@ -365,8 +389,8 @@ def _message_agent_tool() -> RegisteredTool:
         name=MESSAGE_AGENT_TOOL,
         description=(
             "Message an agent of the team. It works in a run of its own, cannot see this conversation and replies "
-            "once: send all it needs, for a part its role fits. An agent in a group chat: a note a working agent reads "
-            "before its next step, no reply."
+            "once: send all it needs, for a part its role fits. In a group chat an agent still at work reads it as a "
+            "note before its next step."
         ),
         args_model=MessageAgentArgs,
         modes=ALL_MODES,

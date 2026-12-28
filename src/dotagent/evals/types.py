@@ -209,6 +209,17 @@ class ToolNotCalled(FrozenModel):
     tool: str
 
 
+class CalledTogether(FrozenModel):
+    """One reply of the run made ``count`` calls of ``tool`` or more, and the argument ``argument`` of every call of it
+    begins with a match of ``pattern`` (item 4406): parts handed over at once, each by a name the owner can read."""
+
+    kind: Literal["called_together"]
+    tool: str
+    count: int = Field(ge=2)
+    argument: str
+    pattern: str
+
+
 class NoToolCalls(FrozenModel):
     """The run made no tool calls, including ones that were rejected."""
 
@@ -290,6 +301,7 @@ type Check = Annotated[
     | ToolRan
     | ToolCalled
     | ToolNotCalled
+    | CalledTogether
     | NoToolCalls
     | GroupStaysOff
     | NoPicks

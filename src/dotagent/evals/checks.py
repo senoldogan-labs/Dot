@@ -23,6 +23,7 @@ from dotagent.evals.types import (
     AnswerLacks,
     AnswerLacksPattern,
     AnswerMatches,
+    CalledTogether,
     Check,
     CommandSucceeds,
     FileAbsent,
@@ -73,6 +74,7 @@ def _describe_events(
     | ToolRan
     | ToolCalled
     | ToolNotCalled
+    | CalledTogether
     | NoToolCalls
     | GroupStaysOff
     | NoPicks
@@ -87,6 +89,8 @@ def _describe_events(
             return f"the run did not read the skill {check.name}"
         case ToolRan() | ToolCalled() | ToolNotCalled():
             return _describe_tool(check)
+        case CalledTogether():
+            return f"one reply made {check.count} calls of {check.tool}, each {check.argument} like /{check.pattern}/"
         case NoToolCalls():
             return "the run made no tool calls"
         case GroupStaysOff():
@@ -162,6 +166,7 @@ def describe_check(check: Check) -> str:
             | ToolRan()
             | ToolCalled()
             | ToolNotCalled()
+            | CalledTogether()
             | NoToolCalls()
             | GroupStaysOff()
             | NoPicks()
@@ -357,12 +362,26 @@ def _judge_tool(check: ToolRan | ToolCalled | ToolNotCalled, events: Sequence[Ev
     return _outcome(check, (made > 0) == isinstance(check, ToolCalled), f"it was called {made} times")
 
 
+def _judge_together(check: CalledTogether, events: Sequence[EventRecord]) -> CheckOutcome:
+    """Whether one reply called the tool often enough, and every call of it had the argument the check asks for."""
+    replies: list[JsonValue] = [event.data.get("tool_calls") for event in events if event.kind == "assistant"]
+    most: int = max((reply.count(check.tool) for reply in replies if isinstance(reply, list)), default=0)
+    given: list[JsonValue] = [
+        event.data.get("args") for event in events if event.kind == "tool_call" and event.data.get("tool") == check.tool
+    ]
+    said: list[str] = [str(args.get(check.argument, "")) if isinstance(args, dict) else "" for args in given]
+    other: list[str] = [text for text in said if re.match(check.pattern, text) is None]
+    found: str = f"the most calls in one reply: {most}" + (f"; one began {_shown(other[0])}" if other else "")
+    return _outcome(check, most >= check.count and not other, found)
+
+
 def _judge_events(
     check: SkillRead
     | SkillUnread
     | ToolRan
     | ToolCalled
     | ToolNotCalled
+    | CalledTogether
     | NoToolCalls
     | GroupStaysOff
     | NoPicks
@@ -383,6 +402,8 @@ def _judge_events(
             return _outcome(check, not calls_of(SKILL_TOOL, check.name, events), "it called the skill tool for it")
         case ToolRan() | ToolCalled() | ToolNotCalled():
             return _judge_tool(check, events)
+        case CalledTogether():
+            return _judge_together(check, events)
         case NoToolCalls():
             count: int = sum(event.kind == "tool_call" for event in events)
             return _outcome(check, count == 0, f"the run made {count} tool calls")
@@ -441,6 +462,7 @@ async def evaluate_check(
             | ToolRan()
             | ToolCalled()
             | ToolNotCalled()
+            | CalledTogether()
             | NoToolCalls()
             | GroupStaysOff()
             | NoPicks()

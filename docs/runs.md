@@ -1566,7 +1566,8 @@ spent on the wait. It names one condition:
 - a file: it holds when the file is there.
 
 `contains` narrows each one to output, a page or a file that holds a text. The tool checks at least every `every_s`
-seconds (2 to 600, 10 by default) for up to `within_minutes` (60 at most, 10 by default), and sooner at first: the
+seconds (2 to 600, 10 by default) for up to `within_minutes` (60 at most, 10 by default; 0
+looks once, now), and sooner at first: the
 pause before the next check is a tenth of the time waited so far, 1 s at least and 5 s for an address (item 4092). For a
 file or a command it is 5 s at most, whatever `every_s` says (item 4392), so that a wait ends soon after its condition holds. A command may run as long as the wait
 has left, so `sleep 120; test -f out.zip` within 3 minutes is checked after 2 (item 2420); an address that does not answer within 60 s is a
@@ -1619,9 +1620,12 @@ wait with an error, so that no second one runs beside them. An address and a fil
 message you send on with Send now, the answer to a question) ends the wait at its next check, not as a failure: the
 result says "The owner wrote while you waited; their message follows this result. Read it and answer before waiting
 again." with the number of checks and what the last saw, and the model reads your message with it. Before, a run sat
-13.7 minutes in a wait while your words waited for it. Only your own words end a wait: a note about a reaction, a
-helper's report, a work order or a note from another chat does not. A wait ends once on a message: a second wait that
-starts before the model read it runs its course. In Dot's own loop the message waits in the run's inbox until the next
+13.7 minutes in a wait while your words waited for it. The report of a helper that ended ends a `wait_until` in the same
+way (item 4406): the result says "A helper ended while you waited; its report follows this result.", names the helpers
+of the chat still at work, or says that none is, and tells the run to wait again only if it still needs the condition. A
+note about a reaction, a work order or a note from another chat ends no wait. A wait ends once on a message or a report:
+a second wait that starts before the model read it runs its course. In Dot's own loop the message waits in the run's
+inbox until the next
 step; on the Claude plan (`claude_code:`) the program takes it in right after the result of the tool at work, which
 it says (measured on Claude Code 2.1.331), and until then it counts as unread. A run on OpenCode is not ended early yet,
 and neither are the other long waits (`delegate` already is, item 1351; a long `shell`, `terminal` waits, browser waits,
@@ -1750,7 +1754,8 @@ Their tests run against a stand-in of both providers after a real sign-in into a
 ## Delegation
 
 `delegate(goal, model?, step?, wait?)` hands a sub-goal to a separate run with a conversation of its own and returns
-its result, so a long investigation does not fill the parent's context. The helper takes the model named by `model`
+its result, so a long investigation does not fill the parent's context. The goal's first line names the job in two to six
+words of your language, which is the helper's title in the lists (item 4406). The helper takes the model named by `model`
 when that model can answer; with none named it runs on the parent's current model (one model per task, item 2725).
 Several calls in one turn run side by side (up to `parallel_tools`; a group chat's lead sends its agents their parts all
 at once, as many as the team has, up to eight, when its reply's calls all send parts, item 831, and its `message_agent`
@@ -1761,7 +1766,7 @@ the same step close nothing: their closings conflict, so the step stays as it
 was and a note tells the run to read the reports and mark it itself (item 3788). A delegated run cannot delegate again
 (the depth is one), nor start once the run that delegated it has ended (item 941: it would take none of that run's
 taint and guards), nor ask you a question (its approvals still come to you); it does not take one of the `max_concurrent_runs` slots, starts as untrusted as its parent, and ends
-when the parent is cancelled. The parent's result names the model the delegated run ended on. The model cannot choose
+when the parent is stopped. The parent's result names the model the delegated run ended on. The model cannot choose
 the delegated run's mode: a research run's helper does research and only reads, and any other run's helper, a chat's
 too, is a task run.
 
@@ -1769,6 +1774,18 @@ The child's first message is its goal and, under it, the state the parent alread
 with the evidence of each closed step, the files it wrote or edited, the newest result of each check it ran, and the
 failed calls it left unresolved or resolved, at most 3000 characters. The parent need not write that down in the goal,
 and the child starts from it instead of reading the same files and running the same checks again.
+
+**A wait that is cut (item 4406).** A call of `delegate` or `message_agent` that waits can be cut while its run goes on:
+it meets its own time limit (four hours, one hour), or the program that drives a run of the Claude plan is killed and
+started again. The helper is not stopped. It works on in the background, the run is told so in one note ("The call that
+waited was cut, not the work: ..."), and the report comes when the helper ends, as below. A run that ends done without
+having read that note, its call still open, takes the helper with it: its answer does not wait for the part, and nobody
+would want the report. A run that is stopped or fails stops its helpers as always, and so does the daemon's own stop.
+With eight helpers already in the background of the chat there is no room, and the helper of the cut call is stopped.
+
+A helper whose work is done but holds an act that no later call was seen to confirm reads to the run that asked as "not
+verified (its work may stand: check the acts listed under its answer before you send it again)", not as failed (item
+4406); its stored status and the plan step's stay failed.
 
 **A wait that a message ends (item 1351).** While a run waits for its helpers, a message of yours that reaches it (a steer, a
 queued message sent on, the answer to a question) ends the wait of every `delegate` call of that turn at once (a note
@@ -1828,11 +1845,14 @@ says `group: true`); in any other chat it stays the one quiet folded line "Scout
 report. The lead of a group chat is released from its `message_agent` calls to the team's agents at once
 (item 2893, as `delegate` with `wait` false is): each returns when the agent's run has started, so the agents work
 side by side whether the lead sends their parts in one step or in several, and the chat keeps at most eight of them
-going (a ninth is refused before it is launched). A part sent to an agent that still works on one of the chat is
-refused. The replies are held two seconds (`GROUP_REPORT_GRACE_S`) so that agents that end together are told in one
+going (a ninth is refused before it is launched). New words of the lead to an agent that still works on a part of the
+chat reach that run as a note before its next step, marked as the lead is, and start nothing (item 4406; its `steer`
+event says `of_peer: true`, and the note's fence names `Dot`); the same part sent twice, in one reply or later, is
+refused, and so is a note past the twelve a run takes in. The replies are held two seconds (`GROUP_REPORT_GRACE_S`) so
+that agents that end together are told in one
 run, and each note says which agents still work. Your Stop of the chat also ends the helpers a lead that ended done
 left at work, which it did not before. A `message_agent` outside a group chat, or to an agent that is not in the
-team, and a `dotx` command's, wait as they did. 
+team, and a `dotx` command's, wait as they did.
 An agent of a group chat that works at the lead's message keeps `message_agent` (item 2895), the one delegated run that
 does: for it the tool writes to another agent of the group, whose run reads the message as a note before its next step
 (`steer` event with `of_peer: true` and `reaction: "quiet"`, so that no model call gives way to it and a run about to

@@ -57,6 +57,8 @@ first message on its input, and answers as the message says:
   (item 1581: the run ends as the finish said, it is not a cut to go on from);
 - ``die after sending``: the same call, which returns, then a step that says it went, then a SIGKILL: the model had
   read the result of the call, so nothing of it is in flight (item 1581: that is continued);
+- ``die after handing over``: a call of ``delegate`` that waits for its helper, and a SIGKILL while it does (item 4406);
+  the program that goes on also reads the note that the helper works on before it finishes;
 - ``die with a message waiting``: a call of ``shell`` that sleeps 2 s, then a SIGKILL before the program reads its
   input again, so that a message sent meanwhile is never taken in (item 1581: the next program is sent it again);
 - ``my old session is gone``, started with ``--resume`` of a session that is no ``die`` goal's: what Claude Code says
@@ -378,7 +380,7 @@ def _go_on(plan: dict[str, object], said: str, resumed: bool) -> None:
     """A program that goes on after a cut (item 1581), once its init line is said: it reads what is sent up to the note
     about the cut, then dies again, refuses the resume or finishes, as the plan of its goal says."""
     seen: list[str] = [said]
-    while "was cut off at" not in seen[-1]:
+    while not all(any(words in one for one in seen) for words in list(plan["until"])):  # type: ignore[call-overload]  # JSON
         more: str | None = _read_message()
         if more is None:
             break
@@ -501,6 +503,11 @@ async def _work(
         await client.call_tool("shell", {"command": "echo sent"})
         _step([("text", "It went.")], "end_turn")
         os.kill(os.getpid(), signal.SIGKILL)
+    if "die after handing over" in said:
+        _step([("text", "Handing it over."), ("tool_use", f"mcp__{door}__delegate")], "tool_use")
+        threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGKILL)).start()
+        await client.call_tool("delegate", {"goal": "The long part. Do it: finish then check."})
+        return
     if "die while sending" in said:
         _step([("text", "Sending it."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
         threading.Timer(0.6, os.kill, (os.getpid(), signal.SIGKILL)).start()
@@ -718,7 +725,8 @@ def _plan_of(record: Path, said: str, resumed: str | None) -> dict[str, object] 
         silent: bool = "the new session dies first" in said and not (record / "fresh-died").exists()
         if silent:
             (record / "fresh-died").write_text("", encoding="utf-8")
-        return {"times": 0, "refuse": False, "how": "sigkill", "after_cut": True, "silent_first": silent}
+        new: dict[str, object] = {"times": 0, "refuse": False, "how": "sigkill", "until": ["was cut off at"]}
+        return {**new, "after_cut": True, "silent_first": silent}
     if "die by" not in said and "die with" not in said and "die after" not in said and "die in a step" not in said:
         return None
     SESSION = f"ses-cut-{secrets.token_hex(4)}"
@@ -728,6 +736,7 @@ def _plan_of(record: Path, said: str, resumed: str | None) -> dict[str, object] 
         "how": _how_of(said),
         # ``twice``: the note about the cut is taken in late, so that what the owner sent after it is sent first.
         "slow_taken": " twice" in said,
+        "until": ["was cut off at", *(["works on"] if "handing over" in said else [])],
     }
     (record / f"plan-{SESSION}.json").write_text(json.dumps(plan), encoding="utf-8")
     return {**plan, "after_cut": False}

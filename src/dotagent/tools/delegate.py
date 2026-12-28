@@ -59,10 +59,9 @@ def team_listing(team: Sequence[AgentRecord]) -> str:
 
 def checked_considered(considered: str, team: Sequence[AgentRecord], instead: str) -> str | None:
     """``considered`` (why no agent of ``team`` fits, in the model's line), held to be there whenever there is a team
-    (item 950): the prompt says a part an agent's role fits is that agent's, and the runs delegated research a Research
-    Desk was made for and made a Growth Strategist beside a Growth Lead all the same. A run with a team names the
-    nearest agents and why none fits, or is refused with the team listed and ``instead``, what to do with a fitting
-    one. ``None`` with no team; the line, trimmed, with one."""
+    (item 950): a run made a Growth Strategist beside a Growth Lead. A run with a team names the nearest agents and why
+    none fits, or is refused with the team listed and ``instead``, what to do with a fitting one. ``None`` with no team;
+    the line, trimmed, with one."""
     if not team:
         return None
     said: str = " ".join(considered.split())
@@ -113,25 +112,6 @@ def close_agents(name: str, role: str, team: Sequence[AgentRecord]) -> list[Agen
     return [agent for agent in team if close(agent)]
 
 
-def fitting_agents(goal: str, team: Sequence[AgentRecord]) -> list[AgentRecord]:
-    """The agents of ``team`` a part with ``goal`` may be for (item 2271), as :func:`close_agents` holds a new agent
-    against them: one whose name the goal says a word of ("Research the pricing ..." beside a Research Desk, item 950's
-    case), or a third of whose role's weighed words it says. A part no agent's words come near goes to a helper at once:
-    with any agent in the store every delegate call was refused until it named the nearest agents (4 of 4 on 2026-11-29
-    and 11-30, none near any of the 14 agents of other jobs), and the run refused three times sent its parts to an agent
-    they did not fit. Words are all it reads: of the 41 parts the owner's leads sent an agent in those days it knows 20
-    as that agent's, and the prompt's Team section says the rest. Pure."""
-    said: frozenset[str] = _weighed_words(goal)
-
-    def fits(agent: AgentRecord) -> bool:
-        if _weighed_words(agent.name) & said:
-            return True
-        theirs: frozenset[str] = _weighed_words(agent.role)
-        return bool(theirs) and len(theirs & said) / len(theirs) >= _CLOSE_ROLE_SHARE
-
-    return [agent for agent in team if fits(agent)]
-
-
 async def run_team(ctx: ToolContext) -> list[AgentRecord]:
     """The agents a run may hand work to: every agent but the one the run is (as the prompt's Team lists them)."""
     own: RunRecord = await ctx.runtime.store.get_run(ctx.run_id)
@@ -142,9 +122,10 @@ class DelegateArgs(ToolArgs):
     goal: str = Field(
         min_length=1,
         description=(
-            "A complete instruction (the agent cannot see this conversation): what to do, every input, what the "
-            "answer must contain; in a browser the start page and when to stop. Ask it to end with a `Verification:` "
-            "section: the check it ran and its answer."
+            "First line: the job in 2 to 6 words, in the user's language, ending in a full stop. Then a complete "
+            "instruction (the agent cannot see this conversation): what to do, every input, what the answer must "
+            "contain; in a browser the start page and when to stop. Ask it to end with a `Verification:` section: the "
+            "check it ran and its answer."
         ),
     )
     model: str | None = Field(
@@ -157,7 +138,6 @@ class DelegateArgs(ToolArgs):
         le=20,
         description=("The plan step this part is; its report closes it (a step the plan lacks closes nothing)."),
     )
-    agents_considered: str = Field(default="", description="With a team: the nearest agents, why none fits.")
     wait: bool = Field(
         default=True,
         description=(
@@ -390,11 +370,6 @@ def _delegate_tool() -> RegisteredTool:
         spawner: Spawner | None = ctx.spawner
         if spawner is None:
             raise ToolExecutionError("this run cannot start other runs", {"run_id": ctx.run_id})
-        checked_considered(
-            args.agents_considered,
-            fitting_agents(args.goal, await run_team(ctx)),
-            "send the part to the agent whose role fits it with message_agent (or assign_work), not to delegate",
-        )
         mode: RunMode = default_child_mode(ctx.mode)
         plan: PlanPayload = await _plan(ctx)
         unplanned: str | None = None if args.step is None else unplanned_step_note(plan.steps, args.step)

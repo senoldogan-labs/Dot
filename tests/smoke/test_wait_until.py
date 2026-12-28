@@ -296,6 +296,19 @@ async def test_a_command_that_takes_longer_than_an_address_check_runs_to_its_end
     assert not said[1][0] and all(words in said[1][1] for words in ended), said
 
 
+async def test_zero_minutes_look_once_now(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4406: the schema offered 0 minutes and the call was refused, so the check a run asked for was never made."""
+    turns: list[ScriptedTurn] = [
+        _call(WAIT_UNTIL_TOOL, command="test -d .", within_minutes=0),
+        _call(WAIT_UNTIL_TOOL, file="never/there.txt", within_minutes=0),
+        _call(FINISH_TOOL, answer="Looked.", success=True),
+    ]
+    async with _dot(tmp_path, monkeypatch, turns, private_ok=False) as runtime:
+        said: list[tuple[bool, str]] = await _waits(runtime, None)
+    assert said[0][0] and "(1 check): exit 0" in said[0][1], said
+    assert not said[1][0] and "did not hold within 0 min (1 check); the last saw: not there yet" in said[1][1], said
+
+
 def _link(link: Path, to: Path) -> None:
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(to)
