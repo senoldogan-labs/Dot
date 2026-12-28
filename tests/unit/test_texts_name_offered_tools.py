@@ -67,7 +67,7 @@ _KINDS: dict[str, tuple[RunMode, str, Callable[[list[str]], list[str]], bool]] =
     "voice": ("task", "voice", _without(), True),
     "desktop off": ("task", "ui", _prefixed("desktop_", "apple_script"), True),
     "browser off": ("task", "ui", _prefixed("browser_"), True),
-    "no saved login": ("task", "ui", _without("browser_logins", "browser_fill_login"), True),
+    "no saved login": ("task", "ui", _without("browser_logins"), True),
     "no use_tools": ("task", "ui", _without("use_tools"), False),
     "helper": ("task", "delegate", _without(*NOT_FOR_DELEGATED_RUNS), False),
     "research": (

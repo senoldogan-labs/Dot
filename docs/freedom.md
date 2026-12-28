@@ -141,6 +141,11 @@ tool puts on its steps is held by `tests/unit/test_every_tool_is_judged.py`, whi
 | `shell_start` | runs | runs | runs | runs | runs | runs | runs | runs | runs |
 | `page_script` | refused | refused | refused | refused | refused | refused | refused | refused | refused |
 
+One `vault_fill` does not ask again in `ask` and `auto` (item 4378): the login you just typed on a sign-in card. Your
+answer on the card was the question, for the run that asked or the one the card starts, on a page of exactly that
+address, for the username once and the password once. A rule of yours that asks or hands off there still does, and
+every other fill asks as the table says (`card_granted`, `policy/engine.py`).
+
 ## What still refuses
 
 A model's refusal of the owner's own task is not on this list: the step goes to a model of another family with the

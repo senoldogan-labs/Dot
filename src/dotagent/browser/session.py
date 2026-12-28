@@ -73,6 +73,7 @@ from dotagent.browser.driver import (
     Pulse,
     StepResult,
     TextWaitEnd,
+    any_field,
     bring_to_front,
     capture_page,
     cookie_secrets,
@@ -94,6 +95,7 @@ from dotagent.browser.driver import (
     no_dialog_open,
     page_pulse,
     page_title,
+    payment_field,
     pressed_now,
     put_in_every_frame,
     run_script,
@@ -5866,7 +5868,14 @@ class BrowserSession:
                     tab.vault_held = True
 
                 await fill_login_field(
-                    tab.page, fill.ref, fill.kind, value, fills_on, typing, _ms(self._config.action_timeout_s)
+                    tab.page,
+                    fill.ref,
+                    fill.kind,
+                    value,
+                    fills_on,
+                    typing,
+                    payment_field if fill.from_card else any_field,
+                    _ms(self._config.action_timeout_s),
                 )
             await self._settle(tab)
             await self._enforce_landing(tab)

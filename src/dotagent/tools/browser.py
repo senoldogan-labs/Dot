@@ -26,6 +26,7 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 
+from dotagent.agent.held_secrets import HeldSignIn, held_sign_in, held_sign_ins, sign_in_key, spend_sign_in
 from dotagent.agent.human_checks import (
     CAPTCHA_TOOL,
     HANDOFF_TOOL,
@@ -37,6 +38,8 @@ from dotagent.agent.human_checks import (
 from dotagent.agent.judge import ClickFacts, ClickJudgment, PageCheck, PageFacts, render_page_check
 from dotagent.agent.pages import LIBRARY_HOSTS
 from dotagent.agent.parking import kept_digest
+from dotagent.agent.sign_ins import ASK_SECRET_TOOL, card_fills_on, site_of, still_held
+from dotagent.agent.sign_ins import FILL_LOGIN_TOOL as FILL_LOGIN_TOOL
 from dotagent.browser.render import (
     counted,
     describe_step,
@@ -148,9 +151,10 @@ from dotagent.tools.context import OwnerWords, ToolContext
 from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.pages import PAGE_SUFFIXES, SHOW_PAGE_TOOL
 from dotagent.tools.write_turn import WriteTurn, in_write_turn
-from dotagent.vault.choices import LoginChoice, find_login, login_choices
-from dotagent.vault.hosts import elsewhere_advice, fills_on, same_site, site_key, site_label
-from dotagent.vault.items import MOST_NOTES_CHARS, LoginDraft, LoginFill
+from dotagent.vault.choices import LoginChoice, find_login, login_choices, same_account
+from dotagent.vault.hosts import elsewhere_advice, fills_on, site_key, site_label
+from dotagent.vault.hosts import website_of as website_of
+from dotagent.vault.items import MOST_NOTES_CHARS, LoginDraft, LoginFill, VaultItems
 from dotagent.vault.onepassword import Login, LoginSecret, VaultError, kept_token
 from dotagent.vault.secretstore import VaultStoreError
 
@@ -2296,10 +2300,10 @@ def _upload_tool() -> RegisteredTool:
 # has something to fill: the logins while 1Password is connected or the vault holds one, and the contacts' listing
 # while it holds a contact or a billing address.
 LOGINS_TOOL: str = "browser_logins"
-FILL_LOGIN_TOOL: str = "browser_fill_login"
 # A new account's login, made and kept by Dot (item 740): offered whenever the browser is, as it needs no saved login.
 CREATE_LOGIN_TOOL: str = "browser_create_login"
-LOGIN_TOOLS: frozenset[str] = frozenset({LOGINS_TOOL, FILL_LOGIN_TOOL})
+# The listing alone: a sign-in the owner types on a card (item 4378) is filled with nothing saved before.
+LOGIN_TOOLS: frozenset[str] = frozenset({LOGINS_TOOL})
 # Every tool :func:`withheld_vault_tools` may withhold.
 VAULT_TOOLS: frozenset[str] = LOGIN_TOOLS | {CONTACTS_TOOL}
 # What a run is told when 1Password is not connected (item 493).
@@ -2310,8 +2314,8 @@ _NOT_CONNECTED: str = (
 
 
 def withheld_vault_tools(saved: Sequence[VaultRecord], onepassword: bool) -> frozenset[str]:
-    """The tools of the vaults a run does not get at its start (items 493 and 621): the logins' while 1Password is not
-    connected and Dot's vault holds no login, the contacts' while it holds no contact and no card with a billing
+    """The tools of the vaults a run does not get at its start (items 493 and 621): the logins' listing while 1Password
+    is not connected and Dot's vault holds no login, the contacts' while it holds no contact and no card with a billing
     address. A run that began before the owner saved something has them from its next start."""
     kinds: set[str] = {record.kind for record in saved}
     withheld: set[str] = set()
@@ -2322,8 +2326,29 @@ def withheld_vault_tools(saved: Sequence[VaultRecord], onepassword: bool) -> fro
     return frozenset(withheld)
 
 
-async def _login_choices(ctx: ToolContext) -> tuple[list[LoginChoice], str | None]:
-    """The logins a run may fill: those of 1Password while it is connected, and those of Dot's vault. 1Password that
+def _card_choice(held: HeldSignIn) -> LoginChoice:
+    """A sign-in the owner typed on a card (item 4378), as a login a run may fill."""
+    return LoginChoice(
+        id=sign_in_key(held.website),
+        title=f"{site_of(held.website)}, typed on the card",
+        websites=(held.website,),
+        source="card",
+        onepassword=None,
+        username=None,
+    )
+
+
+def fills_login(login: LoginChoice) -> Callable[[str], bool]:
+    """Which addresses ``login`` may be typed on: a saved login's sites and their sign-in hosts (:func:`fills_on`), and
+    of a sign-in typed on a card its exact scheme, host and port alone (item 4378)."""
+    if login.source == "card":
+        return lambda address: card_fills_on(address, login.websites[0])
+    return lambda address: fills_on(address, login.websites)
+
+
+async def login_choices_of(ctx: ToolContext) -> tuple[list[LoginChoice], str | None]:
+    """The logins a run may fill: those of 1Password while it is connected, those of Dot's vault and the chat's sign-ins
+    from its cards, but for one kept in the vault and since removed there. 1Password that
     cannot be read (its command line is missing, or fails) leaves the logins of the vault listed and filled, as they
     need none of it; the second part says what failed, for the words of a list or of a refusal."""
     token: str | None = await asyncio.to_thread(kept_token)
@@ -2334,7 +2359,10 @@ async def _login_choices(ctx: ToolContext) -> tuple[list[LoginChoice], str | Non
             connected = await ctx.runtime.vault.logins(token)
         except VaultError as error:
             unreadable = error.message
-    return login_choices(connected, await ctx.runtime.vault_items.of_kind("login")), unreadable
+    saved: list[VaultRecord] = await ctx.runtime.vault_items.of_kind("login")
+    held: list[HeldSignIn] = await asyncio.to_thread(held_sign_ins, ctx.thread_id, time.time())
+    carded: list[LoginChoice] = [_card_choice(one) for one in still_held(held, {record.id for record in saved})]
+    return [*login_choices(connected, saved), *carded], unreadable
 
 
 def _unreadable_note(reason: str) -> str:
@@ -2344,12 +2372,12 @@ def _unreadable_note(reason: str) -> str:
 
 async def _login(ctx: ToolContext, wanted: str) -> LoginChoice:
     """The login ``wanted`` names, by its id or its title, among those of 1Password and of Dot's vault."""
-    choices, unreadable = await _login_choices(ctx)
+    choices, unreadable = await login_choices_of(ctx)
     if not choices:
         raise ToolInputError(
             "there is no login to fill: the owner keeps theirs in Settings › Access › Passwords, or connects 1Password "
-            "on "
-            "Settings › Connect apps, and until then the logins are theirs to type"
+            "on Settings › Connect apps"
+            + (_ask_on_a_card(ctx) if _asks_on_a_card(ctx) else ", and until then the logins are theirs to type")
             + ("" if unreadable is None else f" ({_unreadable_note(unreadable)})"),
             {},
         )
@@ -2359,6 +2387,17 @@ async def _login(ctx: ToolContext, wanted: str) -> LoginChoice:
         if unreadable is None:
             raise
         raise ToolInputError(f"{missing.message}; {_unreadable_note(unreadable)}", missing.context) from None
+
+
+def _asks_on_a_card(ctx: ToolContext) -> bool:
+    return ctx.run_tools is not None and ASK_SECRET_TOOL in ctx.run_tools
+
+
+def _ask_on_a_card(ctx: ToolContext) -> str:
+    """Where no saved login fits, what a run that has ``ask_secret`` does at once (item 4378); empty for another."""
+    if not _asks_on_a_card(ctx):
+        return ""
+    return f". None fits: on the sign-in page call {ASK_SECRET_TOOL} with sign_in true, now"
 
 
 class LoginsArgs(ToolArgs):
@@ -2373,7 +2412,7 @@ def _logins_tool() -> RegisteredTool:
 
     async def run(args: LoginsArgs, ctx: ToolContext) -> ToolResult:
         wanted: str = (args.site or "").lower()
-        choices, unreadable = await _login_choices(ctx)
+        choices, unreadable = await login_choices_of(ctx)
         logins: list[LoginChoice] = [
             login for login in choices if not wanted or any(wanted in host for host in login.hosts)
         ]
@@ -2381,12 +2420,13 @@ def _logins_tool() -> RegisteredTool:
             "" if unreadable is None else f"\n{_unreadable_note(unreadable)}: only those of Dot's vault are listed."
         )
         if not logins:
-            return ok("No login that Dot may fill" + (f" is for {args.site}." if args.site else ".") + note)
+            where: str = f" is for {args.site}" if args.site else ""
+            return ok(f"No login that Dot may fill{where}{_ask_on_a_card(ctx)}.{note}")
         lines: list[str] = []
         for login in logins:
             hosts: str = ", ".join(login.hosts)
             shown: str = f" ({hosts})" if hosts and hosts not in login.title else ""
-            kept: str = ", its password in the Mac's Keychain" if login.onepassword is None else ""
+            kept: str = ", its password in the Mac's Keychain" if login.source == "dot" else ""
             lines.append(f"- {login.id}: {login.title}{shown}, in {login.source_name}{kept}")
         # A vault login's record shows no password, which a run read as "the vault has none" (item 786): it is said.
         return ok("The logins Dot may fill, by id:\n" + "\n".join(lines) + note)
@@ -2410,7 +2450,7 @@ def _logins_tool() -> RegisteredTool:
 
 
 class FillLoginArgs(ToolArgs):
-    login: str = Field(min_length=1, description="The login's id, or its title, as browser_logins lists it.")
+    login: str = Field(min_length=1, description="The login's id, or its title.")
     username: str | None = Field(default=None, description="The ref of the field the username goes into.")
     password: str | None = Field(default=None, description="The ref of the password field.")
     otp: str | None = Field(
@@ -2453,14 +2493,29 @@ def _require_same_fill(ctx: ToolContext, authorized: ActionInfo, login: LoginCho
     if (_login_bound(login), url) != (authorized.bound, authorized.target):
         raise ToolExecutionError(
             "nothing was filled: the login or the page changed since this call was asked for; look at the page and "
-            "browser_logins and call again",
+            "call again",
             {"login": login.id, "asked": authorized.target, "url": url},
         )
 
 
+async def _card_secret(ctx: ToolContext, login: LoginChoice) -> LoginSecret:
+    """What a sign-in typed on a card (item 4378) gives a page."""
+    held: tuple[str, str] | None = await asyncio.to_thread(held_sign_in, ctx.thread_id, login.websites[0], time.time())
+    if held is None:
+        raise ToolInputError(
+            f"the sign-in from the card holds no longer: ask again with {ASK_SECRET_TOOL} and sign_in true",
+            {"login": login.id},
+        )
+    username, password = held
+    hold_filled(password)
+    return LoginSecret(username=SecretStr(username), password=SecretStr(password), otp=None)
+
+
 async def _login_secret(ctx: ToolContext, login: LoginChoice, otp: bool) -> LoginSecret:
     """What a login gives a page, read when the run fills it: from 1Password with its token, from Dot's vault with the
-    Keychain. The values are among the secrets Dot holds from then on (item 621)."""
+    Keychain, or from the chat's card. The values are among the secrets Dot holds from then on (item 621)."""
+    if login.source == "card":
+        return await _card_secret(ctx, login)
     if login.onepassword is not None:
         token: str | None = await asyncio.to_thread(kept_token)
         if token is None:
@@ -2496,16 +2551,6 @@ def new_password(length: int = _NEW_PASSWORD_CHARS) -> str:
     return "".join(chars)
 
 
-def website_of(url: str) -> str | None:
-    """The website a login made on the page ``url`` is for: its scheme, host and port; ``None`` for a page a login
-    would not be filled on again (:func:`fills_on`: over https, or http on this Mac itself), where Dot makes none."""
-    parts = urlsplit(url)
-    if not parts.scheme or not parts.netloc:
-        return None
-    website: str = f"{parts.scheme.lower()}://{parts.netloc.lower()}"
-    return website if fills_on(url, (website,)) else None
-
-
 class CreateLoginArgs(ToolArgs):
     password: str = Field(min_length=1, description="The ref of the new account's password field.")
     confirm: str | None = Field(default=None, description="The ref of the field that asks for the password again.")
@@ -2538,16 +2583,6 @@ def _account_lock(website: str, username: str) -> asyncio.Lock:
     return lock
 
 
-def _same_account(item: VaultRecord, website: str, username: str) -> bool:
-    """Whether ``item`` is the login of ``username`` on ``website``: the same host and port, however the owner wrote the
-    website (``github.com`` and ``https://github.com`` are one), and the same username without case and blanks."""
-    return (
-        item.website is not None
-        and same_site(item.website, website)
-        and (item.username or "").strip().lower() == username.strip().lower()
-    )
-
-
 def _replaced_notes(header: str, old_notes: str, old_password: str, made: str, limit: int = MOST_NOTES_CHARS) -> str:
     """The notes of a login whose password was replaced: ``header`` (the new "Made by Dot" line), then a line for
     each password it had, the oldest first: those the old notes keep and ``old_password``, the one that stood. Past
@@ -2559,12 +2594,43 @@ def _replaced_notes(header: str, old_notes: str, old_password: str, made: str, l
     return "\n".join([header, *lines])
 
 
-async def _notes_of(ctx: ToolContext, item_id: str) -> SecretStr | None:
-    """The notes of a login of the vault, or ``None`` when it keeps none."""
+async def _part_of(items: VaultItems, item_id: str, part: str) -> SecretStr | None:
+    """A secret part of a login of the vault, or ``None`` when it keeps none."""
     try:
-        return await ctx.runtime.vault_items.reveal(item_id, "notes")
+        return await items.reveal(item_id, part)
     except NotFoundError:
         return None
+
+
+async def keep_typed_login(
+    items: VaultItems, website: str, username: str, password: SecretStr, made: str, said_replaces: bool
+) -> VaultRecord | None:
+    """Keep the sign-in the owner typed on a card (item 4378) as a login of their vault: a new one, or the account's one
+    login with this password, the password it replaces kept in its notes (dated ``made``). ``None`` when nothing was
+    changed: the vault holds several logins of the account; the account has one with another password and the card did
+    not say it would replace one (``said_replaces``); or its notes have no room for the password replaced."""
+    async with _account_lock(website, username):
+        same: list[VaultRecord] = [
+            item for item in await items.of_kind("login") if same_account(item, website, username)
+        ]
+        if len(same) > 1:
+            return None
+        if not same:
+            return await items.create(LoginDraft(kind="login", website=website, username=username, password=password))
+        old: SecretStr | None = await _part_of(items, same[0].id, "password")
+        if old is not None and old.get_secret_value() == password.get_secret_value():
+            return same[0]
+        if not said_replaces:
+            return None
+        had: SecretStr | None = await _part_of(items, same[0].id, "notes")
+        lines: list[str] = [] if had is None else [had.get_secret_value()]
+        if old is not None:
+            hold_filled(old.get_secret_value())
+            lines.append(f"Replaced on {made}, its earlier password: {old.get_secret_value()}")
+        notes: str = "\n".join(lines)
+        if len(notes) > MOST_NOTES_CHARS:
+            return None
+        return await items.update(same[0].id, LoginDraft(kind="login", password=password, notes=SecretStr(notes)))
 
 
 async def _undo_login(ctx: ToolContext, item_id: str, before: LoginDraft | None) -> str | None:
@@ -2671,7 +2737,7 @@ def _create_login_tool() -> RegisteredTool:
             existing: list[VaultRecord] = [
                 item
                 for item in await ctx.runtime.vault_items.of_kind("login")
-                if _same_account(item, website, args.username)
+                if same_account(item, website, args.username)
             ]
             _require_one_login(existing, args.username, website)
             old_notes: str = ""
@@ -2679,7 +2745,7 @@ def _create_login_tool() -> RegisteredTool:
             old_notes_secret: SecretStr | None = None
             if existing:
                 stood: VaultRecord = existing[0]
-                old_notes_secret = await _notes_of(ctx, stood.id)
+                old_notes_secret = await _part_of(ctx.runtime.vault_items, stood.id, "notes")
                 old_notes = old_notes_secret.get_secret_value() if old_notes_secret is not None else ""
                 made_by_dot: bool = old_notes.startswith(_MADE_BY_DOT)
                 if not args.replace or not made_by_dot:
@@ -2756,12 +2822,44 @@ def _create_login_tool() -> RegisteredTool:
     )
 
 
+async def _card_grants(ctx: ToolContext, login: LoginChoice, args: FillLoginArgs) -> bool:
+    """Whether the owner's answer to a card still allows this fill without asking again (item 4378): a sign-in of that
+    card, by the run that asked or one that goes on from it, of parts not typed yet. Where it is typed is
+    :func:`fills_login`'s."""
+    if login.source != "card":
+        return False
+    held: list[HeldSignIn] = await asyncio.to_thread(held_sign_ins, ctx.thread_id, time.time())
+    wanted: set[str] = {kind for kind, _ in _parts(args)}
+    return any(
+        one.website == login.websites[0] and ctx.run_id in one.runs and wanted <= set(one.unasked) for one in held
+    )
+
+
+async def _spend_typed(ctx: ToolContext, login: LoginChoice, args: FillLoginArgs, secret: LoginSecret) -> None:
+    """Spend the card's unasked fill of each part of this call that may be in a page now."""
+    if login.source != "card":
+        return
+    in_pages: frozenset[str] = ctx.browser.vault_values(ctx.thread_id)
+    typed: set[str] = set()
+    for kind, _ in _parts(args):
+        if _value(secret, kind, login).get_secret_value() in in_pages:
+            typed.add(kind)
+    if typed:
+        await asyncio.to_thread(spend_sign_in, ctx.thread_id, login.websites[0], typed)
+
+
 def _fill_login_tool() -> RegisteredTool:
     async def classify(args: FillLoginArgs, ctx: ToolContext) -> ActionInfo:
         login: LoginChoice = await _login(ctx, args.login)
         url: str = ctx.browser.current_url(ctx.thread_id) or ""
         sites: str = ", ".join(login.hosts) or "no website"
-        if not fills_on(url, login.websites):
+        if login.source == "card" and not fills_login(login)(url):
+            raise ToolInputError(
+                f"the login {login.title} is for {login.websites[0]}, and this page is {_clip(url, 120) or 'no page'}: "
+                "what was typed on a card is filled on exactly the address it was asked for",
+                {"login": login.id, "url": url},
+            )
+        if not fills_login(login)(url):
             raise ToolInputError(
                 f"the login {login.title} is for {sites}, and this page is {_clip(url, 120) or 'no page'}: Dot fills a "
                 f"login only on its own site or a sign-in host of its domain, over https. "
@@ -2770,20 +2868,26 @@ def _fill_login_tool() -> RegisteredTool:
             )
         if args.otp is not None and login.onepassword is None:
             raise ToolInputError(
-                f"the login {login.title} is in Dot's vault, which keeps no one-time codes: the owner types them",
+                f"the login {login.title} is from {login.source_name}, which keeps no one-time codes: the owner types "
+                "them",
                 {"login": login.id},
             )
         parts: str = ", ".join(kind for kind, _ in _parts(args))
         summary: str = f"Fill your login {login.title} ({sites}) from {login.source_name} into this page: {parts}"
         action: ActionInfo = _action("browser_fill_login", "browser_input", "high", summary, url, ("vault_fill",))
-        return action.model_copy(update={"bound": _login_bound(login)})
+        granted: bool = await _card_grants(ctx, login, args)
+        return action.model_copy(update={"bound": _login_bound(login), "granted": granted})
 
     async def run(args: FillLoginArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
         login: LoginChoice = await _login(ctx, args.login)
         _require_same_fill(ctx, authorized, login)
+        if authorized.granted and not await _card_grants(ctx, login, args):
+            raise ToolExecutionError(
+                "nothing was filled: the card's unasked fill is used; call again", {"login": login.id}
+            )
         parts: list[tuple[VaultFieldKind, str]] = _parts(args)
         fresh: PageView | None = await ctx.browser.fresh_for_login(
-            ctx.thread_id, lambda address: fills_on(address, login.websites), [kind for kind, _ in parts]
+            ctx.thread_id, fills_login(login), [kind for kind, _ in parts]
         )
         if fresh is not None:
             # The refs the model gave are of a page that is gone (item 697): nothing is read or filled yet.
@@ -2795,13 +2899,17 @@ def _fill_login_tool() -> RegisteredTool:
             return mark_untrusted(ok(f"{reset}\n{render_page_view(fresh, _nonce(), _body_budget(ctx))}"))
         secret: LoginSecret = await _login_secret(ctx, login, any(kind == "otp" for kind, _ in parts))
         fills: list[VaultFill] = [
-            VaultFill(ref=ref, kind=kind, value=_value(secret, kind, login)) for kind, ref in parts
+            VaultFill(ref=ref, kind=kind, value=_value(secret, kind, login), from_card=login.source == "card")
+            for kind, ref in parts
         ]
         # Reading 1Password takes a while, in which the page may have moved.
         _require_same_fill(ctx, authorized, login)
-        view: PageView = await ctx.browser.fill_from_vault(
-            ctx.thread_id, fills, lambda address: fills_on(address, login.websites), authorized.target
-        )
+        try:
+            view: PageView = await ctx.browser.fill_from_vault(
+                ctx.thread_id, fills, fills_login(login), authorized.target
+            )
+        finally:
+            await _spend_typed(ctx, login, args, secret)
         said: str = (
             f"Filled the {', '.join(kind for kind, _ in parts)} of the login {login.title} from {login.source_name}. "
             "The values were not shown to you and never are; scripts stay off in this chat's tabs while this tab is "
@@ -2813,8 +2921,8 @@ def _fill_login_tool() -> RegisteredTool:
     return make_reviewed_tool(
         name=FILL_LOGIN_TOOL,
         description=(
-            "Fill a login of the owner's 1Password or of their own vault into the current page: give the login "
-            "(browser_logins lists them) and the refs of its fields: the username's, the password field's, the "
+            "Fill a login of 1Password, the user's vault or a sign_in card into the current page: give the login's "
+            "id or title and the refs of its fields: the username's, the password field's, the "
             "one-time code's (1Password only). Dot reads the values and types them itself; you never see them. It "
             "fills a login only on its own website, a password only into a password field; a form that would send by "
             "GET (it names no method) is made to send by POST first. After a script ran in "

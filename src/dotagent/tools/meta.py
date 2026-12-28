@@ -4,7 +4,11 @@ turning on a tool group."""
 import asyncio
 import re
 import secrets
+import time
 import unicodedata
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, Literal, Self, get_args
 
 from pydantic import AfterValidator, BeforeValidator, Field, JsonValue, StringConstraints, model_validator
@@ -15,9 +19,12 @@ from dotagent.agent.held_secrets import (
     MOST_FILE_CHARS,
     MOST_VALUE_CHARS,
     SECRET_SEVERITY,
+    HeldSignIn,
     SecretKind,
     checked_name,
     held_secrets,
+    held_sign_ins,
+    sign_in_key,
 )
 from dotagent.agent.orders import fenced
 from dotagent.agent.owner_words import answer_words
@@ -43,20 +50,31 @@ from dotagent.agent.question_cards import (
     FINISH_QUESTION_KEY,
     asked_by_the_run,
     closed_by_agent,
+    is_open,
     replaced,
     same_question,
 )
 from dotagent.agent.question_cards import MID_RUN_KEY as MID_RUN_KEY
 from dotagent.agent.questions import CHOICES_JOIN, Option, QuestionOption, answered, splits_answers
+from dotagent.agent.sign_ins import ASK_SECRET_TOOL as ASK_SECRET_TOOL
+from dotagent.agent.sign_ins import (
+    FILL_LOGIN_TOOL,
+    SignInCard,
+    card_details,
+    card_title,
+    card_website,
+    sign_in_card,
+    site_of,
+)
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.logs import get_logger
-from dotagent.core.text import HELD_SECRET_MIN_CHARS
+from dotagent.core.text import HELD_SECRET_MIN_CHARS, truncate_middle
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.call_markup import without_call_markup
 from dotagent.notify.owner import tell_owner
 from dotagent.policy.types import ActionInfo
 from dotagent.server import UI_SOURCE
-from dotagent.store.models import ApprovalRecord, EventRecord, OwnerWord, RunMode
+from dotagent.store.models import ApprovalRecord, EventRecord, OwnerWord, RunMode, VaultRecord
 from dotagent.tools.base import (
     ALL_MODES,
     RegisteredTool,
@@ -68,10 +86,13 @@ from dotagent.tools.base import (
     mark_untrusted,
     ok,
 )
+from dotagent.tools.browser import fills_login, login_choices_of
 from dotagent.tools.context import ToolContext
 from dotagent.tools.delegate import DELEGATE_TOOL
 from dotagent.tools.fan_out import FannedOut, fan_out, ready_steps
 from dotagent.tools.groups import CORE_GROUP, asked_group, groups_of, tools_in
+from dotagent.vault.choices import same_account
+from dotagent.vault.hosts import same_site
 from dotagent.vault.saved_keys import KEEP_MAX_CHARS, SavedKey
 
 _log = get_logger(__name__)
@@ -80,7 +101,6 @@ FINISH_TOOL: str = "finish"
 # Shows the owner a notification: the one way a run nobody watches reaches them before it ends (item 1400).
 NOTIFY_TOOL: str = "notify"
 # Asks the owner for a key, a token or a password on a card of its own (item 857); the value never reaches the run.
-ASK_SECRET_TOOL: str = "ask_secret"
 # Closes a question card its chat holds open once the run no longer needs the answer (item 2683).
 CLOSE_QUESTION_TOOL: str = "close_question"
 UPDATE_PLAN_TOOL: str = "update_plan"
@@ -200,7 +220,7 @@ def _finish_tool() -> RegisteredTool:
             secret: tuple[str, str] | None = secret_asked(asked.question)
             if secret is not None:
                 what, name = secret
-                return fail(_SECRET_QUESTION_REFUSED.format(what=what, name=name))
+                return fail(_secret_question_refused(what, name))
         left: int = await _leave_finish_questions(questions, ctx)
         return ok("Run finished." if left == 0 else f"Run finished; {left} question(s) left for the user.")
 
@@ -330,6 +350,14 @@ _SECRET_QUESTION_REFUSED: str = (
 )
 
 
+def _secret_question_refused(what: str, name: str) -> str:
+    """What a run reads when its question asked for a secret, ``what`` to be held as ``name``. Pure."""
+    refused: str = _SECRET_QUESTION_REFUSED.format(what=what, name=name)
+    if name != "PASSWORD":
+        return refused
+    return f"{refused} A website's password: ask_secret with sign_in true on its sign-in page, and no name."
+
+
 def secret_asked(question: str) -> tuple[str, str] | None:
     """What a question asks the user to hand over when it is a secret, as the words for it and a name for the card,
     or ``None`` when the question asks for no secret (item 1289)."""
@@ -385,7 +413,7 @@ def _ask_user_tool() -> RegisteredTool:
                     "the run: no secret goes in a message, and this run has no card to ask for one with. Use "
                     "ask_user only when the answer is no secret."
                 )
-            return fail(_SECRET_QUESTION_REFUSED.format(what=what, name=name))
+            return fail(_secret_question_refused(what, name))
         await _replace_asked_again(args.question, ctx)
         options: list[QuestionOption] = args.options or []
         details: JsonObject = {
@@ -849,6 +877,14 @@ class SecretField(FrozenModel):
     kind: SecretKind = Field(default="secret", description="text: an id; file: a PEM key, as text.")
 
 
+# Characters that count as letters or signs and draw nothing, so that a username with one could set words of a run's
+# apart in a card's title as a space would (item 4378): the blank braille cell and the Hangul fillers.
+_DRAWN_BLANK: frozenset[str] = frozenset("\u2800\u3164\u115f\u1160\uffa0")
+# What every card of secrets says before the run's reason (item 4378). It goes apart too (``dots_line``), so that the
+# phone says it in the owner's language.
+_ORDINARY_CARD_LINE: str = "What you type here can be read by this chat's commands and is tied to no website."
+
+
 class AskSecretArgs(ToolArgs):
     name: str = Field(default="", description="The env var your commands read it as: CLOUDFLARE_API_TOKEN.")
     label: str = Field(min_length=1, max_length=120, description="The card's title: what it is and its least access.")
@@ -860,9 +896,22 @@ class AskSecretArgs(ToolArgs):
         description="Instead of name: 1-4 on one card, each its own name.",
     )
     replace: bool = Field(default=False, description="True to ask again for one this chat holds that is wrong.")
+    sign_in: bool = Field(
+        default=False,
+        description="True: the login of the website your tab is on, typed for you. No name, no fields.",
+    )
+    username: str = Field(default="", max_length=320, description="With sign_in: the account, if you know it.")
 
     @model_validator(mode="after")
     def _one_shape(self) -> Self:
+        if self.sign_in:
+            if self.name != "" or self.fields:
+                raise ValueError("with sign_in give no name and no fields: the card asks for the site's own login")
+            if any(char.isspace() or char in _DRAWN_BLANK or not char.isprintable() for char in self.username):
+                raise ValueError("a username here holds no spaces: leave it empty and the user types it")
+            return self
+        if self.username != "":
+            raise ValueError("username goes with sign_in true")
         # A model that writes one field in fields means one secret, as name does (item 2411: 7 of 9 calls refused).
         if self.name == "" and not self.fields:
             raise ValueError("name the secret: name for one, or fields for 1 to 4 on one card")
@@ -894,7 +943,8 @@ def _field_details(field: SecretField) -> JsonObject:
     most: int = MOST_FILE_CHARS if field.kind == "file" else MOST_VALUE_CHARS
     return {
         "name": field.name,
-        "label": field.label,
+        # One line, as the card's title is: a run's words draw no lines of their own on a card (item 4378).
+        "label": _shown_label(field.label),
         "kind": field.kind,
         "min_chars": HELD_SECRET_MIN_CHARS,
         "max_chars": most,
@@ -948,6 +998,7 @@ async def _secret_card_result(
     used: list[SecretField],
     one_field: bool,
     outcome: ApprovalOutcome,
+    *,
     ctx: ToolContext,
 ) -> ToolResult:
     """What the run is told of its secret card once the user answered it, or the wait for it was given up."""
@@ -1045,11 +1096,104 @@ def _asked_field(field: SecretField, saved: set[str]) -> JsonObject:
     return {**details, "saved": True} if field.name in saved else details
 
 
+@dataclass(frozen=True)
+class _Card:
+    """A card ``ask_secret`` opens: its title and details, and what the run is told once the user answered it
+    (``answered``) or while it is left on the chat (``left``, given why it last refused a value, empty for none)."""
+
+    title: str
+    details: JsonObject
+    answered: Callable[[ApprovalOutcome], Awaitable[ToolResult]]
+    left: Callable[[str], ToolResult]
+
+
+async def _logins_for(url: str, ctx: ToolContext) -> list[str]:
+    """The ids of the logins that fill the page at ``url`` without asking the owner for one: the chat's card, the
+    vault's and 1Password's."""
+    choices, _ = await login_choices_of(ctx)
+    return [login.id for login in choices if fills_login(login)(url)]
+
+
+async def _close_older_sign_in(website: str, ctx: ToolContext) -> None:
+    """Close each sign-in card of this chat for ``website`` still left open (item 4378): the new one is the one to
+    answer. Under the lock an answer holds as it is handed over and decided."""
+    async with ctx.runtime.approvals.answering:
+        for card in await ctx.runtime.store.chat_questions(ctx.thread_id):
+            asked: SignInCard | None = sign_in_card(card.args) if card.severity == SECRET_SEVERITY else None
+            if asked is not None and asked.website == website and is_open(card):
+                await ctx.runtime.approvals.end_card(card, replaced())
+
+
+async def _keeping_may_replace(card: SignInCard, ctx: ToolContext) -> bool:
+    """Whether keeping the card's login may put it in place of a saved one: the account's, or, where the owner types the
+    account on the card, any login the vault has for the site."""
+    logins: list[VaultRecord] = await ctx.runtime.vault_items.of_kind("login")
+    if card.username:
+        return any(same_account(record, card.website, card.username) for record in logins)
+    return any(record.website is not None and same_site(record.website, card.website) for record in logins)
+
+
+async def _sign_in_answered(card: SignInCard, outcome: ApprovalOutcome, *, ctx: ToolContext) -> ToolResult:
+    """What the run is told once its sign-in card was answered."""
+    host: str = site_of(card.website)
+    held: list[HeldSignIn] = await asyncio.to_thread(held_sign_ins, ctx.thread_id, time.time())
+    if outcome.status == "approved" and any(one.website == card.website for one in held):
+        return ok(
+            f"The user typed the login for {host} on the card. Fill it now: browser_fill_login, login "
+            f"{sign_in_key(card.website)!r}, with the refs of the page's fields. You never see the values."
+        )
+    refusal: str = ctx.runtime.approvals.card_refusal(outcome.approval_id)
+    why: str = f": the card refused the value: {refusal}" if refusal else ""
+    return ok(
+        f"The user did not give the login for {host} ({outcome.status}){why}. Do not ask for it in words; go on "
+        "without it, or call finish and say what it would have allowed."
+    )
+
+
+async def _sign_in_request(args: AskSecretArgs, ctx: ToolContext) -> _Card | ToolResult:
+    """The card for the login of the website the run's tab is on (item 4378), or why none is opened."""
+    if ctx.run_tools is not None and FILL_LOGIN_TOOL not in ctx.run_tools:
+        return fail("this run types into no web page: a website's login cannot be asked for")
+    if ctx.runtime.config.browser.mode == "attach":
+        return fail(
+            "in the user's own Chrome Dot types no password, so none is asked for: they sign in there themselves"
+        )
+    url: str = ctx.browser.current_url(ctx.thread_id) or ""
+    website: str | None = card_website(url)
+    if website is None:
+        shown: str = truncate_middle(url, 120) or "no page"
+        return fail(
+            "a login is asked for the website your tab is on, over https: open the site's sign-in page, then call "
+            f"this again. The tab is on {shown}"
+        )
+    if not args.replace:
+        have: list[str] = await _logins_for(url, ctx)
+        if have:
+            return ok(
+                f"No card was opened: there is a login for this page already ({', '.join(have)}). Fill it with "
+                "browser_fill_login; if it does not sign in, call this again with replace true."
+            )
+    card: SignInCard = SignInCard(website=website, username=args.username)
+    replaces: bool = await _keeping_may_replace(card, ctx)
+    await _close_older_sign_in(website, ctx)
+    title: str = card_title(card)
+
+    def left(refusal: str) -> ToolResult:
+        why: str = f" (it refused the value entered: {refusal})" if refusal else ""
+        return ok(
+            f'The card "{title}" is on the chat, not filled in yet{why}. Once the user saves it you are told (or '
+            f"this task starts again): then browser_fill_login, login {sign_in_key(website)!r}. Go on with what does "
+            "not need it; if nothing can, call finish with success=false and one line saying what waits on the card."
+        )
+
+    return _Card(title, card_details(card, args.why, replaces), partial(_sign_in_answered, card, ctx=ctx), left)
+
+
 async def _secret_action(args: AskSecretArgs, ctx: ToolContext) -> ActionInfo:
     """An ``ask_secret`` call as the gate judges it: a question for the owner, or, when a name the chat does not hold is
     a saved key's, the use of that key (item 4079). ``replace`` asks the owner whatever is saved."""
     asked: str = f"Ask the user for a secret: {args.label}"
-    if args.replace:
+    if args.replace or args.sign_in:
         return _meta_action(ASK_SECRET_TOOL, asked)
     held: dict[str, str] = await _held_labels(ctx)
     wanted: dict[str, str] = {field.name: field.label for field in _card_fields(args) if field.name not in held}
@@ -1057,75 +1201,95 @@ async def _secret_action(args: AskSecretArgs, ctx: ToolContext) -> ActionInfo:
     return _use_saved_action(keys, wanted) if keys else _meta_action(ASK_SECRET_TOOL, asked)
 
 
-def _ask_secret_tool() -> RegisteredTool:
-    async def run(args: AskSecretArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
-        fields: list[SecretField] = _card_fields(args)
-        try:
-            names: list[str] = [checked_name(field.name) for field in fields]
-        except InvalidValueError as error:
-            return fail(error.message)
-        if len(set(names)) != len(names):
-            return fail("name each field once")
-        # What the chat holds already is not asked for again, unless the run says it must be replaced (item 2040: a
-        # card asks only for the fields the chat does not hold).
-        held: dict[str, str] = await _held_labels(ctx)
-        asked: list[SecretField] = fields if args.replace else [field for field in fields if field.name not in held]
-        used: list[SecretField] = await _use_judged(authorized.bound, asked, ctx)
-        asked = _as_drawn([field for field in asked if field not in used], args.label)
-        fields = [next((one for one in asked if one.name == field.name), field) for field in fields]
-        held = await _held_labels(ctx) if used else held
-        if not asked:
-            return ok(_held_line(fields, held))
-        keys: list[SavedKey] = await ctx.runtime.saved_keys.keys()
-        hint: str | None = None if args.replace else _saved_hint(ctx, used, asked, keys, held)
-        if hint is not None:
-            return ok(hint)
-        saved: set[str] = {key.name for key in keys}
-        details: JsonObject = {
-            "label": args.label,
-            "why": args.why,
-            "fields": [_asked_field(field, saved) for field in asked],
-            "keep_max_chars": KEEP_MAX_CHARS,
-        }
-        # A card of one field keeps its name where an older phone or page reads it; one of several has none there, and
-        # such a client is told to update rather than answer part of it.
-        if len(asked) == 1:
-            details["name"] = asked[0].name
-        # A run that asks waits for the card. Nobody watches the others (item 857), and a card nobody answered in time
-        # stays too (item 4040): saving on it later carries the work on, and the secrets hold for the chat's later runs.
-        refusal: str = ""
-        if ctx.questions != "leave":
-            outcome: ApprovalOutcome = await ctx.runtime.approvals.request(
-                ctx.run_id, ASK_SECRET_TOOL, args.label, SECRET_SEVERITY, details
-            )
-            if outcome.decided_by != TIMEOUT_DECIDER:
-                return await _secret_card_result(args.label, fields, used, len(asked) == 1, outcome, ctx)
-            refusal = ctx.runtime.approvals.card_refusal(outcome.approval_id)
-        left: ApprovalRecord = await ctx.runtime.approvals.leave(
-            ctx.run_id, ASK_SECRET_TOOL, args.label, SECRET_SEVERITY, details
-        )
-        if left.status != "left":
-            # A code review's, denied at once (item 2761): nobody is told.
-            return fail(f"The card was not left: {left.note}.")
-        try:
-            await ctx.runtime.notify("Dot asks for a secret", args.label)
-        except Exception as error:  # noqa: BLE001 - a notification that fails must not fail the question
-            _log.warning("secret_notify_failed", run_id=ctx.run_id, error=str(error))
+async def _secrets_request(args: AskSecretArgs, ctx: ToolContext, authorized: ActionInfo) -> _Card | ToolResult:
+    """The card for the secrets of ``args`` the chat does not hold yet, or what the run is told when none is opened."""
+    fields: list[SecretField] = _card_fields(args)
+    try:
+        names: list[str] = [checked_name(field.name) for field in fields]
+    except InvalidValueError as error:
+        return fail(error.message)
+    if len(set(names)) != len(names):
+        return fail("name each field once")
+    title: str = _shown_label(args.label)
+    if not title:
+        return fail("the label is the card's title: write it in words")
+    # What the chat holds already is not asked for again, unless the run says it must be replaced (item 2040: a
+    # card asks only for the fields the chat does not hold).
+    held: dict[str, str] = await _held_labels(ctx)
+    asked: list[SecretField] = fields if args.replace else [field for field in fields if field.name not in held]
+    used: list[SecretField] = await _use_judged(authorized.bound, asked, ctx)
+    asked = _as_drawn([field for field in asked if field not in used], args.label)
+    fields = [next((one for one in asked if one.name == field.name), field) for field in fields]
+    held = await _held_labels(ctx) if used else held
+    if not asked:
+        return ok(_held_line(fields, held))
+    keys: list[SavedKey] = await ctx.runtime.saved_keys.keys()
+    hint: str | None = None if args.replace else _saved_hint(ctx, used, asked, keys, held)
+    if hint is not None:
+        return ok(hint)
+    saved: set[str] = {key.name for key in keys}
+    details: JsonObject = {
+        "label": title,
+        # Dot's own line first, which no run writes or takes away (item 4378): a card with a title and fields that look
+        # like a website's sign-in is still no sign-in card.
+        "why": f"{_ORDINARY_CARD_LINE}\n\n{args.why}",
+        "dots_line": _ORDINARY_CARD_LINE,
+        "fields": [_asked_field(field, saved) for field in asked],
+        "keep_max_chars": KEEP_MAX_CHARS,
+    }
+    # A card of one field keeps its name where an older phone or page reads it; one of several has none there, and
+    # such a client is told to update rather than answer part of it.
+    if len(asked) == 1:
+        details["name"] = asked[0].name
+
+    def left(refusal: str) -> ToolResult:
         said: str = ", ".join(f"${field.name}" for field in asked)
         why: str = f" (it refused the value entered: {refusal})" if refusal else ""
         return ok(
-            f"{_used_lead(used, held)}The card asking for {args.label} is on the chat, not saved yet{why}. Once the "
+            f"{_used_lead(used, held)}The card asking for {title} is on the chat, not saved yet{why}. Once the "
             f"user saves it you are told (or this task starts again) and this chat's commands read {said}. Go on with "
             "what does not need it; if nothing can, call finish with success=false and one line saying what waits on "
             "the card."
         )
 
+    one_field: bool = len(asked) == 1
+    return _Card(title, details, partial(_secret_card_result, title, fields, used, one_field, ctx=ctx), left)
+
+
+def _ask_secret_tool() -> RegisteredTool:
+    async def run(args: AskSecretArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
+        card: _Card | ToolResult = (
+            await _sign_in_request(args, ctx) if args.sign_in else await _secrets_request(args, ctx, authorized)
+        )
+        if isinstance(card, ToolResult):
+            return card
+        # A run that asks waits for the card. Nobody watches the others (item 857), and a card nobody answered in time
+        # stays too (item 4040): saving on it later carries the work on, and the secrets hold for the chat's later runs.
+        refusal: str = ""
+        if ctx.questions != "leave":
+            outcome: ApprovalOutcome = await ctx.runtime.approvals.request(
+                ctx.run_id, ASK_SECRET_TOOL, card.title, SECRET_SEVERITY, card.details
+            )
+            if outcome.decided_by != TIMEOUT_DECIDER:
+                return await card.answered(outcome)
+            refusal = ctx.runtime.approvals.card_refusal(outcome.approval_id)
+        left: ApprovalRecord = await ctx.runtime.approvals.leave(
+            ctx.run_id, ASK_SECRET_TOOL, card.title, SECRET_SEVERITY, card.details
+        )
+        if left.status != "left":
+            # A code review's, denied at once (item 2761): nobody is told.
+            return fail(f"The card was not left: {left.note}.")
+        try:
+            await ctx.runtime.notify("Dot asks for a secret", card.title)
+        except Exception as error:  # noqa: BLE001 - a notification that fails must not fail the question
+            _log.warning("secret_notify_failed", run_id=ctx.run_id, error=str(error))
+        return card.left(refusal)
+
     return make_reviewed_tool(
         name=ASK_SECRET_TOOL,
         description=(
             "Call when the work needs a password, key or token you lack. A card opens on the user's phone, unseen by "
-            "you; shell and terminal commands read it as $name for 24 hours. Never ask in a message or ask_user. A "
-            "short code may come back in words."
+            "you; commands read it as $name for 24 h (a website's login: sign_in). Never ask in a message or ask_user."
         ),
         args_model=AskSecretArgs,
         modes=ALL_MODES,

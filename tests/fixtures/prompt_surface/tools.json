@@ -42,7 +42,7 @@
     }
   },
   {
-    "description": "Call when the work needs a password, key or token you lack. A card opens on the user's phone, unseen by you; shell and terminal commands read it as $name for 24 hours. Never ask in a message or ask_user. A short code may come back in words.",
+    "description": "Call when the work needs a password, key or token you lack. A card opens on the user's phone, unseen by you; commands read it as $name for 24 h (a website's login: sign_in). Never ask in a message or ask_user.",
     "name": "ask_secret",
     "parameters": {
       "additionalProperties": false,
@@ -98,6 +98,17 @@
           "default": false,
           "description": "True to ask again for one this chat holds that is wrong.",
           "type": "boolean"
+        },
+        "sign_in": {
+          "default": false,
+          "description": "True: the login of the website your tab is on, typed for you. No name, no fields.",
+          "type": "boolean"
+        },
+        "username": {
+          "default": "",
+          "description": "With sign_in: the account, if you know it.",
+          "maxLength": 320,
+          "type": "string"
         },
         "why": {
           "description": "Why you need it, and how to make it, step by step.",
@@ -567,13 +578,13 @@
     }
   },
   {
-    "description": "Fill a login of the owner's 1Password or of their own vault into the current page: give the login (browser_logins lists them) and the refs of its fields: the username's, the password field's, the one-time code's (1Password only). Dot reads the values and types them itself; you never see them. It fills a login only on its own website, a password only into a password field; a form that would send by GET (it names no method) is made to send by POST first. After a script ran in this chat it reopens the page in a clean tab first; then fill again with its refs. Refs (e12, f2e7, …) come from the latest snapshot and stay valid until the page changes.",
+    "description": "Fill a login of 1Password, the user's vault or a sign_in card into the current page: give the login's id or title and the refs of its fields: the username's, the password field's, the one-time code's (1Password only). Dot reads the values and types them itself; you never see them. It fills a login only on its own website, a password only into a password field; a form that would send by GET (it names no method) is made to send by POST first. After a script ran in this chat it reopens the page in a clean tab first; then fill again with its refs. Refs (e12, f2e7, …) come from the latest snapshot and stay valid until the page changes.",
     "name": "browser_fill_login",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "login": {
-          "description": "The login's id, or its title, as browser_logins lists it.",
+          "description": "The login's id, or its title.",
           "minLength": 1,
           "type": "string"
         },
@@ -3512,7 +3523,7 @@
     }
   },
   {
-    "description": "Wait in code, with no turn spent, until one condition holds: command exits 0, url answers, or file is there. Use it instead of sleep and a check. A command that changes or fetches anything is refused, and so is a bare timer (sleep N; echo ok): wait on a real condition or do not wait. On Dot's own loop and the Claude plan, the owner's message ends it; if the owner ends it, treat the condition as met and go on.",
+    "description": "Wait in code, with no turn spent, until one condition holds: command exits 0, url answers, or file is there. Use it instead of sleep and a check. A command that changes or fetches anything is refused, and so is a bare timer (sleep N; echo ok): wait on a real condition or do not wait. On Dot's own loop and the Claude plan, the owner's message ends it; if the owner ends it, treat the condition as met and go on. First do what the user asked in a message.",
     "name": "wait_until",
     "parameters": {
       "additionalProperties": false,

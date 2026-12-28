@@ -523,7 +523,10 @@ Both modes share what follows.
   its call named (item 3711): when the login the call names is another by then, its websites' hosts changed or the
   page's address did, nothing is filled and the run is told to look again. Dot fills it, not the model, and the values
   show in no result of the chat's tools. The logins of Dot's own vault (Settings › Access › Passwords, item 621) are filled the same
-  way (its cards are kept there and filled into no page). A new account's password is made by Dot (item 740):
+  way (its cards are kept there and filled into no page), and so is a login you typed on a card because none fitted
+  (`ask_secret` with `sign_in`, item 4378, [Safety](safety.md#safety)): it is filled on pages of exactly the address
+  the card named, never into a field for a payment card, with nothing saved before, so `browser_fill_login` is offered wherever the browser is, and `browser_logins`
+  while 1Password is connected or the vault holds a login. A new account's password is made by Dot (item 740):
   `browser_create_login`, given the refs of a sign-up form's password field, of the field that repeats it and of the
   username's, and the account's username, makes a password of 16 characters (`secrets`, each of lower and upper case,
   digits and signs), keeps the login in Dot's vault first (its website the page's origin, a note of when it was made),

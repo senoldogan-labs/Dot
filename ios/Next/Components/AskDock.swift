@@ -374,10 +374,17 @@ struct AskCard: View {
             if let host = ask.checkHost {
                 Text(String(localized: "Dot could not pass the check on \(host) and went on with the rest of the work.", comment: "Ask dock: a human check left to the owner; the argument is the site"))
                     .textRole(.body).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
+            } else if let login = ask.signIn {
+                Text(signInTitle(login)).textRole(.body).fontWeight(.semibold).foregroundStyle(Tone.text).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if !ask.text.isEmpty, ask.kind != .question {
                 // A question is the dock's heading; any other ask's words follow the heading of its kind (item 3967).
                 Text(ask.text).textRole(.body).foregroundStyle(ask.service == nil ? Tone.text : Tone.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if ask.tiedToNoSite {
+                Text(String(localized: "This chat's commands can read what you type here. It is tied to no website.", comment: "Ask dock: the first line of a secret card, Dot's own: it is no website's sign-in card"))
+                    .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
             }
             if !ask.why.isEmpty {
                 Text(ask.why).textRole(.footnote).foregroundStyle(Tone.secondary).fixedSize(horizontal: false, vertical: true)
@@ -489,7 +496,7 @@ struct AskCard: View {
         case .question:
             question
         case .secret:
-            if ask.secretFields.isEmpty { secretField } else { secretFieldsCard }
+            if let login = ask.signIn { signInCard(login) } else if ask.secretFields.isEmpty { secretField } else { secretFieldsCard }
         }
     }
 
@@ -650,6 +657,72 @@ struct AskCard: View {
             choosingFile = nil
             take(result, for: field)
         }
+    }
+
+    /// A card for a website's login (item 4378): the account's name in a box that shows it, the password in one that
+    /// does not, no name a command would read it by, and where it goes. Its title names the site.
+    private func signInCard(_ login: SignInAsk) -> some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            ForEach(ask.secretFields) { field in
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(signInFieldName(field)).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text)
+                        .accessibilityHidden(true)
+                    signInInput(field)
+                }
+            }
+            signInNote(login, keeping: keeps(typedValues))
+            keepSwitch(values: typedValues)
+            stacked(
+                primary: String(localized: "Save securely", comment: "Ask dock: sends a secret to the Mac"),
+                approve: saveSecrets, extra: nil,
+                deny: (String(localized: "Decline", comment: "Ask dock: refuses to give a secret"), {
+                    secrets = [:]
+                    actions.decide(ask, false, "", false)
+                }),
+                primaryEnabled: secretFieldsReady(ask.secretFields, values: secrets))
+        }
+    }
+
+    @ViewBuilder private func signInInput(_ field: SecretField) -> some View {
+        let binding: Binding<String> = Binding(get: { secrets[field.name] ?? "" }, set: { secrets[field.name] = $0 })
+        Group {
+            if field.kind == .text {
+                TextField(signInFieldName(field), text: binding).textContentType(.username)
+            } else {
+                SecureField(signInFieldName(field), text: binding).textContentType(.password)
+            }
+        }
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+        .focused($secretFieldFocused, equals: field.name)
+        .submitLabel(secretSubmitLabel(field)).onSubmit { secretReturn(field) }
+        .textRole(.body).padding(Space.s).frame(minHeight: Metric.hit).background(Tone.nested, in: rounded(Radius.inner))
+        .accessibilityLabel(signInFieldName(field)).accessibilityIdentifier("secret.field." + field.name)
+    }
+
+    /// Where the login goes, with the account when the card knows it.
+    private func signInTitle(_ login: SignInAsk) -> String {
+        login.username.isEmpty
+            ? String(localized: "Sign in to \(login.site)", comment: "Ask dock: the title of a website's sign-in card; the argument is the site")
+            : String(localized: "Sign in to \(login.site) as \(login.username)", comment: "Ask dock: the title of a website's sign-in card; the arguments are the site and the account's name")
+    }
+
+    private func signInFieldName(_ field: SecretField) -> String {
+        field.kind == .text
+            ? String(localized: "Username", comment: "Ask dock: the box for the account's name on a website's sign-in card")
+            : String(localized: "Password", comment: "Vault form: a login's password")
+    }
+
+    /// Where a website's login goes.
+    private func signInNote(_ login: SignInAsk, keeping: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            Text(
+                keeping
+                    ? String(localized: "Saved to your passwords on your Mac, and filled like your other saved ones.", comment: "Ask dock: where a website's login kept for later goes")
+                    : String(localized: "Dot types this into \(login.site) alone. It is not kept on this phone.", comment: "Ask dock: where a website's login goes; the argument is the site"))
+            // The limit the Mac's own line names (`card_details` in agent/sign_ins.py), kept or not.
+            Text(String(localized: "Your Mac holds it for 24 hours. In that time a command of a task that asks only to pay, or of free mode, could read it.", comment: "Ask dock: who could read a website's login typed on the card"))
+        }
+        .textRole(.label).foregroundStyle(Tone.tertiary).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func secretInput(_ field: SecretField) -> some View {

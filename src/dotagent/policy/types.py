@@ -2,6 +2,8 @@
 
 from typing import Literal
 
+from pydantic import Field
+
 from dotagent.core.types import FrozenModel
 
 Risk = Literal["safe", "low", "medium", "high"]
@@ -98,6 +100,8 @@ DecisionSource = Literal[
     "hard_stop",
     "guard",
     "vault",
+    # The owner's answer to a sign-in card let its one fill go without asking again (item 4378).
+    "card",
     "rule",
     "taint",
     "preset",
@@ -250,6 +254,9 @@ class ActionInfo(FrozenModel):
     # Whether the step is the lone click of one element of the page the browser tool judged (item 2965): the only
     # kind of payment the owner may let Dot make itself; set by the tool that judged it, false for every other step.
     lone_click: bool = False
+    # Whether the owner's answer to a sign-in card lets this fill go without asking again (item 4378): set by the tool
+    # that fills, compared by nothing and written nowhere.
+    granted: bool = Field(default=False, exclude=True)
     said_harmless: bool = False
     instead: str = ""
     outside: bool = False

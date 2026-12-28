@@ -1,0 +1,10 @@
+{
+  "Dot types this into %@ alone. It is not kept on this phone.": "Dot bunu yalnızca %@ sitesine yazar. Bu telefonda saklanmaz.",
+  "Saved to your passwords on your Mac, and filled like your other saved ones.": "Mac'inde parolalarına kaydedilir ve diğer kayıtlı parolaların gibi doldurulur.",
+  "Sign in to %@": "%@ için giriş",
+  "Sign in to %@ as %@": "%1$@ için giriş: %2$@",
+  "This chat's commands can read what you type here. It is tied to no website.": "Buraya yazdığını bu sohbetin komutları okuyabilir. Hiçbir siteye bağlı değil.",
+  "Username": "Kullanıcı adı",
+  "Your Mac holds it for 24 hours. In that time a command of a task that asks only to pay, or of free mode, could read it.": "Mac'in bunu 24 saat tutar. Bu sürede “Yalnızca ödemede sor” ya da serbest moddaki bir görevin komutu onu okuyabilir.",
+  "Your saved logins for this site were left as they are. Dot has the new one for this chat for 24 hours.": "Bu site için kayıtlı girişlerin olduğu gibi kaldı. Yeni giriş 24 saat boyunca bu sohbet için Dot'ta."
+}

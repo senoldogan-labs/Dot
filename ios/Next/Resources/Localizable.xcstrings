@@ -9282,6 +9282,17 @@
         }
       }
     },
+    "Dot types this into %@ alone. It is not kept on this phone.": {
+      "comment": "Ask dock: where a website's login goes; the argument is the site",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bunu yalnızca %@ sitesine yazar. Bu telefonda saklanmaz."
+          }
+        }
+      }
+    },
     "Dot updated a program": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -22391,6 +22402,17 @@
         }
       }
     },
+    "Saved to your passwords on your Mac, and filled like your other saved ones.": {
+      "comment": "Ask dock: where a website's login kept for later goes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inde parolalarına kaydedilir ve diğer kayıtlı parolaların gibi doldurulur."
+          }
+        }
+      }
+    },
     "Saved: write to change it": {
       "comment": "Vault form: a saved secret's empty box keeps it",
       "localizations": {
@@ -24120,6 +24142,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yan yanıt"
+          }
+        }
+      }
+    },
+    "Sign in to %@": {
+      "comment": "Ask dock: the title of a website's sign-in card; the argument is the site",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için giriş"
+          }
+        }
+      }
+    },
+    "Sign in to %@ as %@": {
+      "comment": "Ask dock: the title of a website's sign-in card; the arguments are the site and the account's name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ için giriş: %2$@"
           }
         }
       }
@@ -28101,6 +28145,17 @@
         }
       }
     },
+    "This chat's commands can read what you type here. It is tied to no website.": {
+      "comment": "Ask dock: the first line of a secret card, Dot's own: it is no website's sign-in card",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buraya yazdığını bu sohbetin komutları okuyabilir. Hiçbir siteye bağlı değil."
+          }
+        }
+      }
+    },
     "This chat's tasks": {
       "comment": "Title of the sheet of a chat's tasks",
       "localizations": {
@@ -29665,6 +29720,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son zamanlarda kullanıldı"
+          }
+        }
+      }
+    },
+    "Username": {
+      "comment": "Ask dock: the box for the account's name on a website's sign-in card",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanıcı adı"
           }
         }
       }
@@ -31882,6 +31948,17 @@
         }
       }
     },
+    "Your Mac holds it for 24 hours. In that time a command of a task that asks only to pay, or of free mode, could read it.": {
+      "comment": "Ask dock: who could read a website's login typed on the card",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'in bunu 24 saat tutar. Bu sürede “Yalnızca ödemede sor” ya da serbest moddaki bir görevin komutu onu okuyabilir."
+          }
+        }
+      }
+    },
     "Your Mac is going to sleep": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -32212,6 +32289,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yanıtın geç ulaştı. Soru zaten kapanmıştı."
+          }
+        }
+      }
+    },
+    "Your saved logins for this site were left as they are. Dot has the new one for this chat for 24 hours.": {
+      "comment": "Toast: a website's login typed on a card was to be kept, but saved logins of the site stood in its way",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu site için kayıtlı girişlerin olduğu gibi kaldı. Yeni giriş 24 saat boyunca bu sohbet için Dot'ta."
           }
         }
       }

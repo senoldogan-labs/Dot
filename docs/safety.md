@@ -1092,8 +1092,39 @@ checks hold for such a run, and neither asks you:
     instruction of yours and clear no mark of outside content, and the work of a schedule or a watcher keeps its
     sandbox, a task asked for by voice its taps. The chat's later runs read the secret too. A short code you send in
     words from such a card goes on with the work as your answer.
-  - Only commands read the value: no browser field is filled from a card. For a website's sign-in use a saved login,
-    or sign in yourself in the live view.
+  - Only commands read such a value: no browser field is filled from it. Above the run's reason every such card says,
+    in Dot's own line, that what you type can be read by this chat's commands and is tied to no website: a card whose
+    title and fields look like a site's sign-in is still no sign-in card.
+  - **A website's login (item 4378).** Where no saved login fits, the run asks with `ask_secret` and `sign_in`: a card
+    for the website of the page its tab is on, over `https` (or this Mac). Its title and fields are Dot's and name that
+    site, and a line of Dot's stands above the run's reason; the phone draws it as a sign-in card of its own. It asks
+    for the username, unless the run knows it, and the password. They are held for that chat for 24 hours, in the file
+    the chat's other card values are in, under a name no variable can have: no command is handed them and no run is told
+    them. The password is masked in what tools return. The username is no secret, as a saved login's is not: it is often
+    your own address, so only the browser results of a chat it was typed in mask it.
+    - `browser_fill_login` alone types them, on pages of exactly that scheme, host and port: no host under it, no
+      sign-in host beside it. No script runs beside them.
+    - **Your answer is the question, once.** In `ask` and `auto` the username and the password are each typed once
+      without asking again, together or one page after the other, for the run that asked or the one the card starts.
+      Another task at work in the chat asks. A rule of yours that asks or hands off there still does, and every later
+      fill asks as a saved login's does.
+    - **Keep for later** puts it in your vault (Settings › Access › Passwords) instead of the saved keys, and from then
+      on it is filled as every saved login is, on hosts under the site and its sign-in hosts too. An account that has
+      one login there gets the new password, the old one in its notes; with several, nothing is changed. The card says
+      "in place of the saved one" when the vault may hold the account's login; where it did not say so and the account
+      has a login by the time you answer, nothing is changed. Removing that login ends what the card holds too.
+    - A newer card for the same site closes the older one, and an older card answered late changes nothing. The card
+      takes no message in place of the password.
+    - Nothing typed on the card goes into a field the page marks as a payment card's, or whose name, id or label says a
+      card's number, expiry or code. A password's box is judged by a card's own words only (its number, CVV, expiry
+      month or year), since "expired password" and "security code" name a password too. A field the page neither marks
+      nor names is not known as one.
+    - In your own Chrome (`attach`) and in Safari none is asked for: Dot types no password there.
+    - **Who can read it.** A command of a `yolo` or free run may read any file, so it can read the file the values are
+      held in, as it can every card value. Deleting the chat removes the file; a value past its 24 hours is removed
+      within an hour, and at the daemon's start.
+    - The card names the page you are being asked for, whatever it looks like: read the site in the title before you
+      type. A page of that site that sends its form elsewhere sends the password there, as with a saved login.
   - **Keeping one for later (item 4079).** A secret card's answer may say `keep`. Each field's value then goes to the
     Mac's Keychain (service `dot-vault`), its name and label to Dot's database, one key for one name: keeping again
     replaces it, when the card said that it would. Held for the chat and not kept, as the answer says: a value too long

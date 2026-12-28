@@ -44,7 +44,8 @@ from dotagent.core.errors import BrowserError, RefGoneError, StepNotSent, TabSil
 from dotagent.core.logs import get_logger
 from dotagent.core.outcomes import OutcomeCheck, judge_added, judge_chosen, judge_replaced, judge_ticked
 from dotagent.core.text import truncate_middle
-from dotagent.policy.elements import Element
+from dotagent.policy.elements import Element, names_card_field, names_card_secret
+from dotagent.safari.page_script import CARD_FIELD_PATTERNS
 
 _log = get_logger("dotagent.browser.driver")
 
@@ -2307,6 +2308,72 @@ def _takes(kind: VaultFieldKind, field: SecretKind | None) -> bool:
     return field not in _PASSWORD_KINDS
 
 
+# Every word a page calls a field by, and whether they name a card's number, its code, or its code by a word no
+# password is called by (the matcher of Safari's hidden fields, :data:`CARD_FIELD_PATTERNS`).
+_FIELD_WORDS_SCRIPT: str = (
+    "(element) => {\n"
+    + CARD_FIELD_PATTERNS
+    + """
+  const byId = (element.getAttribute('aria-labelledby') || '').split(/\\s+/)
+    .map((id) => { const one = id && element.getRootNode().getElementById(id); return one ? one.textContent : ''; });
+  const words = [...byId, element.getAttribute('aria-label'),
+    ...Array.from(element.labels || []).map((one) => one.textContent), element.getAttribute('placeholder'),
+    element.getAttribute('title'), element.getAttribute('name'), element.id]
+    .map((one) => String(one || '').slice(0, 200)).filter((one) => one);
+  const said = words.map((one) => one.toLowerCase());
+  return { words, number: said.some(namesCardNumber), code: said.some((one) => CARD_CODE.test(one)),
+    cvv: said.some((one) => /cvv|cvc(?!over)|csc|cv[-_ ]code|card code|cryptogramme/.test(one)) };
+}"""
+)
+
+type FieldRefusal = Callable[[ElementHandle, str], Awaitable[str | None]]
+
+
+async def any_field(element: ElementHandle, marking: str) -> str | None:
+    """No field is refused beyond what a login's part takes (:func:`_takes`)."""
+    return None
+
+
+async def payment_field(element: ElementHandle, marking: str) -> str | None:
+    """Why the field takes nothing typed on a run's card (item 4378), ``None`` when it does: the page marks it as a
+    payment card's (``cc-`` in its autocomplete), or its name, id or label says a card's number, expiry or code. A
+    password's box is held to the words that no password is called by (:func:`names_card_secret`)."""
+    said: object = await element.evaluate(_FIELD_WORDS_SCRIPT)
+    if not isinstance(said, dict):
+        raise BrowserError("the field's names could not be read before the login was filled", {})
+    words: list[str] = [str(one) for one in said["words"]]
+    marked: bool = any(token.startswith("cc-") for token in marking.lower().split())
+    named: bool = (
+        said["cvv"] is True or names_card_secret(words)
+        if secret_kind(marking) in _PASSWORD_KINDS
+        else said["code"] is True or names_card_field(words)
+    )
+    if marked or said["number"] is True or named:
+        return "it is a payment card's field, which takes nothing typed on a card of Dot's"
+    return None
+
+
+async def _require_takes(
+    element: ElementHandle, marking: str, kind: VaultFieldKind, refuses: FieldRefusal, ref: str, url: str
+) -> None:
+    """Raise unless the field ``ref`` takes the part ``kind`` of this login: ``refuses`` gives no reason against it, and
+    it is a field such a part goes into (:func:`_takes`)."""
+    field: SecretKind | None = secret_kind(marking)
+    try:
+        why: str | None = await refuses(element, marking)
+    except PlaywrightError as error:
+        raise BrowserError(
+            "the field could not be read before the login was filled", {"ref": ref, "url": url}
+        ) from error
+    if why is None and _takes(kind, field):
+        return
+    said: str = "a password goes only into a password field, so that it shows in no text" if why is None else why
+    raise BrowserError(
+        f"the field {ref} does not take the login's {kind}: {said}",
+        {"ref": ref, "url": url, "part": kind, "field": field},
+    )
+
+
 async def fill_login_field(
     page: Page,
     ref: str,
@@ -2314,13 +2381,15 @@ async def fill_login_field(
     value: str,
     fills_on: Callable[[str], bool],
     typing: Callable[[str], None],
+    refuses: FieldRefusal,
     timeout_ms: int,
 ) -> None:
-    """Fill the field ``ref`` with ``value``, the part ``kind`` of a login of the password manager (item 493) or of
-    Dot's vault (item 621), once the field is one that part may go into and the document that holds it is one of the
-    login's sites (``fills_on`` of the address of its frame): every part into a form field alone, a password into a
-    password field, nothing into a frame of another site, nothing into a read-only field (:data:`_READ_ONLY`), which
-    is refused at once rather than waited on. ``ref`` may name an element inside the label of the field;
+    """Fill the field ``ref`` with ``value``, the part ``kind`` of a login of the password manager (item 493), of
+    Dot's vault (item 621) or of a run's card (item 4378), once ``refuses`` gives no reason against the field, it is one
+    that part may go into and the document that holds it is one of the login's sites (``fills_on`` of the address of its
+    frame): every part into a form field alone, a password into a password field, nothing into a frame of another site,
+    nothing into a read-only field (:data:`_READ_ONLY`), which is refused at once rather than waited on.
+    ``ref`` may name an element inside the label of the field;
     the field is the control of that label (:data:`_CONTROL_OF`), found once, and every check, the mark and the fill
     are of it. The frame and its address are the browser's: a script of the frame can make the element itself name
     another document. ``typing(document)`` runs once the field passed, just before the value goes into the element
@@ -2362,13 +2431,7 @@ async def fill_login_field(
             )
         if not isinstance(marking, str):
             raise BrowserError(_NOT_A_FORM_FIELD.format(ref=ref, kind=kind), {"ref": ref, "url": page.url})
-        field: SecretKind | None = secret_kind(marking)
-        if not _takes(kind, field):
-            raise BrowserError(
-                f"the field {ref} does not take the login's {kind}: a password goes only into a password field, so "
-                "that it shows in no text",
-                {"ref": ref, "url": page.url, "part": kind, "field": field},
-            )
+        await _require_takes(element, marking, kind, refuses, ref, page.url)
         if read_only is True:
             raise BrowserError(_READ_ONLY.format(ref=ref), {"ref": ref, "url": page.url, "part": kind})
         if kind != "username":

@@ -256,6 +256,17 @@ def _home(host: str, port: int | None) -> str:
     return f"{scheme}://{host}" if port is None else f"{scheme}://{host}:{port}"
 
 
+def website_of(url: str) -> str | None:
+    """The website a login made or asked for on the page ``url`` is for: its scheme, host and port; ``None`` for a page
+    a login would not be filled on again (:func:`fills_on`: over https, or http on this Mac itself), where Dot makes and
+    asks for none."""
+    parts: SplitResult | None = _split(url)
+    if parts is None or not parts.scheme or not parts.netloc:
+        return None
+    website: str = f"{parts.scheme.lower()}://{parts.netloc.lower()}"
+    return website if fills_on(url, (website,)) else None
+
+
 def elsewhere_advice(url: str, websites: tuple[str, ...], source_name: str) -> str:
     """What a run does when a login of ``websites`` (kept in ``source_name``) was not filled on the page at ``url``
     (item 1208): it goes to the login's own site, the one address the login is known for, and fills there. A host of
