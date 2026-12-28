@@ -51,6 +51,7 @@ from dotagent.tools.delegate import (
     close_agents,
     default_child_mode,
     run_team,
+    with_needs,
 )
 from dotagent.tools.registry import ACTION_GRANTS, current_tool_names, with_action_grants
 
@@ -249,9 +250,9 @@ def render_released(agent: AgentRecord, outcome: DelegateOutcome) -> ToolResult:
 def render_reply(agent: AgentRecord, outcome: DelegateOutcome, nonce: str) -> ToolResult:
     """The tool's result: who answered, how the run ended, and the reply, fenced when the run read untrusted content."""
     run: RunRecord = outcome.run
-    reply: str = run.result if run.result.strip() else _NO_REPLY
+    reply, ask = with_needs(run.result if run.result.strip() else _NO_REPLY, outcome.needs)
     body: str = _fence(reply, nonce, run.id) if outcome.tainted else reply
-    text: str = f"{agent.name} (run {run.id}) ended as {ended_as(run)} after {run.steps} steps.\n{body}"
+    text: str = f"{agent.name} (run {run.id}) ended as {ended_as(run)} after {run.steps} steps.\n{body}{ask}"
     # A part handed back reads as not done to the run that asked (item 2243).
     result: ToolResult = ok(text) if run.status == "done" and not handed_back(run) else fail(text)
     return mark_untrusted(result) if outcome.tainted else result

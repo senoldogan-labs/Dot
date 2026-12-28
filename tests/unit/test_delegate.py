@@ -102,6 +102,18 @@ def test_a_report_with_a_verification_section_is_not_marked() -> None:
     assert "No Verification section was reported" not in result.text
 
 
+def test_what_a_helper_needs_from_the_owner_stands_in_its_report_with_the_word_to_ask_for_it() -> None:
+    """Item 4381: the helper may ask nobody, and its need went to no run. Its words stay inside the fence of a run that
+    read a page; Dot's own line stands outside."""
+    needed: str = "The password of the shop's admin page."
+    told: str = render_outcome(DelegateOutcome(run=_run("done"), tainted=False, needs=needed), "abcd", 1, None).text
+    assert f"Needs from the user: {needed}" in told and "ask_secret" in told and told.endswith("status is done.")
+    fenced: str = render_outcome(DelegateOutcome(run=_run("done"), tainted=True, needs=needed), "abcd", None, None).text
+    end: int = fenced.index("</delegate_content")
+    assert fenced.index(needed) < end < fenced.index("ask_secret")
+    assert "ask_secret" not in render_outcome(DelegateOutcome(run=_run("done"), tainted=False), "abcd", None, None).text
+
+
 def test_the_delegate_tool_asks_the_child_for_a_verification_section() -> None:
     goal: str = DelegateArgs.model_json_schema()["properties"]["goal"]["description"]
     assert "Verification" in goal

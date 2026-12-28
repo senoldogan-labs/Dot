@@ -110,6 +110,9 @@ class DelegateOutcome:
     detached: bool = False
     # Why the wait was given up, for the words of the result: the owner wrote to the run, or the run asked for no wait.
     asked_no_wait: bool = False
+    # What only the owner can give, as the ended run said it (``finish``'s ``needs_from_user``, item 4381): it could not
+    # ask them, and its answer may not repeat it.
+    needs: str = ""
 
 
 # What ``ask_user`` does in a run (``agent.progress.question_mode``): ``leave`` every question for the user, ``wait``

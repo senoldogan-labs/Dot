@@ -312,7 +312,7 @@ from dotagent.store.models import (
 )
 from dotagent.terminal.session import TerminalSession, ended_notices
 from dotagent.tools.context import ChatNote, DelegateOutcome
-from dotagent.tools.delegate import DELEGATE_SOURCE
+from dotagent.tools.delegate import DELEGATE_SOURCE, needs_of
 from dotagent.tools.groups import group_of, groups_of
 from dotagent.tools.meta import ASK_USER_TOOL, MID_RUN_KEY
 from dotagent.tools.registry import tools_for_mode
@@ -2398,7 +2398,8 @@ class RunManager:
                 "the delegated run ended, but the store could not record its end",
                 {"run_id": child.id, "stored_status": child.status},
             )
-        return DelegateOutcome(run=child, tainted=handle.gate.tainted)
+        needs: str = await needs_of(self._runtime.store, child.id)
+        return DelegateOutcome(run=child, tainted=handle.gate.tainted, needs=needs)
 
     async def _released_before_end(self, helper: RunHandle, parent_run_id: str, wait: bool) -> bool:
         """Whether the wait for ``helper`` is given up before it ends (item 1351): it was asked not to wait, or a
@@ -2590,7 +2591,8 @@ class RunManager:
             log.warning("detached_helper_end_not_stored", run_id=entry.helper_run_id, thread_id=entry.thread_id)
             return "working"
         tainted: bool = await self._ended_tainted(run.id)
-        outcome: DelegateOutcome = DelegateOutcome(run=run, tainted=tainted)
+        needs: str = await needs_of(self._runtime.store, run.id)
+        outcome: DelegateOutcome = DelegateOutcome(run=run, tainted=tainted, needs=needs)
         if cut_by_restart(run):
             # Cut by the daemon's own end and not resumed (item 1668): no failure of the helper's, and said so.
             why_not: str = self._not_resumed.get(run.id, "the daemon stopped before it could be")

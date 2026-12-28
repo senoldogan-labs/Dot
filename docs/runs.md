@@ -621,7 +621,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - `finish` can say what the run could not do without you that is not a decision (`needs_from_user`): Dot Next shows it
   under the answer, and `dotx run` prints it after the answer. A run that failed so is stored `failed`, but it reads
   "Waiting for you", not "The task failed" (item 1061). A run the goal check found waits on you ends done and waiting
-  ([Autonomy](autonomy.md), item 2070), and reads the same.
+  ([Autonomy](autonomy.md), item 2070), and reads the same. A helper's stands under its report to the run that asked,
+  which is told that you have not seen it and asks you itself (item 4381).
 - A small model with the full tool list sometimes writes the `finish` call out as a plain message (`gpt-oss:20b-cloud`
   did in most trial runs). Dot does not reinterpret such text: it is nudged first when tools were used, otherwise it
   becomes the result as written. Use a larger model as `main` for task and research runs.
