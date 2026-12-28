@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from dotagent.agent.human_checks import CheckToPass, LeftCheck
 from dotagent.config import ResumeMode
@@ -67,6 +67,16 @@ def _untainted() -> bool:
 def _no_user_text() -> str:
     """A context outside a run of the loop, with no user message whose words a tool may trust."""
     return ""
+
+
+@runtime_checkable
+class ArrivalGuard(Protocol):
+    """A ``superseded`` a wait can give way to: :meth:`wait` returns once the owner's message came
+    (``dotagent.agent.attachments.StepGuard``)."""
+
+    def __call__(self) -> bool: ...
+
+    async def wait(self) -> None: ...
 
 
 class OwnerWords(Protocol):

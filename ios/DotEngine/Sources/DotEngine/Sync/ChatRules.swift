@@ -690,9 +690,10 @@ public func ownRuns(in runs: [RunRecord], helperRunIds: [String]) -> [RunRecord]
     }
 }
 
-/// Whether a run has stopped (`cancelled`): a stopped run waits for nobody, so no ask of its keeps a chat waiting.
+/// Whether a run has stopped (`cancelled`): a stopped run waits for nobody, so no ask of its keeps a chat waiting. One
+/// that ended with Dot itself is cancelled too, and its cards stay to be answered (item 4382).
 public func stoppedRun(_ run: RunRecord) -> Bool {
-    run.status == "cancelled"
+    run.status == "cancelled" && run.endReason != "daemon_shutdown"
 }
 
 public func chatPhase(of view: ThreadView?) -> ChatPhase {

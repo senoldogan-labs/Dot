@@ -320,6 +320,12 @@ that comes during its last step before it ends; one that reaches a run that is t
 conversation as your message, for the next run there. An empty answer is refused. Skip only closes the question, but for a choice card's ✕ while the run that asked
 still works, which tells it to pick itself (item 2457); a left question never expires on its own: besides your answer, it ends when the run asks it again or closes it itself (`close_question`), and a question asked while the run works also when you answer it by writing in the chat instead (item 2683, [The daemon](daemon.md)). With `wait` such a question waits as in a run you watch, for `approval_timeout_s` at most, and writing the answer in the chat wakes it at once (item 3048).
 
+**A card outlives the wait for it.** A question or a secret's card a run waits for stays on its chat when Dot stops or
+restarts under the run (item 4382): the run that goes on is told that the card still waits and does not ask again, and
+your answer reaches it or carries the work on. A message you write while a secret's card is open is read at once; it is
+never an answer to the card, which stays to be filled in. An approval's card still closes with its run, since the step it
+asks about is gone, and your own stop closes every card of the run.
+
 **Questions in a run you watch.** A run you started in any mode but `yolo` (and with free mode off), in the daemon (from
 the phone), chooses for each question whether it waits for your answer (item 508). One asked with `wait`, which it
 uses only when nothing useful can be done until you answer, waits as before, for `approval_timeout_s` at most. Any other

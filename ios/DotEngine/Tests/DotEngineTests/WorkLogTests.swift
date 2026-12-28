@@ -499,6 +499,8 @@ final class WorkLogTests: XCTestCase {
         let ask: EventRecord = event(6, "approval_requested", ["approval_id": .string("apr_1")])
         XCTAssertEqual(now([started, ask]), .waitingForYou)
         XCTAssertEqual(now([started, ask, event(7, "approval_decided", ["approval_id": .string("apr_1"), "status": .string("approved")])]), .typing)
+        let stays: EventRecord = event(7, "question_left", ["approval_id": .string("apr_1"), "stays": .bool(true)])
+        XCTAssertEqual(now([started, ask, stays]), .typing, "a card that stays on the chat is waited for no more")
         XCTAssertEqual(now([started, shell], stopping: true), .stopping)
         XCTAssertNil(now([started, event(8, "run_finished", ["status": .string("done")])]), "an ended run has no line")
     }

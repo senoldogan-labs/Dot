@@ -1214,8 +1214,12 @@ private func endedTime(of run: RunRecord, events: [EventRecord]) -> Double {
 
 /// Whether the owner stopped `run`: one that ended with Dot's shutdown or with its Terminal command is cancelled too.
 private func ownerStopped(_ run: RunRecord, events: [EventRecord]) -> Bool {
-    let reason: String? = events.last(where: { $0.kind == "run_finished" })?.data["end_reason"]?.string ?? run.endReason
+    let reason: String? = endReason(of: run, events: events)
     return wasStopped(run, events: events) && reason != "daemon_shutdown" && reason != "process_ended"
+}
+
+private func endReason(of run: RunRecord, events: [EventRecord]) -> String? {
+    events.last(where: { $0.kind == "run_finished" })?.data["end_reason"]?.string ?? run.endReason
 }
 
 private func wasStopped(_ run: RunRecord, events: [EventRecord]) -> Bool {
@@ -1560,8 +1564,9 @@ private func settledRunItems(
         return entry.state == .failed
     }
     // A stopped run waits for nobody (item 3580): an open question card of its folds to No longer open, also when an
-    // older daemon sent no approval_decided for it. A run that ended done waiting on the owner keeps its cards open.
-    if wasStopped(run, events: events) {
+    // older daemon sent no approval_decided for it. A run that ended done waiting on the owner keeps its cards open, and so
+    // does one that ended with Dot itself (item 4382).
+    if wasStopped(run, events: events), endReason(of: run, events: events) != "daemon_shutdown" {
         for at in items.indices {
             if case .decision(let anchor) = items[at].item, anchor.severity == "question", anchor.cardState == .open {
                 items[at].item = .decision(stoppedAnchor(anchor))

@@ -7252,6 +7252,28 @@ class Store:
         return told
 
     @_writing
+    async def leave_pending(self, approval_id: str) -> ApprovalRecord:
+        """Leave the card ``approval_id``, which a run waited for, on its chat (item 4382): ``left`` until it is
+        answered or skipped. One decided meanwhile keeps its decision. Returns it as it then is."""
+        await self._db.execute(
+            "UPDATE approvals SET status = 'left' WHERE id = ? AND status = 'pending'", (approval_id,)
+        )
+        await self._db.commit()
+        return await self.get_approval(approval_id)
+
+    async def cut_cards(self, severities: Collection[str]) -> list[ApprovalRecord]:
+        """The cards of ``severities`` still pending for runs that were cut off, oldest first (item 4382): of a run no
+        other run waits for, still in its chat, and not one the owner stopped."""
+        marks: str = ",".join("?" * len(severities))
+        rows: list[aiosqlite.Row] = await self._all(
+            "SELECT approvals.* FROM approvals JOIN runs ON runs.id = approvals.run_id"
+            f" WHERE approvals.status = 'pending' AND approvals.severity IN ({marks}) AND runs.status = 'failed'"
+            " AND runs.parent_run_id IS NULL AND runs.rewound_at IS NULL ORDER BY approvals.created_at",
+            tuple(severities),
+        )
+        return [_approval(row) for row in rows]
+
+    @_writing
     async def expire_pending_approvals(self, note: str) -> list[EventRecord]:
         """The approvals still pending for runs that are no longer active expire, with ``note`` for why; those of an
         active run (one that a process that lives drives) wait on. Each gets, in the same write, the

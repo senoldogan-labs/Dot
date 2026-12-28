@@ -25,7 +25,7 @@ from collections.abc import Iterable, Sequence
 
 from pydantic import JsonValue
 
-from dotagent.agent.approvals import QUESTION_LEFT_EVENT
+from dotagent.agent.approvals import QUESTION_LEFT_EVENT, STAYS_KEY
 from dotagent.core.types import FrozenModel
 from dotagent.evals.metrics import model_calls
 from dotagent.evals.perf.types import Group, Surface
@@ -194,7 +194,9 @@ def counts_of(events: Sequence[EventRecord]) -> Counts:
         cached_tokens=sum(_count(event.data.get("cached_tokens")) for event in calls),
         wrong_targets=_wrong_targets(_results(events)),
         duplicate_calls=duplicate_calls(events),
-        interventions=sum(1 for event in events if event.kind in _INTERVENTION_EVENTS)
+        interventions=sum(
+            1 for event in events if event.kind in _INTERVENTION_EVENTS and event.data.get(STAYS_KEY) is not True
+        )
         + sum(1 for event in events if event.kind == "tool_call" and event.data.get("tool") == ASK_USER_TOOL),
     )
 

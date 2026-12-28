@@ -37,7 +37,7 @@ from pathlib import Path
 
 from pydantic import JsonValue
 
-from dotagent.agent.approvals import QUESTION_LEFT_EVENT
+from dotagent.agent.approvals import QUESTION_LEFT_EVENT, STAYS_KEY
 from dotagent.agent.attachments import StoredAttachment, store_attachment
 from dotagent.agent.manager import RunManager, message_words
 from dotagent.agent.mode_words import resolve_mode_with_reason
@@ -460,6 +460,8 @@ class ChannelRouter:
             if run.parent_run_id is None:
                 await self._tell_finished(channel_id, event, run)
             return
+        if event.data.get(STAYS_KEY) is True:
+            return  # told as it was asked (item 4382)
         # A wait for the owner: the first of a window goes at once, and one that comes inside it is held and told when
         # it ends, never dropped (item 611): a run that stays blocked must reach the owner, and a run that leaves a
         # question and goes on to need an approval is the usual way to meet two within the window.

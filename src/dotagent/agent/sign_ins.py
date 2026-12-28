@@ -30,6 +30,12 @@ class SignInCard(FrozenModel):
     username: str
 
 
+def opens_sign_ins(browser_mode: str) -> bool:
+    """Whether a website's login may be asked for on a card: not in the user's own Chrome (``[browser] mode`` is
+    ``attach``), where Dot types no password. Pure."""
+    return browser_mode != "attach"
+
+
 def card_website(url: str) -> str | None:
     """The website a sign-in card asked on the page ``url`` is for: the page's own scheme, host and port, with no user
     name and nothing of the host left out; ``None`` for a page a login is never filled on (:func:`fills_on`). Pure."""
