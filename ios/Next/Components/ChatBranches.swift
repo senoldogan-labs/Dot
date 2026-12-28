@@ -65,46 +65,38 @@ private struct BranchLine: Shape {
     }
 }
 
-/// The live chats of a bot or a group under its row on the home (item 4373): a branch each, its face, title and state, a tap
-/// away, and the last leads to its other chats.
-struct ChatBranches: View {
-    /// A live chat, and what it wants of the owner when it waits on them.
-    struct Branch: Identifiable {
-        let chat: ChatRowModel
-        let waits: String?
-        var id: String { chat.id }
-    }
-
-    let chats: [Branch]
-    let more: Int
-    /// The chat open beside the list (iPad).
+/// Each owner unfolds independently. Only visible rows need a face, title and state.
+struct ChatBranches<MenuContent: View>: View {
+    let live: [ThreadRow]
+    let others: [ThreadRow]
     let selected: String?
     let open: (String) -> Void
-    let openAll: () -> Void
+    let describe: (ThreadRow) -> ChatRowModel
+    @ViewBuilder let menu: (ThreadRow) -> MenuContent
+    @State private var expanded: Bool = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     /// From the middle of the 44 pt face of the row above to the branch's own face.
-    private static let reach: CGFloat = 22 + Space.m - Space.xs
+    private static var reach: CGFloat { 22 + Space.m - Space.xs }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(chats) { each in
-                let chat: ChatRowModel = each.chat
-                Button { open(chat.id) } label: { branch(last: more == 0 && chat.id == chats.last?.id) { row(chat) } }
-                    .buttonStyle(RowPressStyle())
-                    .background(selected == chat.id ? Tone.nested : Color.clear)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel([chat.title, each.waits ?? BranchState.words(chat)].compactMap { $0 }.joined(separator: ", "))
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier(chat.state == .needsYou ? "home.waiting.\(chat.id)" : "home.branch.\(chat.id)")
+        LazyVStack(spacing: 0) {
+            ForEach(live, id: \.summary.id) { chat in
+                line(chat, last: others.isEmpty && chat.summary.id == live.last?.summary.id)
             }
-            if more > 0 {
-                Button(action: openAll) {
+            if expanded {
+                ForEach(others, id: \.summary.id) { chat in line(chat, last: false) }
+            }
+            if !others.isEmpty {
+                Button { expanded.toggle() } label: {
                     branch(last: true) {
-                        Text(String(localized: "\(more) more chats", comment: "Home: the last branch under a bot, which opens its chats; the argument is how many others it has"))
+                        Text(expanded
+                            ? String(localized: "Show less", comment: "Chats list and Home: folds a section's rows behind Show more again")
+                            : String(localized: "\(others.count) more chats", comment: "Home: the last branch under a bot, which opens its chats; the argument is how many others it has"))
                             .textRole(.footnote).foregroundStyle(Tone.secondary)
                         Spacer(minLength: Space.xs)
-                        Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph).accessibilityHidden(true)
+                        Symbol(name: expanded ? "chevron.up" : "chevron.down", context: .chevron)
+                            .foregroundStyle(Tone.glyph).accessibilityHidden(true)
                     }
                 }
                 .buttonStyle(RowPressStyle())
@@ -112,6 +104,19 @@ struct ChatBranches: View {
             }
         }
         .padding(.bottom, Space.xs)
+    }
+
+    private func line(_ thread: ThreadRow, last: Bool) -> some View {
+        let chat: ChatRowModel = describe(thread)
+        let state: String? = needsOwner(thread) ? waitingWords(thread) : BranchState.words(chat)
+        return Button { open(chat.id) } label: { branch(last: last) { row(chat) } }
+            .buttonStyle(RowPressStyle())
+            .background(selected == chat.id ? Tone.nested : Color.clear)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([chat.title, state].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier(chat.state == .needsYou ? "home.waiting.\(chat.id)" : "home.branch.\(chat.id)")
+            .contextMenu { menu(thread) }
     }
 
     private func branch(last: Bool, @ViewBuilder content: () -> some View) -> some View {

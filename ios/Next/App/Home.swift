@@ -765,7 +765,8 @@ struct HomeList: View {
     let ownerNavigated: () -> Void
     @State private var searching = false
     @State private var profileOf: String?
-    /// Whose chats the last branch under a row opened (item 4373).
+    var branchActions = ChatRowActions()
+    /// Select on a branch opens its owner's list with that chat checked.
     @State private var chatsOf: ChatsOf?
     @State private var showsHidden = false
     /// The Mac's emergency stop as last read, for Stop everything and its release at the top (items 3905 and 4131).
@@ -803,7 +804,9 @@ struct HomeList: View {
     @FocusState private var searchFocused: Bool
     private var bots: [Bot] { model.bots }
 
-    var body: some View {
+    var body: some View { branchActions.presenting(home) }
+
+    private var home: some View {
         ScrollView {
             VStack(spacing: 0) {
                 if let problem = problem ?? model.agentsProblem,
@@ -906,7 +909,7 @@ struct HomeList: View {
                     scope: model.groups.contains { $0.id == of.owner }
                         ? .groupChats(team: of.owner) : .botChats(bot: of.owner, agent: of.owner == dotAgentId ? nil : of.owner),
                     select: { open(BotRoute(bot: of.owner, thread: $0, find: nil)) }),
-                close: { chatsOf = nil })
+                close: { chatsOf = nil }, initiallyPicked: of.picked)
         }
         .sheet(item: $deleting) { bot in
             BotDeletionSheet(record: bot.record, deleted: {})
@@ -1166,6 +1169,9 @@ struct HomeList: View {
                 current: { selection?.bot == $0.id }
             ) { item in homeRow(item) }
         }
+        let end: ChatListFooter = chatListFooter(
+            query: "", hidden: 0, hiddenMatches: 0, shown: model.list.rows.count, limit: model.chatLimit, selecting: false)
+        if end.showsMoreChats || end.showsCapNote { ChatListEnd(footer: end, prefix: "home") }
         if bots.count == 1, model.groups.isEmpty, model.list.freshness == .live {
             Text(homeNoBotHint(button: newChatWords))
                 .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
@@ -1212,17 +1218,21 @@ struct HomeList: View {
         }
     }
 
-    /// The live chats under the row of `owner` (item 4373).
     @ViewBuilder private func branches(_ branches: HomeBranches, owner: String) -> some View {
-        if !branches.shown.isEmpty {
+        let pending: [String: Bool] = model.hidesOnTheirWay
+        let live: [ThreadRow] = branches.shown.filter { !standsHidden($0, pending: pending) }
+        let others: [ThreadRow] = branches.remaining.filter { !standsHidden($0, pending: pending) }
+        if !live.isEmpty || !others.isEmpty {
             ChatBranches(
-                chats: branches.shown.map { row in
-                    ChatBranches.Branch(
-                        chat: ChatRowModel(row: row, now: .now, bots: bots, owner: owner, groups: model.groups, draft: model.draftMark(of: row.summary.id)),
-                        waits: needsOwner(row) ? waitingWords(row) : nil)
+                live: live, others: others, selected: selection?.thread,
+                open: { open(BotRoute(bot: owner, thread: $0, find: nil)) },
+                describe: { row in
+                    ChatRowModel(row: row, now: .now, bots: bots, owner: owner, groups: model.groups, draft: model.draftMark(of: row.summary.id))
                 },
-                more: branches.more, selected: selection?.thread,
-                open: { open(BotRoute(bot: owner, thread: $0, find: nil)) }, openAll: { chatsOf = ChatsOf(owner: owner) })
+                menu: { row in
+                    branchActions.menu(row) { chatsOf = ChatsOf(owner: owner, picked: row.summary.id) }
+                })
+                .id(owner)
         }
     }
 
@@ -1698,6 +1708,7 @@ private struct MakeTile: View {
 /// A bot or a group whose chats a sheet of the home lists.
 private struct ChatsOf: Identifiable {
     let owner: String
+    let picked: String
     var id: String { owner }
 }
 

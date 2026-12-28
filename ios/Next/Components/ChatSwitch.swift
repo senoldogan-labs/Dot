@@ -60,11 +60,12 @@ extension EnvironmentValues {
 struct BotChatsSheet: View {
     let chatSwitch: ChatSwitch
     let close: @MainActor @Sendable () -> Void
+    var initiallyPicked: String?
     @State private var selection: String?
 
     var body: some View {
         let list = chatSwitch.presenting(close)
-        ChatListView(scope: chatSwitch.scope, selection: $selection, showsTitle: false)
+        ChatListView(scope: chatSwitch.scope, selection: $selection, showsTitle: false, initiallyPicked: initiallyPicked)
             .textArea(.list)
             .onChange(of: selection) { _, thread in
                 if let thread { list.move(.choose(thread)) }

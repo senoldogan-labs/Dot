@@ -29,27 +29,31 @@ public func liveChats(_ chats: [ThreadRow], group: Bool, muted: Bool) -> [Thread
 public struct HomeBranches: Sendable, Hashable {
     /// The live chats drawn, a branch each.
     public let shown: [ThreadRow]
-    /// How many other chats of it the last branch leads to.
-    public let more: Int
+    /// The other visible chats in recency order, excluding the main row.
+    public let remaining: [ThreadRow]
+    public var more: Int { remaining.count }
 
-    public static let none: HomeBranches = HomeBranches(shown: [], more: 0)
+    public static let none: HomeBranches = HomeBranches(shown: [], remaining: [])
     /// How many live chats stand under one row, but for those that wait on the owner, which all do; the rest are behind the
     /// last branch.
     public static let most: Int = 3
 }
 
-/// The branches of a row whose main chat is `opens` (pure): its live chats, `HomeBranches.most` or all that wait on the owner, and how many
-/// others it has. None when nothing is live, nor when the main chat alone is, which the row says itself unless it waits on
-/// the owner: what waits always stands as a branch, which says it is the owner's turn and opens it.
+/// Keep every chat waiting on the owner in sight. The row itself already describes a lone live
+/// main chat. Its other conversations can still unfold even when all of them are at rest.
 public func homeBranches(_ chats: [ThreadRow], opens: ThreadRow?, group: Bool, muted: Bool) -> HomeBranches {
     let live: [ThreadRow] = liveChats(chats, group: group, muted: muted)
-    guard let first = live.first, live.count > 1 || first.summary.id != opens?.summary.id || needsOwner(first) else { return .none }
-    let shown: [ThreadRow] = Array(live.prefix(max(HomeBranches.most, live.filter(needsOwner).count)))
+    let shown: [ThreadRow]
+    if let first = live.first, live.count > 1 || first.summary.id != opens?.summary.id || needsOwner(first) {
+        shown = Array(live.prefix(max(HomeBranches.most, live.filter(needsOwner).count)))
+    } else {
+        shown = []
+    }
     let said: Set<String> = Set(shown.map(\.summary.id)).union([opens?.summary.id].compactMap { $0 })
-    let others: Int = chats.filter { row in
-        !said.contains(row.summary.id) && (needsOwner(row) || (row.summary.hiddenAt == nil && (group || isConversation(row.summary))))
-    }.count
-    return HomeBranches(shown: shown, more: others)
+    let others: [ThreadRow] = chats.filter { row in
+        !said.contains(row.summary.id) && row.summary.hiddenAt == nil && (group || isConversation(row.summary))
+    }
+    return HomeBranches(shown: shown, remaining: others)
 }
 
 /// What a row over branches says (pure): its main chat, at rest, as each branch says its own state.
