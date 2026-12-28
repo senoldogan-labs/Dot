@@ -67,27 +67,33 @@ def outline(svg: str, filled: bool) -> list[Polygon]:
 
 
 def symbol(shapes: list[Polygon]) -> str:
-    """``shapes`` in the template of an SF symbol, the grid centred on the capitals of the words beside it."""
+    """``shapes`` in the template of an SF symbol, the grid centred on the capitals of the words beside it. One size at
+    each of a symbol's three scales: a top bar asks for the large one, and a scale without a glyph draws nothing."""
     wide: float = GRID * UNIT
-    top: float = BASELINES["M"] - CAPITAL / 2 - wide / 2
     rings = [ring for shape in map(orient, shapes) for ring in (shape.exterior, *shape.interiors)]
-    path: str = "".join(
-        "M" + "L".join(f"{x * UNIT + LEFT:.2f} {y * UNIT + top:.2f}" for x, y in list(ring.coords)[:-1]) + "Z"
-        for ring in rings
-    )
+    glyphs: str = ""
+    for size, base in BASELINES.items():
+        top: float = base - CAPITAL / 2 - wide / 2
+        path: str = "".join(
+            "M" + "L".join(f"{x * UNIT + LEFT:.2f} {y * UNIT + top:.2f}" for x, y in list(ring.coords)[:-1]) + "Z"
+            for ring in rings
+        )
+        glyphs += f'<g id="Regular-{size}"><path d="{path}"/></g>'
     guides: str = "".join(
         f'<line id="{name}-{size}" x1="263" x2="3036" y1="{y}" y2="{y}"/>'
         for size, base in BASELINES.items()
         for name, y in (("Baseline", base), ("Capline", base - CAPITAL))
     ) + "".join(
-        f'<line id="{side}-margin-Regular-M" x1="{x:.2f}" x2="{x:.2f}" y1="1030.79" y2="1150.12"/>'
+        f'<line id="{side}-margin-Regular-{size}" x1="{x:.2f}" x2="{x:.2f}"'
+        f' y1="{base - 95.21:.2f}" y2="{base + 24.12:.2f}"/>'
+        for size, base in BASELINES.items()
         for side, x in (("left", LEFT), ("right", LEFT + wide))
     )
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="3300" height="2200"><g id="Notes">'
         '<rect id="artboard" x="0" y="0" width="3300" height="2200" fill="none"/>'
         f'<text id="template-version" x="3036" y="1933">Template v.3.0</text></g><g id="Guides">{guides}</g>'
-        f'<g id="Symbols"><g id="Regular-M"><path d="{path}"/></g></g></svg>\n'
+        f'<g id="Symbols">{glyphs}</g></svg>\n'
     )
 
 
