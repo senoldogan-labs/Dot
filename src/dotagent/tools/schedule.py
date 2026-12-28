@@ -650,18 +650,34 @@ def _turns_on(args: ChangeArgs, record: ScheduleRecord) -> bool:
     return args.enabled if args.enabled is not None else record.enabled or args.at is not None
 
 
-def _refuse_looser(args: ChangeArgs, record: ScheduleRecord, ctx: ToolContext) -> None:
-    """Refuse to have a schedule run, at a new time or again, whose runs ask the owner less than this run does: it would
-    get done unasked what this run asks first, as a note to such a run would (item 957). Switching it off, or a pause,
-    takes away and is let through."""
-    if args.cron is None and args.at is None and args.enabled is not True:
+def _only_takes_away(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInfo, now: float) -> bool:
+    """Whether the call can only have the schedule run less: it is switched off, or one that is on waits for a later
+    firing than it did."""
+    if args.enabled is False:
+        return args.cron is None and args.at is None
+    if args.skip_until is None or args.model_fields_set - {"schedule_id", "skip_until"}:
+        return False
+    waits_for: float | None = record.next_run_at if record.enabled else None
+    return waits_for is not None and _skipped_to(record, args, args.skip_until, zone, now) >= waits_for
+
+
+async def _refuse_looser(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInfo, ctx: ToolContext) -> None:
+    """Refuse a change of a schedule whose runs ask the owner less than this run does, unless it only takes away
+    (:func:`_only_takes_away`): its work would get done unasked, or more often, by a run that asks first, as a note to
+    such a run would have it (item 957). The mode is the one a firing starts with: the schedule's own, its agent's, the
+    configured one."""
+    if _only_takes_away(args, record, zone, time.time()):
         return
     asks: ApprovalMode = "yolo" if ctx.runtime.approvals.free else ctx.approvals
-    theirs: ApprovalMode = record.options.approvals or ctx.runtime.config.policy.approvals
+    theirs: ApprovalMode | None = record.options.approvals
+    if theirs is None and record.options.agent_id is not None:
+        theirs = (await ctx.runtime.store.get_agent(record.options.agent_id)).approvals
+    theirs = theirs or ctx.runtime.config.policy.approvals
     if APPROVALS_STRICTEST_FIRST.index(theirs) > APPROVALS_STRICTEST_FIRST.index(asks):
         raise ToolInputError(
-            f"the runs of this schedule work in {theirs}, which asks the user less than this run's {asks}: they "
-            "move it or switch it on themselves on their phone (Scheduled), or in a chat that works in the same mode",
+            f"the runs of this schedule work in {theirs}, which asks the user less than this run's {asks}: this run "
+            "may switch it off or pause it longer; any other change the user makes on their phone (Scheduled), or asks "
+            "for in a chat that works in the same mode",
             {"schedule_id": record.id, "approvals": theirs},
         )
 
@@ -698,9 +714,10 @@ async def _classify_change(args: ChangeArgs, ctx: ToolContext) -> ActionInfo:
         _check_first(args, record)
         if args.precheck is not None:
             await asyncio.to_thread(ready_check, args.precheck)
-        return _action(SCHEDULE_WATCH_GRANT, _first_words(args, record), "low")
-    _refuse_looser(args, record, ctx)
     zone: ZoneInfo = await schedule_zone(record.options, ctx.runtime.schedule_zone)
+    await _refuse_looser(args, record, zone, ctx)
+    if args.sets_first:
+        return _action(SCHEDULE_WATCH_GRANT, _first_words(args, record), "low")
     # Of this schedule alone: an "Always allow" given here is none for another one.
     return _action(SCHEDULE_CHANGE_TOOL, _change_words(args, record, zone, ctx), "low").model_copy(
         update={"target": f"schedule {record.id}"}
@@ -719,8 +736,7 @@ async def _run_change(args: ChangeArgs, ctx: ToolContext) -> ToolResult:
         None if args.skip_until is None else _skipped_to(record, args, args.skip_until, zone, now)
     )
     on: bool = _turns_on(args, record)
-    if not args.sets_first:
-        _refuse_looser(args, record, ctx)
+    await _refuse_looser(args, record, zone, ctx)
     if args.sets_first:
         watch, precheck = watch_edit(args, record)
         plan: ScheduleRequest = edited_plan(record, watch, precheck, await read_outside(ctx)).model_copy(

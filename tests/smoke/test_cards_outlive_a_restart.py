@@ -200,3 +200,23 @@ async def test_a_stop_of_the_run_that_went_on_closes_the_card_it_went_on_from(lo
             assert (await _ended(manager, resumed.id)).status == "cancelled"
             closed: ApprovalRecord = await runtime.store.get_approval(card.id)
             assert (closed.status, closed.decided_by) == ("expired", "system")
+
+
+async def test_a_stop_leaves_the_card_of_another_run_with_the_same_goal(login_env: dict[str, str]) -> None:
+    # Two firings of a schedule carry one goal in one chat: they are no one task (the review of item 4382).
+    with scratch_home() as home, eval_environment(home, {}):
+        async with _daemon(login_env, [_turn(ASK)]) as (runtime, manager):
+            earlier, card = await _asked(runtime, manager)
+        async with _daemon(login_env, [_turn(ASK_SECRET)]) as (runtime, manager):
+            await manager.recover()
+            async with runtime.bus.subscribe(None) as subscription:
+                later: RunRecord = await manager.start(
+                    earlier.goal, "task", SCRIPTED_MODEL, earlier.thread_id, UI_SOURCE, None, None, "standard", None,
+                    "ask", False, (),
+                )  # fmt: skip
+                async with asyncio.timeout(_LIMIT_S):
+                    while (await subscription.queue.get()).kind != "approval_requested":
+                        pass
+            manager.cancel(later.id)
+            assert (await _ended(manager, later.id)).status == "cancelled"
+            assert (await runtime.store.get_approval(card.id)).status == "left"

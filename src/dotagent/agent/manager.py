@@ -6746,15 +6746,23 @@ class RunManager:
         )
 
     async def _cards_of_task(self, old: RunRecord) -> list[ApprovalRecord]:
-        """The open questions and secret cards of the task of ``old`` (item 4382): its own, and those of the runs it
-        goes on from, as when it was itself resumed after a restart."""
+        """The open questions and secret cards of the task of ``old`` (item 4382): its own, and those of the runs it was
+        resumed from, as when a second restart cut it off. Told by the link each resume keeps, not by the goal: two
+        firings of a schedule, or two messages of the same words, are no one task."""
         store: Store = self._runtime.store
+        task: set[str] = {old.id}
+        origin: JsonValue = old.id
+        while isinstance(origin, str) and len(task) <= RESUMES_FOLLOWED:
+            resumed: EventRecord | None = await store.last_event(origin, RESUMED_EVENT)
+            origin = None if resumed is None else resumed.data.get("from_run_id")
+            if isinstance(origin, str):
+                task.add(origin)
         return [
             card
             for card in await store.left_questions(old.thread_id)
             if card.severity in QUESTION_SEVERITIES
             and card.args.get(HOP_CARD_KEY) is None  # the daemon's own question, never the run's
-            and goes_on_from(old, await store.get_run(card.run_id))
+            and card.run_id in task
         ]
 
     async def _continuation(self, thread_id: str) -> tuple[str, Resumption | None, str] | None:
