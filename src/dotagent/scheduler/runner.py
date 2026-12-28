@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from dotagent.agent import team_review_service
 from dotagent.agent.chat_title import thread_title
 from dotagent.agent.helpers import SCHEDULE_EFFORT_EVENT
+from dotagent.agent.kept_sessions import forget_gone_chats
 from dotagent.agent.manager import THREAD_INSTRUCTION_RUNS, RunManager, agent_bounds
 from dotagent.agent.owner_words import typed_words
 from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, cut_off_by, held_by_owner, origin_run
@@ -1038,9 +1039,12 @@ class Scheduler:
             completed, self._maintaining_store = self._maintaining_store, None
             completed.result()
         self._store_maintained_from = now
-        self._maintaining_store = asyncio.create_task(
-            maintain_store(self._runtime.store, self._runtime.memory, now), name="store-maintenance"
-        )
+        self._maintaining_store = asyncio.create_task(self._maintain_store(now), name="store-maintenance")
+
+    async def _maintain_store(self, now: float) -> None:
+        await maintain_store(self._runtime.store, self._runtime.memory, now)
+        # What the program's sessions kept of the reviews deleted now goes with them (item 4401).
+        await forget_gone_chats(self._runtime)
 
     async def _scout_if_due(self, now: float) -> None:
         """Start a scheduled scout once its next firing is due. A manual look can count as that firing. The

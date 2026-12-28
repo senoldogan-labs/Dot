@@ -5,7 +5,7 @@ worked. A change names the number it moves, or the owner's own ask it serves. An
 
 | Number | What it is | On 2026-12-28 | Goal |
 | --- | --- | --- | --- |
-| **Start** | from your message to Dot's first word or step | 6.7 s; one in ten over 27 s | 5 s; one in ten over 15 s |
+| **Start** | from your message to Dot's first word or step | 5.7 s; one in ten over 25 s | 4 s; one in ten over 15 s |
 | **End** | from the last step to the finished task | 2.5 s; one in ten over 6 s | 1 s; one in ten over 4 s |
 | **Done** | tasks that end done, of those you did not stop | 82 % | 90 % |
 | **Your cases** | what went wrong for you before, played by a real Sonnet and Opus | 8 of 8 on both | all, on both |

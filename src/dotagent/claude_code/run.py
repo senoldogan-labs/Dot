@@ -23,20 +23,21 @@ The program's environment is a session's (:func:`dotagent.claude_code.session.wo
 is billed, no secret-named variable) without Dot's or git's own variables, with its updater, telemetry and error
 reports off. Dot never reads Claude Code's credentials.
 
-Dot shows what the model does as its own runs show theirs: its text and thinking as they come, each step with its tools,
-its tokens and the plan's window. The owner's messages go to the program on its input while it works, and a stop of the
-run ends it. The run ends done with the model's answer at a result once the program has taken in each message sent and
-answered it (a message taken after the turn's last step began waits for a turn of its own: :func:`answered_all`), and
-failed when the session fails, when the plan's window is used up (with when it resets: nothing moves the run to another
-model), when the program says nothing for ``[providers.claude_code] silence_s`` while none of Dot's tools works for it,
-when its last reply was cut short, and when it goes on past the run's limits (``run_max_minutes``, ``run_max_tokens``),
-which it is told of once. A run here is told Dot's own system prompt (item 1691) and handed the notes recalled at the
-start and the skills that fit its goal under its message, as Dot's own loop hands them (item 1055), keeps Dot's plan
-(item 1693), and ends as Dot's own runs end (item 1694: the nudge to finish, the plan's reminders, the goal check, the
-lessons, from Dot's record of its calls); not the playbooks offered or Dot's masking and compaction (the research of
-2026-11-18, item 1217): a chat's session that has grown long is started anew instead as the next run starts (item 2474,
-:mod:`dotagent.claude_code.renew`), and a run whose session grows to ``[providers.claude_code] run_ceiling_tokens``
-within it goes on in a new session between two steps (item 2634, :meth:`_Cuts.move`)."""
+Dot shows what the model does as its own runs show theirs, but for its thinking (item 4400): its text as it comes, each
+step with its tools, its tokens and the plan's window. The owner's messages go to the program on its input while it
+works, and a stop of the run ends it. The run ends done with the model's answer at a result once the program has taken
+in each message sent and answered it (a message taken after the turn's last step began waits for a turn of its own:
+:func:`answered_all`), and failed when the session fails, when the plan's window is used up (with when it resets:
+nothing moves the run to another model), when the program says nothing for ``[providers.claude_code] silence_s`` while
+none of Dot's tools works for it, when its last reply was cut short, and when it goes on past the run's limits
+(``run_max_minutes``, ``run_max_tokens``), which it is told of once. A run here is told Dot's own system prompt (item
+1691) and handed the notes recalled at the start and the skills that fit its goal under its message, as Dot's own loop
+hands them (item 1055), keeps Dot's plan (item 1693), and ends as Dot's own runs end (item 1694: the nudge to finish,
+the plan's reminders, the goal check, the lessons, from Dot's record of its calls); not the playbooks offered or Dot's
+masking and compaction (the research of 2026-11-18, item 1217): a chat's session that has grown long is started anew
+instead as the next run starts (item 2474, :mod:`dotagent.claude_code.renew`), and a run whose session grows to
+``[providers.claude_code] run_ceiling_tokens`` within it goes on in a new session between two steps (item 2634,
+:meth:`_Cuts.move`)."""
 
 import asyncio
 import base64

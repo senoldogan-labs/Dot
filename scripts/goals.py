@@ -19,7 +19,7 @@ _DAY_S: float = 86_400.0
 # A task the owner gave in the app, with when it first acted or spoke and when its last step or call ended.
 _TASKS: str = """
 SELECT runs.status, runs.created_at, runs.finished_at,
-  (SELECT MIN(ts) FROM events WHERE run_id = runs.id AND kind IN ('assistant', 'tool_call')),
+  (SELECT MIN(ts) FROM events WHERE run_id = runs.id AND kind IN ('first_text', 'assistant', 'tool_call')),
   (SELECT MAX(ts) FROM events WHERE run_id = runs.id AND kind IN ('assistant', 'tool_result'))
 FROM runs WHERE source = 'ui' AND parent_run_id IS NULL AND finished_at IS NOT NULL AND created_at > ?
 """
