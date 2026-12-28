@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx2
 import pytest
+from mcp.client.auth import OAuthFlowError
 from mcp.shared.auth import AuthorizationCodeResult, OAuthClientInformationFull, OAuthToken
 from pydantic import ValidationError
 
 from dotagent.config import McpOwnerClient, McpServerConfig
-from dotagent.impossible.probe import probe_mcp_sign_in
 from dotagent.mcp.signin import (
     DotOAuthClientProvider,
     canonical_root_issuer,
@@ -37,6 +38,33 @@ class _MemStorage:
         self.client = client_info
 
 
+async def _first_write(server_url: str, send: Callable[[httpx2.Request], Awaitable[httpx2.Response]]) -> httpx2.Request:
+    """The first request of Dot's sign-in to ``server_url`` that is not a GET, never sent: the client's registration."""
+
+    async def never_redirected(url: str) -> None:
+        raise AssertionError(url)
+
+    async def never_called_back() -> AuthorizationCodeResult:
+        raise AssertionError("no sign-in was made")
+
+    provider = DotOAuthClientProvider(
+        server_url=server_url,
+        client_metadata=client_metadata("http://127.0.0.1:8765/oauth/callback"),
+        storage=_MemStorage(),
+        redirect_handler=never_redirected,
+        callback_handler=never_called_back,
+    )
+    opening = httpx2.Request("POST", server_url)
+    flow = provider.async_auth_flow(opening)
+    try:
+        outgoing = await flow.__anext__()
+        while outgoing is opening or outgoing.method == "GET":
+            outgoing = await flow.asend(await send(outgoing))
+        return outgoing
+    finally:
+        await flow.aclose()
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
@@ -51,7 +79,7 @@ def test_canonical_root_issuer_strips_only_root_trailing_slash(raw: str, expecte
     assert canonical_root_issuer(raw) == expected
 
 
-async def test_probe_succeeds_when_prm_has_root_trailing_slash_and_oasm_omits_it() -> None:
+async def test_a_sign_in_registers_when_prm_has_root_trailing_slash_and_oasm_omits_it() -> None:
     """Replicate/Semgrep pattern: PRM lists ``https://auth.example.com/`` while OASM issuer is ``https://auth.example.com``."""
     server_url = "https://mcp.example.com/mcp"
 
@@ -87,12 +115,10 @@ async def test_probe_succeeds_when_prm_has_root_trailing_slash_and_oasm_omits_it
             return httpx2.Response(200, text=body, headers={"Content-Type": "application/json"}, request=request)
         return httpx2.Response(404, request=request)
 
-    verdict, detail = await probe_mcp_sign_in(server_url, send)
-    assert verdict == "may be possible now", detail
-    assert "https://auth.example.com/register" in detail
+    assert str((await _first_write(server_url, send)).url) == "https://auth.example.com/register"
 
 
-async def test_probe_still_rejects_non_root_or_different_host_issuer_mismatch() -> None:
+async def test_a_sign_in_still_rejects_non_root_or_different_host_issuer_mismatch() -> None:
     server_url = "https://mcp.example.com/mcp"
 
     async def send(request: httpx2.Request) -> httpx2.Response:
@@ -127,9 +153,8 @@ async def test_probe_still_rejects_non_root_or_different_host_issuer_mismatch() 
             return httpx2.Response(200, text=body, headers={"Content-Type": "application/json"}, request=request)
         return httpx2.Response(404, request=request)
 
-    verdict, detail = await probe_mcp_sign_in(server_url, send)
-    assert verdict == "still impossible"
-    assert "mismatch" in detail.lower()
+    with pytest.raises(OAuthFlowError, match=r"(?i)mismatch"):
+        await _first_write(server_url, send)
 
 
 async def test_cimd_provider_uses_client_metadata_url_when_server_supports_cimd() -> None:

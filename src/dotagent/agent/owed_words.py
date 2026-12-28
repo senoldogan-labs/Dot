@@ -20,7 +20,7 @@ plan asked for as a thing (made, written, given, shown) owes a page.
 import re
 
 # The version of these rules, kept with each outcome they set (``Owed.rule``): a change of what they read is a new
-# version, so that the scorecard can tell what each run was held to.
+# version, so that a run's record says what it was held to.
 PAGE_RULE_VERSION: int = 1
 
 _FLAGS: re.RegexFlag = re.IGNORECASE | re.MULTILINE

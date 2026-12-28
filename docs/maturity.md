@@ -88,19 +88,3 @@ content of a run is copied here, only counts and dates.
 | Plugins | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
 | Pages shown in chat (`show_page`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
 <!-- maturity:end -->
-
-## What Dot could not do
-
-The rows above say what was proven to work; [IMPOSSIBLE.md](https://github.com/senoldogann/Dot/blob/main/IMPOSSIBLE.md) at the root of the repository lists the
-tasks Dot was asked to do and could not (item 2484), each with the commit, roadmap item or line of these docs that
-records the failure, why it failed and what would make it possible. Only a failure on record goes in it.
-
-`dotx impossible check` runs each entry's check again, or one entry's with `--id <id>`, and prints a line per entry:
-**still impossible**, **may be possible now**, **skipped** with its reason, or **failed** when its server could not be
-reached (each request is tried three times; the command then exits 1). An MCP server's entry is checked without a
-model and without writing anything to the service: Dot's own sign-in client opens the server with an `initialize` and
-no token, follows the sign-in's metadata by GET through the MCP library's own discovery and checks, and stops before
-the registration. "May be possible now" is a lead, not a proof: only a Sign in in Settings › Connect apps proves it, and
-the change that adds the service takes its entry out. An entry that needs the owner, a model or a sign-in in a browser
-(a Meet call) is skipped and says what it needs. `tests/smoke/test_impossible_reachable.py` (marked
-`internet`) runs the check of every server against the real services.

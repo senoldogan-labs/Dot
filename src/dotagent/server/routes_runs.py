@@ -59,7 +59,6 @@ from dotagent.agent.rewind import (
 )
 from dotagent.agent.sign_ins import PASSWORD_FIELD, USERNAME_FIELD, SignInCard, sign_in_card
 from dotagent.agent.stop_record import record_stopped
-from dotagent.autonomy.reverts import record_reverts
 from dotagent.browser.remote_input import InputBatch, InputResult
 from dotagent.config import CONTEXT_TOKENS, AppConfig
 from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict
@@ -178,7 +177,6 @@ from dotagent.store.space import ensure_space, floor_bytes
 from dotagent.store.stats import RunCosts, Usage, local_day_start
 from dotagent.tools.browser import keep_typed_login
 from dotagent.tools.schedule import chat_options, schedule_mode
-from dotagent.undo.restore import UndoStep
 from dotagent.undo.runs import UndoPlan, active_run_ids, plan_for, runs_with_children, undo_path
 from dotagent.vault.items import MOST_PASSWORD_CHARS
 from dotagent.vault.saved_keys import SavedKey, guessable, keychain_holds
@@ -331,7 +329,6 @@ def rewind_router(ctx: ServerContext) -> APIRouter:
         taken: FilesTakenBack = await take_back(ctx.runtime, plan)
         made = made.model_copy(update={"reverted": file_edits(taken.reverted), "left": file_edits(taken.left)})
         await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
-        await record_reverts(store, taken.reverted, "rewind")
         return made
 
     @router.get("/runs/{run_id}/rewind")
@@ -634,8 +631,7 @@ async def _undo_run_path(ctx: ServerContext, run_id: str, request: UndoRequest) 
     ``undo.runs.undo_path``). Returns the panel's view afresh."""
     store: Store = ctx.runtime.store
     runs: list[RunRecord] = await runs_with_children(store, await store.get_run(run_id))
-    taken: UndoStep = await undo_path(ctx.runtime.undo_dir, runs, request.path)
-    await record_reverts(store, [taken], "undo_file")
+    await undo_path(ctx.runtime.undo_dir, runs, request.path)
     return await _run_actions(ctx, run_id)
 
 

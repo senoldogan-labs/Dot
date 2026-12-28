@@ -15,7 +15,6 @@ import pytest
 import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
-from dotagent.autonomy import REVERTED_EVENT
 from dotagent.config import load_default_config
 from dotagent.core.types import JsonObject
 from dotagent.evals import EVAL_SOURCE
@@ -27,7 +26,7 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.store.models import RunRecord
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
 
@@ -168,19 +167,16 @@ async def test_each_acting_step_keeps_what_decided_it_in_its_result_and_the_api(
     assert written.data["decision"] == decided["write_file"]
 
 
-async def test_a_file_taken_back_from_the_page_is_recorded_as_the_runs_revert(
+async def test_a_file_is_taken_back_from_the_page(
     served: tuple[Runtime, RunRecord, str],
 ) -> None:
-    """Item 2425: the page's Undo of one file records a ``run_reverted`` event on the run, which the autonomy
-    scorecard counts. It runs last, as it changes the file the tests above read."""
+    """Undo of one file takes that file back. It runs last, as it changes the file the tests above read."""
     runtime, run, address = served
     path: str = str(runtime.workspace / "made/new.txt")
     async with httpx.AsyncClient(base_url=address, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
         taken: httpx.Response = await client.post(f"/api/runs/{run.id}/undo", json={"path": path})
         assert taken.status_code == 200, taken.text
-    reverted: EventRecord | None = await runtime.store.last_event(run.id, REVERTED_EVENT)
-    assert reverted is not None
-    assert reverted.data == {"how": "undo_file", "paths": [path]}
+    assert not await asyncio.to_thread(Path(path).exists)
 
 
 _FIRST: str = "Start the notes."

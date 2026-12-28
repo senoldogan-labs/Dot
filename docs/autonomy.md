@@ -622,38 +622,4 @@ used, and a later one (the process of a `dotx run` that was taken for dead endin
 a queued run that was closed before it started does none of its work.
 `dotx prune --apply` deletes the journals whose last change is older than `undo_keep_days` (30 days).
 `GET /api/runs/{id}/actions` lists the same plan, one file at a time, and `POST /api/runs/{id}/undo` takes back a file
-that is as the run left it. Each of the three ways to take a change back, `dotx undo --apply`, `POST /api/runs/{id}/undo` and a rewind that
-also undoes the file changes, records a `run_reverted` event (`how`: `undo`, `undo_file` or `rewind`, and the `paths`)
-on each run whose change went back, the run that first changed the file: the autonomy scorecard counts it.
-
-## The autonomy scorecard
-
-`dotx autonomy report [--days N]` (7 by default; item 2425) says how autonomous Dot was, from what its tasks really did,
-reading the store only:
-
-- **A task** is a run no other run started (no parent run) whose end is stored (a run at work or queued, or held for
-  your answer, is not counted yet; one that ended waiting for you is), from one of the sources: **chat** (`ui`, `cli`, `imessage`), **routine**
-  (`schedule`, `watcher`) and **initiative** (`initiative`, `reply`). Evals, code reviews, resumed and delegated runs,
-  helpers' reports and notes are no task.
-- **Verified completion**: the share of tasks that ended done with a check that passed: the last look at the run's proof
-  commands passed every one of them, or its goal check found the goal achieved.
-- **Asks per task**: the questions put to the owner by the task and by every run it delegated to, down the chain: each
-  approval row that neither yolo, the reviewer, a permit nor an eval answered and that was not decided the moment it was
-  made, the unanswered ones too (run out of time, closed by Dot).
-- **Revert rate**, the main measure of quality: the share of tasks one of whose runs has a `run_reverted` event (see
-  above), whenever it was taken back. A git revert of a commit a run made is not on record, so it is
-  not counted; the report says so, and since when reverts are on record.
-- **Median time from evidence to decision**: over every answer of the owner's to such a question, the time from the
-  question (the step shown with what the run had, its evidence) to the answer.
-- **Plan pages** (item 2581): the tasks that owed a page, a plan or a ranked list you asked for (see
-  [Runs](runs.md)); how many ended with a page of theirs shown (**verified**, a fact of the record: a page was shown,
-  not that it is a good plan), how many ended **partly done**, how many ended otherwise (a wait, a stop, a failure), and
-  how many were sent back once for the page and how many of those then showed it. Only the reason and the assessment
-  their end kept are read, no words of a run.
-- **Week over week**: the revert rate of the tasks of the last seven days against the seven before, whatever `--days`
-  says. When it rose, the report says so on a line of its own that begins with `WARNING:`; when a week had no task, that
-  they cannot be compared.
-
-A table per source follows: tasks, verified, asks per task and reverted. The numbers come from `runs`, the
-`proof_check`, `goal_check` and `run_reverted` events, `approvals`, so nothing
-new is kept for the report but the reverts.
+that is as the run left it.
