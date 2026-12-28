@@ -1418,7 +1418,6 @@ TR: dict[str, str] = {
     "Mark plan step": "Plan adımını işaretle",
     "Add to-do": "Yapılacak ekle",
     "Drop to-do": "Yapılacağı bırak",
-    "React to your message": "Mesajına tepki ver",
     "Wait": "Bekle",
     "Waiting to start": "Başlamayı bekliyor",
     "Typing": "Yazıyor",

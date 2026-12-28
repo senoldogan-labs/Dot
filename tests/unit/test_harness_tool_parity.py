@@ -18,7 +18,6 @@ from dotagent.tools.registry import ToolRegistry, build_registry, tools_for_mode
 # 1693 and 1695.
 _LOOP_ONLY: dict[str, str] = {
     "use_tools": "the loop's tool groups; Claude Code looks tools up with its own search, OpenCode lists them all",
-    "react": "a reaction is on a message of the owner's in Dot's own chat",
 }
 # Besides those, what OpenCode's agent does with its own tools; finish is its since item 1695.
 _OPENCODE_ALSO_WITHOUT: dict[str, str] = {

@@ -993,7 +993,9 @@ def _eval_tool() -> RegisteredTool:
         shown: ScriptRun = ran.model_copy(
             update={"text": text, "url": _held_back(_shown_address(ran.url), ctx), "surprise": surprise}
         )
-        rendered: str = render_script_run(shown, waited_s, _nonce(), _budget(ctx), SAFARI_ACT_TOOL)
+        # As browser_eval's (item 4408): code that asked for the value reads it whole.
+        room: int = text_room(ctx.output_chars, _HEADROOM_CHARS)
+        rendered: str = render_script_run(shown, waited_s, _nonce(), room, SAFARI_ACT_TOOL)
         failed: bool = shown.end in ("error", "timeout") or shown.stopped_presses > 0
         return mark_untrusted(fail(rendered) if failed else ok(rendered))
 

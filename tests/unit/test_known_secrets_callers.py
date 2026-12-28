@@ -132,7 +132,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "tools/memory.py:_secret_refusal": (False,),
     # What one agent quotes of the others (item 890): every secret Dot holds is masked.
     "tools/office.py:_agents_now_tool.run": (True,),
-    # A chat read by read_agent_chat or read_chat, and the list of chats (item 953).
+    # A chat read by read_chat, and the list of chats (item 953).
     "tools/office.py:read_thread": (True,),
     "tools/office.py:_chats_tool.run": (True,),
     # A note to the run at work in another chat (item 957): what it says and the chat's page draws is masked.

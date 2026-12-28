@@ -46,7 +46,6 @@ func dotToolWords(_ tool: String) -> String? {
     case "todo": String(localized: "To-do list", comment: "Tool row of Dot's own tool: a to-do added or dropped")
     case "todo_add": String(localized: "Add to-do", comment: "Tool row of Dot's own tool: a to-do added")
     case "todo_drop": String(localized: "Drop to-do", comment: "Tool row of Dot's own tool: a to-do dropped")
-    case "react": String(localized: "React to your message", comment: "Tool row of Dot's own tool: a reaction on the owner's message")
     case "wait_until": String(localized: "Wait", comment: "Tool row of Dot's own tool: a wait until a condition holds")
     default: tool.hasPrefix("objective") ? toolName(tool) : nil
     }

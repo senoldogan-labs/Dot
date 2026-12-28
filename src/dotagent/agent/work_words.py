@@ -55,8 +55,8 @@ LINE_WAIT_S: float = 15.0
 PHRASE_MOST_CHARS: int = 80
 # How many of the run's newest calls the main model is shown.
 RECENT_CALLS: int = 4
-# The calls the line says nothing of (the answer and a reaction say them, item 664): no change of step.
-_UNSAID_TOOLS: frozenset[str] = frozenset({"finish", "react"})
+# The calls the line says nothing of (the answer says them): no change of step.
+_UNSAID_TOOLS: frozenset[str] = frozenset({"finish"})
 # The kinds the listener takes: the steps, the calls and the end.
 LISTENED: frozenset[str] = frozenset({"assistant", "tool_call", "run_finished"})
 _SHOWN_GOAL_CHARS: int = 1200
@@ -102,7 +102,7 @@ def tells_work_words(source: str, parent_run_id: str | None, on: bool) -> bool:
 
 def work_call(event: EventRecord, known: Sequence[str]) -> WorkCall | None:
     """The call a ``tool_call`` ``event`` makes, as the main model is shown it; ``None`` for another event and for a
-    call the line says nothing of (the answer, a reaction). ``known``: the secrets Dot holds, masked."""
+    call the line says nothing of (the answer). ``known``: the secrets Dot holds, masked."""
     tool: JsonValue = event.data.get("tool")
     if event.kind != "tool_call" or not isinstance(tool, str) or not tool or tool in _UNSAID_TOOLS:
         return None

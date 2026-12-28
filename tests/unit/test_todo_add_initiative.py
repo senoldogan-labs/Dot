@@ -15,7 +15,8 @@ from dotagent.tools.base import ToolResult
 from dotagent.tools.context import ToolContext
 from dotagent.tools.todos import TODO_TOOL, build_todo_tools
 
-_ARGS: dict[str, Any] = {"action": "add", "title": "Tidy the downloads folder", "why": "It is full of old installers"}
+_TITLE: str = "Tidy the downloads folder"
+_ARGS: dict[str, Any] = {"action": "add", "why": "It is full of old installers"}
 
 
 @pytest.fixture
@@ -45,15 +46,15 @@ def _context(store: Store) -> ToolContext:
     )
 
 
-async def _add(store: Store) -> ToolResult:
+async def _add(store: Store, title: str) -> ToolResult:
     tool = next(one for one in build_todo_tools() if one.spec.name == TODO_TOOL)
     ctx: ToolContext = _context(store)
-    prepared = await tool.prepare(dict(_ARGS), ctx)
+    prepared = await tool.prepare({**_ARGS, "title": title}, ctx)
     return await prepared.run(ctx)
 
 
 async def test_switched_off_it_refuses_and_stores_nothing(store: Store) -> None:
-    result: ToolResult = await _add(store)
+    result: ToolResult = await _add(store, _TITLE)
     assert result.is_error
     assert result.text == ("Dot's own initiative is off, so nothing would run this; offer a scheduled task instead.")
     assert await store.list_todos(("open", "doing", "done", "dropped"), 10) == []
@@ -61,11 +62,20 @@ async def test_switched_off_it_refuses_and_stores_nothing(store: Store) -> None:
 
 async def test_switched_on_it_adds_as_before(store: Store) -> None:
     await set_initiative(store, True)
-    result: ToolResult = await _add(store)
+    result: ToolResult = await _add(store, _TITLE)
     assert not result.is_error, result.text
-    assert [todo.title for todo in await store.list_todos(("open",), 10)] == ["Tidy the downloads folder"]
+    assert [todo.title for todo in await store.list_todos(("open",), 10)] == [_TITLE]
     # Switched off again, the next call reads the switch as it stands then.
     await set_initiative(store, False)
-    refused: ToolResult = await _add(store)
+    refused: ToolResult = await _add(store, _TITLE)
     assert refused.is_error and "initiative is off" in refused.text
     assert len(await store.list_todos(("open",), 10)) == 1
+
+
+async def test_a_work_told_in_two_sentences_is_kept_whole(store: Store) -> None:
+    # Item 4408: one run's titles of 389, 290 and 206 characters were refused until one of 189 fitted.
+    await set_initiative(store, True)
+    title: str = " ".join(["Compare the three rental offers in the folder Rentals and note the deposits."] * 5)
+    result: ToolResult = await _add(store, title)
+    assert not result.is_error, result.text
+    assert [todo.title for todo in await store.list_todos(("open",), 10)] == [title]

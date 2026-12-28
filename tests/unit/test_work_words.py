@@ -44,9 +44,8 @@ def test_a_call_is_shown_by_its_tool_and_what_it_is_about_masked_and_never_a_com
     assert shown is not None and KEY not in shown.about
 
 
-def test_the_answer_a_reaction_and_other_events_are_no_change_of_step() -> None:
+def test_the_answer_and_other_events_are_no_change_of_step() -> None:
     assert work_call(_event("tool_call", {"tool": "finish", "args": {"answer": "Done."}}), ()) is None
-    assert work_call(_event("tool_call", {"tool": "react", "args": {}}), ()) is None
     assert work_call(_event("narration", {"tool": "web_search", "args": {}}), ()) is None
 
 

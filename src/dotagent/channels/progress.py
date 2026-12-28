@@ -32,15 +32,13 @@ DETAIL_CHARS: int = 60
 THOUGHT_CHARS: int = 160
 _NAME_CHARS: int = 60
 _SENTENCE_END: str = ".!?…"
-# The tools whose steps say nothing a phone needs: the end of the run is its answer, a question has its own line, a
-# reaction stands on the owner's message (item 664), and the plan, the groups of tools, the help and the reading of a
-# terminal are the run's own housekeeping.
+# The tools whose steps say nothing a phone needs: the end of the run is its answer, a question has its own line,
+# and the plan, the groups of tools, the help and the reading of a terminal are the run's own housekeeping.
 _SKIPPED: frozenset[str] = frozenset(
     {
         "finish",
         "ask_user",
         "close_question",
-        "react",
         "update_plan",
         "mark_plan_step",
         "use_tools",

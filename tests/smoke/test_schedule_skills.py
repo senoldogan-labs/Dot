@@ -50,7 +50,6 @@ class Worker:
 
     def __init__(self) -> None:
         self.requests: list[str] = []
-        self.tools: list[set[str]] = []
 
     @property
     def name(self) -> str:
@@ -58,7 +57,6 @@ class Worker:
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         self.requests.append("\n".join(str(message.content) for message in request.messages))
-        self.tools.append({spec.name for spec in request.tools})
         finish: ScriptedTurn = ScriptedTurn(
             text="", calls=(ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True}),)
         )
@@ -161,13 +159,10 @@ async def test_a_schedule_with_a_picked_skill_keeps_it_and_its_run_opens_with_it
     runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
 ) -> None:
     name: str = await asyncio.to_thread(save_said_skill, playbooks_dir(), SKILL, None, time.time())
-    WORKER.tools.clear()
     first: RunRecord = await manager.start(
         "Pay this month's invoices", "task", OPUS, None, "test", None, None, "standard", None, "yolo", False, ()
     )
     assert (await _ended(manager, first)).status == "done"
-    # The owner's message may get Dot's reaction (item 664); a firing, which no message of theirs started, may not.
-    assert "react" in WORKER.tools[0]
     record: ScheduleRecord = await create_schedule(
         runtime.store,
         runtime.config.scheduler,
@@ -207,7 +202,6 @@ async def test_a_schedule_with_a_picked_skill_keeps_it_and_its_run_opens_with_it
 
     # Its run, started by hand as a firing is, opens with the skill's instructions.
     WORKER.requests.clear()
-    WORKER.tools.clear()
     started: httpx.Response = await client.post(f"/api/schedules/{record.id}/run")
     assert started.status_code == 201, started.text
     run: RunRecord = RunRecord.model_validate(started.json())
@@ -215,4 +209,3 @@ async def test_a_schedule_with_a_picked_skill_keeps_it_and_its_run_opens_with_it
     assert run.source == SCHEDULE_SOURCE
     assert (await _ended(manager, run)).status == "done"
     assert WORKER.requests and _STEP in WORKER.requests[0], WORKER.requests[:1]
-    assert "react" not in WORKER.tools[-1]

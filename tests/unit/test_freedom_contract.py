@@ -749,7 +749,6 @@ ROWS: tuple[Row, ...] = (
     _row("team: work orders", "work_orders", {}),
     _row("team: review work", "review_work", {"order": "wo_1", "verdict": "accept"}),
     _row("office: agents now", "agents_now", {}),
-    _row("office: read an agent's chat", "read_agent_chat", {"agent": "Scout"}),
     _row("office: chats", "chats", {}),
     _row("office: read a chat", "read_chat", {"chat": "thr_other"}),
     _row("office: search the chats", "search_chats", {"mode": "find", "query": "launch"}),
@@ -788,7 +787,6 @@ ROWS: tuple[Row, ...] = (
     _row("meta: use a saved key", "ask_secret", {"name": "SAVED_TOKEN", "label": "A token", "why": "To call the API"}),
     _row("meta: close a question", "close_question", {"question": "Which one?", "reason": "Found it in the README"}),
     _row("meta: notify", "notify", {"title": "Done", "message": "The build is done"}),
-    _row("meta: react", "react", {"reaction": "\N{THUMBS UP SIGN}"}),
     _row(
         "meta: update the plan",
         "update_plan",

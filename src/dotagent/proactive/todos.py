@@ -21,7 +21,7 @@ log = get_logger(__name__)
 OWNER_SOURCE: str = "owner"
 
 INITIATIVE_KEY: str = "proactive.initiative"
-TITLE_CHARS: int = 200
+TITLE_CHARS: int = 400
 WHY_CHARS: int = 600
 # The note of a thing its own run let go (item 878): the owner said not to do it. The initiative reads it as the
 # end of the thing, tells the owner once and does not try it again.

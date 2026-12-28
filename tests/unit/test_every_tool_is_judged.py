@@ -1172,7 +1172,6 @@ READS: tuple[Read, ...] = (
     _r("work_orders", {}, _OBSERVES),
     _r("review_work", {"order": "wo_1", "verdict": "accept"}, _OWN_STATE),
     _r("agents_now", {}, _OBSERVES),
-    _r("read_agent_chat", {"agent": "Scout"}, _OBSERVES),
     _r("chats", {}, _OBSERVES),
     _r("read_chat", {"chat": "thr_other"}, _OBSERVES),
     _r("search_chats", {"mode": "find", "query": "launch"}, _OBSERVES),
@@ -1198,7 +1197,6 @@ READS: tuple[Read, ...] = (
     _r("ask_secret", {"name": "API_TOKEN", "label": "A token", "why": "To call the API"}, _ASKS),
     _r("close_question", {"question": "Which one?", "reason": "Found it in the README"}, _RUN),
     _r("notify", {"title": "Done", "message": "The build is done"}, "tells the owner on their own devices"),
-    _r("react", {"reaction": "\N{THUMBS UP SIGN}"}, "a reaction in the owner's own chat"),
     _r("update_plan", {"steps": [{"text": "Read", "status": "pending"}, {"text": "Write", "status": "pending"}]}, _RUN),
     _r("mark_plan_step", {"step": 1, "status": "done"}, _RUN),
     _r("use_tools", {"group": "browser"}, _RUN),
@@ -1268,7 +1266,7 @@ def test_the_registry_walked_is_the_daemons_registry() -> None:
     )
     assert {"mcp__srv__create_payment"} <= set(TOOLS)
     assert "mcp_resource" not in TOOLS
-    assert len(REGISTRY.tools) >= 106
+    assert len(REGISTRY.tools) >= 104
 
 
 def _worst_params() -> list[Any]:

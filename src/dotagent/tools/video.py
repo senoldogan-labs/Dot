@@ -99,7 +99,9 @@ class WatchVideoArgs(ToolArgs):
     end: float | None = Field(default=None, gt=0, description="Seconds where it ends (default: the end).")
     frames: Annotated[int, at_most(MAX_FRAMES)] = Field(default=16, ge=0, description="Frames over the part (max 40).")
     # Checked by _spoken (LANGUAGE_TAG) when the Mac writes the sound down: a pattern here costs every run's prompt.
-    language: str | None = Field(default=None, description="Language spoken: en-US, tr-TR…")
+    language: str | None = Field(
+        default=None, description="Language spoken, needed for a file with sound: en-US, tr-TR…"
+    )
 
 
 def is_link(source: str) -> bool:

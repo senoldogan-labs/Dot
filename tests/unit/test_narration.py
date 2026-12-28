@@ -40,7 +40,7 @@ def test_a_search_of_other_words_and_a_page_on_another_site_are_news_and_more_of
 
 
 def test_the_runs_own_bookkeeping_is_never_told() -> None:
-    for tool in ("finish", "update_plan", "mark_plan_step", "use_tools", "ask_user", "react"):
+    for tool in ("finish", "update_plan", "mark_plan_step", "use_tools", "ask_user"):
         assert narration_of("c1", tool, {}, [], ()) is None
 
 

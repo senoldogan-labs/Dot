@@ -53,10 +53,9 @@ _GROUP_OF_TOOL: dict[str, str] = {
     # Making a teammate is rare (item 99); the core group stays about a third of the tool definitions.
     "create_agent": "team",
     "create_team": "team",
-    # What the other agents do now, and reading one's chat (item 890).
+    # What the other agents do now (item 890).
     "agents_now": "chats",
-    "read_agent_chat": "chats",
-    # The chats of this Mac, found and read by id (item 953).
+    # The chats of this Mac, found, and read by id or by an agent's name (items 890 and 953).
     "chats": "chats",
     "read_chat": "chats",
     # What was said in any chat, found by its words (item 1740).

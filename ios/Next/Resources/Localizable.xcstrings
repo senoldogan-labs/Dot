@@ -20537,17 +20537,6 @@
         }
       }
     },
-    "React to your message": {
-      "comment": "Tool row of Dot's own tool: a reaction on the owner's message",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesajına tepki ver"
-          }
-        }
-      }
-    },
     "Reactions": {
       "comment": "Chat settings section: what reactions do",
       "localizations": {

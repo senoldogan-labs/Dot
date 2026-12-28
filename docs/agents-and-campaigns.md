@@ -374,15 +374,15 @@ share switch and **Delete**. A note a run saves with *memory save* is Dot's, for
 **The bots know of each other** (item 890, the owner's ask of 2026-10-31). Every run, Dot's and every bot's whatever
 tools its role names, has the group **chats** (turned on with `use_tools` as any group): `agents_now` lists Dot and
 every bot with its role, its teams and what it does now (working on which goal, waiting for you, or free), so a run
-knows whom a name or a team means; `read_agent_chat` reads the newest messages (20 by default, 40 at most) of a bot's
-newest chat, or Dot's, or with `run` the chat of one of its runs (item 902), with what its run does now: what you asked, what it said, the tools it called and the start of
+knows whom a name or a team means; `read_chat` reads the newest messages (20 by default, 40 at most) of a bot's
+newest chat by its name, or Dot's, or the chat of one of its runs by the run's id (item 902), with what its run does now: what you asked, what it said, the tools it called and the start of
 what they gave. So "go and help the bot of the Engineer team" is a run that finds the Engineer, reads where it stands
 and sends it what it needs with `message_agent`. The chats know of each other too (item 953, the owner's ask of 2026-11-03,
 as another app's threads do): `chats` lists the chats of this Mac, yours, the bots' and Dot's own (not a helper's, which
 its parent's chat shows), the newest activity first, or those whose titles hold the words given, each with its id,
 whose it is (yours, a bot's by its name, Dot's own work, a routine's, a watcher's, iMessage's) and where it stands
-(at work, waiting for you, done, failed) and when it last moved; `read_chat` reads one by its id as `read_agent_chat`
-reads a bot's. So "what did we decide about the Gistsmith launch" is a run that finds that chat and reads it. When the
+(at work, waiting for you, done, failed) and when it last moved; `read_chat` reads one by its id
+as it reads a bot's. So "what did we decide about the Gistsmith launch" is a run that finds that chat and reads it. When the
 words of the title are not the words of the thing, `search_chats` (item 1740) finds it by what was said: a full-text
 search (SQLite FTS5, no model call) over every message of the chats that the user or the assistant wrote and every run's
 answer, written into the index by the database itself as the chats change (a trigger on the messages and the runs, so a
@@ -394,7 +394,7 @@ messages before and after a hit, from the chat's id and the place the hit named;
 goal, how it ended and its answer. A tool's output is not in the index (it is a page's or a file's text), and the text a
 compaction replaced with its note is kept aside only for rewinding the chat and is not searched; the run's answer is.
 Each answer is held to about 7,000 characters. What a chat said is fenced and marks the reader untrusted when one of its
-runs ever read content third parties can author, exactly as `read_chat` does (a watcher's chat always). All five only read. The secrets Dot holds are masked in what they quote, and what a chat's runs read from pages or mails
+runs ever read content third parties can author, exactly as `read_chat` does (a watcher's chat always). All four only read. The secrets Dot holds are masked in what they quote, and what a chat's runs read from pages or mails
 comes fenced and marks the reading run untrusted, as that chat was (item 243), so a page cannot steer one bot through
 another's chat; a chat's title made of a goal that came of a page or a mail (a watcher's, a thing a tainted run put on
 the list) is a third party's words, and `chats` lists it in a fence too.

@@ -15,7 +15,7 @@ from dotagent.llm.types import ToolSpec
 _ENDS_THE_RUN: str = "only the model's own turn ends the run"
 _ASKS_THE_OWNER: str = "a question waits for the owner's answer: ask it yourself, outside the code"
 _STARTS_RUNS: str = "it starts or steers another run, agent or chat: do it yourself, outside the code"
-_OWN_LOOP: str = "it is the run's own: the plan, the groups and the reactions are the model's to keep"
+_OWN_LOOP: str = "it is the run's own: the plan is the model's to keep"
 
 NOT_CALLABLE: dict[str, str] = {
     CODE_RUN_TOOL: "code cannot start more code",
@@ -28,7 +28,6 @@ NOT_CALLABLE: dict[str, str] = {
     "use_tools": "tool groups are the model's own list: find tools with dot_tools.search_tools",
     "update_plan": _OWN_LOOP,
     "mark_plan_step": _OWN_LOOP,
-    "react": _OWN_LOOP,
     "delegate": _STARTS_RUNS,
     "message_agent": _STARTS_RUNS,
     "assign_work": _STARTS_RUNS,

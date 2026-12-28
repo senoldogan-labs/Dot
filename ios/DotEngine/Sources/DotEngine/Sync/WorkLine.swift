@@ -80,8 +80,8 @@ private func compacting(_ events: [EventRecord]) -> Bool {
 
 /// The tools whose call hands work to another run: the agent's name is said when the call names one.
 let handoffTools: Set<String> = ["message_agent", "delegate"]
-/// The calls the line says nothing of: the answer and the reaction say them (item 664).
-let unsaidTools: Set<String> = ["finish", "react"]
+/// The calls the line says nothing of: the answer says them.
+let unsaidTools: Set<String> = ["finish"]
 
 /// What `run` of `chat` does now (`stopping`: the owner pressed Stop), or `nil` once it ended. Pure.
 public func workNow(of chat: ChatProjection, run: String, stopping: Bool) -> WorkNow? {

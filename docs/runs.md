@@ -1144,23 +1144,11 @@ follow_ups`; off, every reaction is only kept as feedback and a 📌 still makes
 a follow-up** or **Keep as feedback**. A change holds at once and is kept in `config.toml`. `follow_ups_per_hour` and
 `hold_minutes` are set in the file. The routes are in [the daemon page](daemon.md#the-daemon-and-the-service).
 
-### Dot's reactions on your messages
-
-A run may react to your message as people do in a chat (item 664), with the `react` tool: 👍 when what you asked is
-done or being done and no more words are needed ("Send it." gets 👍 and "Done."), 👀 when it starts on something that
-takes a while. Those two are all it may put, once a run, and never in place of an answer to a question. The run records
-it as a `dot_reaction` event on your latest message when it comes, the one that started the run or one you sent it
-since; Dot Next does not draw it. Its call is no step of the conversation, nor of the progress messages a channel
-sends; a refused one (a second reaction) shows as a step. A run
-another run handed its work to (`delegate`, `message_agent`) was sent no message of yours and is not offered the tool,
-nor is a run no message of yours started (a schedule's firing, a watcher's look, a resumed run,
-a background command's note), whose 👍 would stand on words you never wrote; an agent's own run keeps it as it keeps
-`finish` and `ask_user`.
+### Messages Dot has read
 
 **Seen (item 2945).** A message you send while a run works is marked seen once the run has read it, at its next step:
 the run's `steer_seen` event (`{"reaction": "👋"}`), emitted right after the message's own `steer` event, once for each
-message of yours that it reads. Dot Next turns the message's ticks to seen (item 2947). It is no `react` of the model,
-so it never uses up that one. A note of Dot's (a helper's report, a work order, the note of a reaction of yours), the
+message of yours that it reads. Dot Next turns the message's ticks to seen (item 2947). A note of Dot's (a helper's report, a work order, the note of a reaction of yours), the
 answer to a question a run left and a message that reaches the run too late to be read get none.
 
 ## Tools
@@ -1183,9 +1171,9 @@ answer to a question a run left and a message that reaches the run too late to b
 | iPhone app      | while Dot Next is open on a paired phone as the run starts (items 2051 and 2127, tool group `phone_app`): `phone_calendar_events`, `phone_location`, `phone_contacts_search` (item 2621), done by Dot Next on the iPhone while it is open there ([Dot's asks to the phone](phone.md#dots-asks-to-the-phone-item-2051)) |
 | macOS           | `apple_script`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |
 | Memory, time    | `memory_search`, `memory` (`action`: `save`, `update` or `forget`, item 2775), `schedule_create`, `schedule_list`, `schedule_delete`, `schedule_change` (its time, off or on, not before a day, what it runs first; item 4384), `todo` (Dot's own list, item 715; `action`: `add` or `drop`, item 821), `report_fault` (a fault of Dot's own, noted in the [book of problems](repair.md), item 4379) |
-| Orchestration   | `delegate`, `update_plan`, `mark_plan_step`, `ask_user`, `notify` (item 3132: reaches the owner where they are, a tap opens the run), `ask_secret` (a key or a website's login on a card, items 857 and 4378), `close_question` (closes a question card it left open, item 2683), `react`, `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
+| Orchestration   | `delegate`, `update_plan`, `mark_plan_step`, `ask_user`, `notify` (item 3132: reaches the owner where they are, a tap opens the run), `ask_secret` (a key or a website's login on a card, items 857 and 4378), `close_question` (closes a question card it left open, item 2683), `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
 | Team            | `create_agent`, `create_team` (a team of agents, item 864), `message_agent`, `assign_work`, `work_orders`, `review_work` (work orders the agents work on without the lead waiting, item 907) |
-| Chats           | `agents_now`, `read_agent_chat` (what the other agents do now and one's chat, item 890), `chats`, `read_chat` (the chats of this Mac, found and read, item 953), `search_chats` (what was said in any of them, found by its words, item 1740), `send_to_chat` (a note to the run at work in one, item 957) |
+| Chats           | `agents_now` (what the other agents do now, item 890), `chats`, `read_chat` (the chats of this Mac, found, and read by id or by an agent's name, items 953 and 4408), `search_chats` (what was said in any of them, found by its words, item 1740), `send_to_chat` (a note to the run at work in one, item 957) |
 | Pages           | `show_page`, `show_cards` (item 1967)                                                                              |
 | Drafts          | `draft_message`                                                                                                    |
 | Mail, calendars | `mail_search`, `mail_read`, `calendar_events`, `mail_draft`; `pass_reply` (item 926, tool group `replies`): a reply to a mail a chat sent, handed to that chat; task and chat runs only (item 2537) |

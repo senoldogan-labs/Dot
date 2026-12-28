@@ -278,8 +278,8 @@ def test_the_prompt_names_finish_only_to_a_run_that_has_it() -> None:
 
 def test_the_model_gets_every_tool_of_dots_own_loop_but_the_loops_own() -> None:
     """Item 1063, the owner's screenshot of 2026-11-09: a run on the plan said it had no tool to talk to the team. It
-    gets what a run of Dot's own loop gets: the team's, the mail's, the drafts'; not the loop's own (finish, the plan,
-    use_tools, react); and a run handed a part asks the owner nothing and hands nothing on."""
+    gets what a run of Dot's own loop gets: the team's, the mail's, the drafts'; not the loop's own
+    (use_tools); and a run handed a part asks the owner nothing and hands nothing on."""
     for name in (
         "message_agent",
         "assign_work",
@@ -290,8 +290,7 @@ def test_the_model_gets_every_tool_of_dots_own_loop_but_the_loops_own() -> None:
         "mail_search",
     ):
         assert door_tool(name, False), name
-    for name in ("use_tools", "react"):
-        assert not door_tool(name, False), name
+    assert not door_tool("use_tools", False)
     # Item 1693: the plan is the model's, as in Dot's own loop.
     for name in ("update_plan", "mark_plan_step"):
         assert door_tool(name, False) and door_tool(name, True), name
