@@ -220,6 +220,12 @@ public enum DotIcon: String, CaseIterable, Sendable {
         Image(decorative: rawValue, bundle: Self.bundle)
     }
 
+    /// The icon beside a menu row's words, not marked as decoration: the system takes such a mark for the whole row, which then
+    /// has no name for VoiceOver (item 4386). The words beside it are the row's name.
+    public var menuImage: Image {
+        Image(rawValue, bundle: Self.bundle)
+    }
+
     /// The icon in a square of `size` points, hidden from VoiceOver: the row or button around it names it. The hit target
     /// is the caller's, never the glyph's.
     public func view(size: CGFloat) -> some View {

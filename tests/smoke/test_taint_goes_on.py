@@ -185,6 +185,8 @@ async def test_a_run_cut_off_after_it_read_a_terminal_is_resumed_tainted(login_e
             assert await _asked_or_ended(runtime, cut.id) is not None
         async with _session(login_env, [_SAVE, _FINISH]) as (runtime, manager):
             assert (await runtime.store.get_run(cut.id)).result == RESULT_SHUTDOWN
+            # The question it was cut off at outlives the restart (item 4382), and a finish would wait for its answer.
+            await runtime.approvals.expire_left(cut.id)
             resumed: RunRecord = await manager.resume(cut.id)
             assert resumed.source == RESUME_SOURCE
             asked: ApprovalRecord | None = await _asked_or_ended(runtime, resumed.id)
