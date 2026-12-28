@@ -45,7 +45,8 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
 
 - Draw a glyph with `Symbol(name:context:)`, whose context sets its size, with `AppGlyph` where a size is chosen, or
   with `Image(pen:)` at the font of the words beside it (`Symbols.swift`).
-- One pen draws every icon, bold and round, a step larger than the words beside it (the owner, 2026-12-28, item 4361).
+- One pen draws every icon, bold and round, a little larger than the words beside it: 24 points in a row or a bar, and
+  1.2 times the words' size where it takes their font (the owner, 2026-12-28, items 4361 and 4364).
   Filled is for a thing that is on, never for a look. Draw no system symbol: every name is in `AppSymbol.table`
   (`SymbolMappingTests`), and a new one gets a drawing of the set (`ios/DotLook/scripts/icons.py`).
 

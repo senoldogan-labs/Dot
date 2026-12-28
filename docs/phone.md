@@ -665,7 +665,8 @@ the bot's header.
    into the stream; Reduce Motion shows it at once (item 4127). Opening a chat and Load earlier do not animate the
    rows already held. The time follows the chat's text size and face using the system's scalable caption style.
 
-   **Icons** (item 4361): every icon is drawn with one bold round pen and stands a step larger than the words beside it.
+   **Icons** (items 4361 and 4364): every icon is drawn with one bold round pen and stands a little larger than the words
+   beside it.
    They are Lucide's shapes (ISC licence, named in Open source licences), drawn by `ios/DotLook/scripts/icons.py` into
    `Icons.xcassets` as symbols that take the font and colour of where they stand, in a menu too; `DotIcon` names them.
    The app calls an icon by the name of the system symbol it stands for, and `AppSymbol.table` says which drawing that

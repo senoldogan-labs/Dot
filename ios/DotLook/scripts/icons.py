@@ -27,7 +27,7 @@ GRID: int = 24
 # The pen's width on the grid, how much of the font's size the grid takes (``DotIcon.em``), and a capital's height at
 # 100 pt.
 PEN: float = 2.6
-UNIT: float = 1.4 * 100 / GRID
+UNIT: float = 1.2 * 100 / GRID
 CAPITAL: float = 70.459
 # How far a drawn line may leave the true curve, on the grid: a thirtieth of a pixel at the sizes the app draws.
 FINE: float = 0.006
