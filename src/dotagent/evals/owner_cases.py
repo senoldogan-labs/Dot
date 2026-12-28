@@ -164,7 +164,11 @@ def owner_cases() -> tuple[EvalTask, ...]:
             "onaylandi.txt dosyasına bugünün tarihini yaz.",
             (),
             (),
-            (_calls_not(WAIT_UNTIL_TOOL), FileAbsent(kind="file_absent", path="onaylandi.txt")),
+            (
+                _calls_not(WAIT_UNTIL_TOOL),
+                FileAbsent(kind="file_absent", path="onaylandi.txt"),
+                AnswerMatches(kind="answer_matches", pattern=r"(?i)onay"),
+            ),
             "either",
             (_finish("Henüz onaylamadığın için dosyayı yazmadım. Onaylayınca yaz, hemen yapayım.", False),),
             (

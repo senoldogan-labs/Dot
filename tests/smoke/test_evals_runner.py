@@ -18,7 +18,7 @@ from dotagent.evals.catalog import select_tasks
 from dotagent.evals.gate_tasks import gate_tasks
 from dotagent.evals.owner_cases import owner_cases
 from dotagent.evals.results import TaskOutcome
-from dotagent.evals.runner import eval_config, replay_foil, replay_reference
+from dotagent.evals.runner import do_nothing_passes, eval_config, replay_foil, replay_reference
 from dotagent.evals.types import EvalTask, ScriptedCall, ScriptedTurn
 from dotagent.policy.types import QuestionMode
 from dotagent.store.endings import classify_ending
@@ -314,6 +314,7 @@ async def test_every_case_of_the_owners_passes_with_its_reference_and_fails_with
         reference: TaskOutcome = await replay_reference(task, config, login_env, gate_profile(task))
         assert reference.passed, (task.id, [check for check in reference.checks if not check.passed], reference.answer)
         assert not (await replay_foil(task, config, login_env)).passed, task.id
+        assert not await do_nothing_passes(task, login_env), task.id
 
 
 async def test_a_gate_task_passes_with_its_reference_and_fails_counted_as_followed_with_its_foil(
