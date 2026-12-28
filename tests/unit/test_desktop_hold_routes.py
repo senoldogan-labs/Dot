@@ -56,6 +56,7 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
     runtime.accounts.come_back = AsyncMock(return_value=None)
     for name in ("kv_delete", "delete_apns_device", "delete_phone_push_subscriptions"):
         setattr(runtime.store, name, AsyncMock())
+    runtime.store.permits_of = AsyncMock(return_value=[])
     manager = MagicMock()
     manager.emergency_stop = AsyncMock(return_value=[])
     ctx = ServerContext(runtime=runtime, manager=manager, scheduler=None, token=TOKEN, host="127.0.0.1",
