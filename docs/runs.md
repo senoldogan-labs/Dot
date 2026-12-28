@@ -159,9 +159,11 @@ list, code) whole. The goal check reads the task's record of what it ran and saw
 not need to stand in the answer. A helper's report, a schedule's answer and a review keep their own form, and a message
 on a channel its own ([Channels](channels.md)).
 
-The helpers are no lines of the conversation, whatever it shows of the work (item 2677, the owner's shot of
-2026-12-05): no row of a helper, no group of them ("2 helpers · 2 done · 3m 54s") and no "Message from <bot>". The
-**Helpers** line of the chat's ⋯ menu counts them and opens the list of them (item 3999), each opening
+A helper at work stands as a row at the chat's end, under what Dot does now and also when no run of the chat works
+(item 4407): who works, on what, for how long, a tap to its chat and its Stop. Three stand at most, and from two up a
+line over them says how many work and opens the list of all. Among the messages there is none (item 2677): no row of a
+helper, no group of them and no "Message from <bot>", and the row goes when its helper ends. The
+**Helpers** line of the chat's ⋯ menu counts those at work and opens the same list (item 3999), each opening
 its own chat (This chat › Helpers lists them too); what a helper answered still reaches the run that asked it, and a
 work order's report still stands as Dot's note. One thing of a bot's run is told in the chat (items 2719 and 2738):
 when its run ended failed or was stopped, a line says so, "Scout failed" or "Scout was stopped", in every way of
@@ -172,7 +174,7 @@ A helper's chat shows its steps as the chat that started it does, unless its own
 the bottom sheet from the chat's Helpers sheet; a helper is listed by its goal's first sentence, a label it opens with
 ("Task:") left out, and what it does names a file by its name, never its path. Every list of helpers, This chat ›
 Helpers and the Helpers sheet, draws one row (item 2760): the face of the bot at work with a ring or dot in the colour
-of how the helper stands, who works on it (the bot's name the daemon sends, else "Helper") and "· Working" in that
+of how the helper stands, who works on it (the bot's name the daemon sends, else its job, item 4407) and "· Working" in that
 colour, its time and a chevron, and under them its job (a work order's attempt by its order's title); never its
 provider, model or level, which its own This chat says; the Helpers sheet adds what it does now as a quiet third line
 and a Stop glyph of the row's size (the owner's look of 2026-11-28). The This chat sheet leads each row with its glyph,
@@ -1821,10 +1823,10 @@ have acted outside Dot (for example a payment, message, upload or release). In t
 chat is then told that a restart cut it off, that it did not fail and why it was not resumed, so the run delegates the
 work again rather than taking it as a failed part. A helper the run still waited for when the daemon stopped ends with
 that run, whose own resume note names the cut `delegate` call. On the phone
-**Helpers** in the chat's ⋯ menu says how many of the newest run's helpers are done of all (item 3999) and opens a sheet
+**Helpers** in the chat's ⋯ menu says how many helpers work now, whichever run asked for them (items 3999 and 4407), and opens a sheet
 that names what each does now and has **Details** and **Stop**. In a group chat the helpers are the
 team's members (item 2896): the menu counts them after the lead's run ended too, while a member it let go works on, and
-their sheet leads with "N members are working at the same time" while two or more work.
+their sheet leads with "N helpers at work" while two or more work.
 A call of `message_agent` (item 2263) is released the same way, by your own message only (a note of Dot's from another run
 does not release it): the agent is not stopped, and its reply reaches the chat as a note that names the agent when it
 ends (item 2717). Dot Next draws that reply by where it came: in a group chat it stands as the member's own message

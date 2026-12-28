@@ -463,7 +463,7 @@ starts as untrusted as it ended (see [Safety](safety.md)). A bot's own chat with
 keep their history as they were. The reply comes back as the tool's result, the way a delegated run's report does (or, when
 your message ended the wait, as a note when it ends: item 2263). The prompt
 lists the team by name and role under "Team" whenever there is another bot to message; a bot does not message
-itself, and an answering run messages no one further. The sender's chat draws no line of the exchange (item 2677, the
+itself, and an answering run messages no one further. The sender's chat draws no line of the exchange among its messages, only the bot's row at its end while it works (items 4407 and 2677, the
 owner's shot of 2026-12-05: "Message from Research Desk" and the helpers' row stood in the transcript): only the main
 bot's work is told there, in the line of what it is doing ("Waiting for Scout…"), and **Helpers** in the chat's menu
 lists the bots at work and opens each one's chat, where its answer stands. The answer still reaches the run that sent
