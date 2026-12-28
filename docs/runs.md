@@ -1838,8 +1838,9 @@ side by side whether the lead sends their parts in one step or in several, and t
 going (a ninth is refused before it is launched). New words of the lead to an agent that still works on a part of the
 chat reach that run as a note before its next step, marked as the lead is, and start nothing (item 4406; its `steer`
 event says `of_peer: true`, and the note's fence names `Dot`); the same part sent twice, in one reply or later, is
-refused, and so is a note past the twelve a run takes in. The replies are held two seconds (`GROUP_REPORT_GRACE_S`) so
-that agents that end together are told in one
+refused, and so are a note past the twelve a run takes in and one to an agent whose approvals ask the owner less than
+the lead's do now (the lead waits for its reply and sends the rest as its next part). The replies are held two seconds
+(`GROUP_REPORT_GRACE_S`) so that agents that end together are told in one
 run, and each note says which agents still work. Your Stop of the chat also ends the helpers a lead that ended done
 left at work, which it did not before. A `message_agent` outside a group chat, or to an agent that is not in the
 team, and a `dotx` command's, wait as they did.

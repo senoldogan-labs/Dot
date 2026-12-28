@@ -1053,11 +1053,10 @@ def _enters[**P, R](
     return entered
 
 
-def _asks_less(reader: RunHandle, writer: RunHandle) -> bool:
-    """Whether ``reader`` asks the owner less than ``writer`` does now: a note would have it do unasked what the writer
-    asks first."""
-    order: tuple[ApprovalMode, ...] = APPROVALS_STRICTEST_FIRST
-    return order.index(reader.gate.approval_mode_now()) > order.index(writer.gate.approval_mode_now())
+def _asks_less(reader: ApprovalMode, writer: ApprovalMode) -> bool:
+    """Whether a run in ``reader`` asks the owner less than one in ``writer``: a note would have it do unasked what the
+    writer asks first."""
+    return APPROVALS_STRICTEST_FIRST.index(reader) > APPROVALS_STRICTEST_FIRST.index(writer)
 
 
 class RunManager:
@@ -3413,8 +3412,9 @@ class RunManager:
         """Write ``text`` from the run ``from_run_id`` to the agent ``to_agent_id`` of the same group chat (item 2895):
         the agent's run that works reads it before its next step. Starts nothing: an agent that does not work is told
         so, and the writer puts it in its answer, which the lead reads. Refused, with a ``RunConflict``, a message that
-        says nothing (:func:`is_chatter`) and what the limits of :class:`PeerLedger` keep (a run's messages, those to
-        one agent, the notes a run takes in)."""
+        says nothing (:func:`is_chatter`), what the limits of :class:`PeerLedger` keep (a run's messages, those to
+        one agent, the notes a run takes in), and one to an agent that asks the owner less than the writer does now
+        (:func:`_asks_less`), as :meth:`tell_part` refuses it."""
         store: Store = self._runtime.store
         sender: RunRecord = await store.get_run(from_run_id)
         member: tuple[str, TeamRecord] | None = await member_chat(store, sender)
@@ -3442,6 +3442,13 @@ class RunManager:
         refusal: str | None = self._peers.refusal(from_run_id, to_agent_id, target.id)
         if refusal is not None:
             raise RunConflict(refusal, {"run_id": from_run_id, "agent": names})
+        reader, here = self._handle(target.id), self._handle(from_run_id)
+        if _asks_less(reader.gate.approval_mode_now(), here.gate.approval_mode_now()):
+            raise RunConflict(
+                f"{names} began under looser approvals than this run's, so it would do unasked what this run asks "
+                "first: put what it needs in your answer, which the lead reads",
+                {"run_id": from_run_id, "agent": names},
+            )
         writer: str = (await store.get_agent(sender.agent_id)).name
         tainted: bool = (held := self._handles.get(from_run_id)) is not None and held.gate.tainted
         await self.peer_note(from_run_id, target.id, message_note(writer, text), tainted)
@@ -3467,7 +3474,7 @@ class RunManager:
                 "send the rest as its next part",
                 {"run_id": to_run_id},
             )
-        if _asks_less(agent, lead):
+        if _asks_less(agent.gate.approval_mode_now(), lead.gate.approval_mode_now()):
             raise RunConflict(
                 "that agent began under looser approvals than this run's, so it would do unasked what this run asks "
                 "first: wait for its reply, which comes as a note, and send the rest as its next part",
@@ -3484,7 +3491,8 @@ class RunManager:
     async def _share_member_answer(self, run: RunRecord, answer: str) -> None:
         """An agent of a group chat ended done and said ``answer`` in the group (item 2895): the agents of the chat that
         still work read it as a note before their next step, as the lead reads it in the reply, so that a part that
-        waited on this result has it. A run that has taken in as many notes as it may does not."""
+        waited on this result has it. A run that has taken in as many notes as it may does not, nor one that asks the
+        owner less than the ended run did (:func:`_asks_less`): the lead, which reads the reply, tells it."""
         store: Store = self._runtime.store
         member: tuple[str, TeamRecord] | None = await member_chat(store, run)
         if member is None or run.agent_id is None or not answer.strip():
@@ -3492,7 +3500,10 @@ class RunManager:
         note: str = answer_note((await store.get_agent(run.agent_id)).name, answer)
         tainted: bool = await self._ended_tainted(run.id)
         for other in await self._live_members(member[0], besides=run.id):
-            if not self._peers.has_room(other.id):
+            reader: RunHandle | None = self._handles.get(other.id)
+            if reader is None or not self._peers.has_room(other.id):
+                continue
+            if _asks_less(reader.gate.approval_mode_now(), run.approvals):
                 continue
             try:
                 await self.peer_note(run.id, other.id, note, tainted)
@@ -3547,7 +3558,7 @@ class RunManager:
             return None
         asks: ApprovalMode = sender.gate.approval_mode_now()
         reader_asks: ApprovalMode = target.gate.approval_mode_now()
-        if _asks_less(target, sender):
+        if _asks_less(reader_asks, asks):
             raise PolicyDenied(
                 f"the run at work in that chat works in {reader_asks}, which asks you less than this run's {asks}: a "
                 "note would have it do unasked what this run asks first. Say it in this chat instead",

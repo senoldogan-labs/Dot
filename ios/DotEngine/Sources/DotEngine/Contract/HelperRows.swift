@@ -75,10 +75,14 @@ public let mostHelperRows: Int = 3
 
 /// The helpers among a chat's `helpers` that work, whichever run asked for them and whether or not one works now. The
 /// first to begin stand, so that a row keeps its place until its own helper ends. One whose Stop the owner pressed
-/// (`stopsAsked` holds its run) keeps its row, which says so, and is counted no more. Pure.
+/// (`stopsAsked` holds its run) says so in its row, is counted no more, and gives its row up to one that works when there
+/// are more than `mostHelperRows`. Pure.
 public func helpersAtWork(_ helpers: [HelperView], stopsAsked: Set<String>) -> HelpersAtWork {
     let working: [HelperView] = helpers.filter { helperPhase($0.status).isLive }.sorted { ($0.startedAt, $0.runId) < ($1.startedAt, $1.runId) }
-    return HelpersAtWork(rows: Array(working.prefix(mostHelperRows)), count: working.count { !stopsAsked.contains($0.runId) })
+    let going: [HelperView] = working.filter { !stopsAsked.contains($0.runId) }
+    let stopping: [HelperView] = working.filter { stopsAsked.contains($0.runId) }
+    let standing: Set<String> = Set((going + stopping).prefix(mostHelperRows).map(\.runId))
+    return HelpersAtWork(rows: working.filter { standing.contains($0.runId) }, count: going.count)
 }
 
 /// Who works on `helper` by name (item 2760): the bot's name the daemon sent with it (its `run_queued`'s `agent_name`,

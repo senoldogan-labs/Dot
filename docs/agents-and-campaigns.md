@@ -272,7 +272,9 @@ ends. The chat shows each of those replies as the bot's own message, its face an
 Replies of bots that end within two seconds of each other are told to the lead in one run, and each note says
 which bots still work in the chat, so the lead says in one line who is back while some do and ends with one short
 message to you, what was decided, what comes next and what only you can decide, when none does. What the lead writes to a
-bot that is still working on a part reaches that bot before its next step (item 4406); the same part again is refused.
+bot that is still working on a part reaches that bot before its next step (item 4406); the same part again is refused,
+and so are words to a bot that asks you less than the lead does now: the lead waits for its reply and sends the rest as
+its next part.
 It does no bot's part itself.
 A message you send while the lead works is read by it at its next step, as any is; the bots are not stopped, and each
 reply still reaches the chat as a note when it ends (item 2263). Your Stop of the chat ends the lead and every bot it
@@ -297,7 +299,9 @@ bots writing to each
 other do not stop each other's calls, and a run about to end reads the notes it holds first. The limits against a loop:
 a run sends four messages in all and two to the same bot, takes in twelve notes (messages and answers together), and a
 message that only says ok, ready or thanks (in English, or `tamam`, `hazırım` and `teşekkürler`) is refused; a word
-of any script or a number is content, so "404" or a line in Cyrillic or Chinese is sent. A bot keeps its own approvals
+of any script or a number is content, so "404" or a line in Cyrillic or Chinese is sent. Nor does a bot write to one that
+asks you less than it does, or share its answer with it (item 4406): the lead reads that answer and passes it on. A bot
+keeps its own approvals
 and its own mark of untrusted content; none of it starts a run or hands a bot more rights. The lead alone ends with the message to you. Your Stop and
 the emergency stop end every bot as before. A bot of yours outside the team that the lead sends a part reads the
 part alone, as from any run: it is not in the chat. The text is made as each run starts, from the team as it is then, so

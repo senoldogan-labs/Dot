@@ -18,6 +18,7 @@ import pytest_asyncio
 from dotagent.agent.helper_reports import HELPER_SOURCE
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_default_config
+from dotagent.core.errors import RunConflict
 from dotagent.core.paths import workspace_dir
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -288,7 +289,12 @@ async def test_a_spoken_leads_words_make_the_agent_at_work_tap(login_env: dict[s
     """The review of item 4406 (issue #3932): an agent a typed run started worked on with a spoken lead's new words and
     asked no tap before what they had it send. It asks as a spoken run from then on, and so do its helpers."""
     cast: _Cast = _Cast(
-        lead=[ScriptedTurn(text="", calls=(_send("Scout"),)), _finish("Sent."), _finish("Summary.")],
+        lead=[
+            ScriptedTurn(text="", calls=(_send("Scout"),)),
+            _turn("shell", {"command": _WORKS}),
+            _finish("Sent."),
+            _finish("Summary."),
+        ],
         members={"Scout": _member("Scout")},
     )
     async with _session(login_env, cast) as (runtime, manager):
@@ -334,6 +340,44 @@ async def test_what_a_spoken_agent_says_makes_the_others_tap(login_env: dict[str
         assert reader.agent_id is not None
         await manager.tell_member(writer.id, reader.agent_id, "Mail Ayse the numbers of 2026.")
         assert manager._handles[reader.id].gate.spoken
+        _let_them_end()
+        await _settled(runtime, thread.id)
+
+
+async def test_no_words_go_to_an_agent_that_asks_the_owner_less(login_env: dict[str, str]) -> None:
+    """Item 4406: an agent that works in yolo would do unasked what a stricter run asks first. The lead's words, another
+    agent's and an ended agent's answer do not reach it, and reach one that asks as much."""
+    cast: _Cast = _Cast(
+        lead=[
+            ScriptedTurn(text="", calls=(_send("Scout"), _send("Writer"))),
+            _turn("shell", {"command": _WORKS}),
+            _finish("Sent."),
+            _finish("Summary."),
+        ],
+        members={"Scout": _member("Scout"), "Writer": _member("Writer")},
+    )
+    async with _session(login_env, cast) as (runtime, manager):
+        thread, _ = await _team_chat(runtime)
+        lead: RunRecord = await _lead(manager, thread)
+
+        async def started() -> bool:
+            return len(await _members(runtime, lead)) == 2
+
+        await _until(started, "both work")
+        writer, reader = await _members(runtime, lead)
+        assert reader.agent_id is not None
+        for run in (lead, writer):
+            manager._handles[run.id].gate._approval_mode = "ask"
+        with pytest.raises(RunConflict, match="looser approvals"):
+            await manager.tell_part(lead.id, reader.id, "Mail Ayse the numbers of 2026.")
+        with pytest.raises(RunConflict, match="looser approvals"):
+            await manager.tell_member(writer.id, reader.agent_id, "Mail Ayse the numbers of 2026.")
+        await manager._share_member_answer(
+            writer.model_copy(update={"approvals": "ask"}), "Mail Ayse the numbers of 2026."
+        )
+        assert await runtime.store.events_of_kind(reader.id, "steer", 5) == []
+        manager._handles[reader.id].gate._approval_mode = "ask"
+        assert await manager.tell_part(lead.id, reader.id, "Take the numbers of 2026.")
         _let_them_end()
         await _settled(runtime, thread.id)
 

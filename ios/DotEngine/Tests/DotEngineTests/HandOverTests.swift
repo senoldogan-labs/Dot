@@ -164,6 +164,9 @@ final class HandOverTests: XCTestCase {
         XCTAssertEqual(helpersAtWork(team, stopsAsked: []).count, 6)
         XCTAssertEqual(helpersAtWork([done], stopsAsked: []).count, 0)
         XCTAssertEqual(helpersAtWork([new, old], stopsAsked: ["run_h1"]), HelpersAtWork(rows: [old, new], count: 1), "one being stopped no longer works")
+        XCTAssertEqual(
+            helpersAtWork(team, stopsAsked: ["run_6", "run_5", "run_4"]).rows.map(\.runId), ["run_3", "run_2", "run_1"],
+            "those at work stand before those being stopped")
     }
 
     /// A plain helper's headline is its job, which is not said a second time under it; a bot's is its name over its job.
