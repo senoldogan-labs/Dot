@@ -1635,7 +1635,8 @@ chat's queue and the queue is not held, the chat's last run ended done and the e
 553: a command that ends after you stopped the chat, or while the stop is engaged, starts nothing); otherwise the run
 that starts next, a queued message's, or yours after a stop or a failed run, is told at its first step, so your queued
 messages and their order stay as they were. This chat › **Working in the
-background** lists each of the chat's commands at work, with when it started and a **Stop**. A command stopped there,
+background** lists each of the chat's commands at work, with when it started and a **Stop**. The chat's waiting
+line shows them too (item 4413). A command stopped there,
 closed by the run or ended by the daemon's
 stop tells nothing, and neither does one whose end a run has read itself with `terminal_read` before it was told (item
 427): a run that waited for its command and saw it end is not told the same again. A delegated run is offered `background` for

@@ -1452,7 +1452,7 @@ final class ChatUITests: XCTestCase {
 
     /// Item 1909, after another coding agent's work log: consecutive tool calls are one line in plain words, the helpers
     /// are no part of it (item 2677; those at work stand under it, item 4407), and while the run waits one quiet line says
-    /// on what, with Details and no Stop of its own (the pill has it).
+    /// on what, with Details and the Stop of the wait alone.
     func testTheWorkLogGroupsToolsLeavesTheHelpersOutAndSaysWhatItWaitsOn() {
         // The queue's fixture: its run waits in `wait_until` and writes nothing meanwhile. It opens its queue's sheet:
         // closed first, so the taps reach the chat.
@@ -1464,8 +1464,8 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(waiting.waitForExistence(timeout: 5))
         XCTAssertTrue(waiting.label.hasPrefix("Waiting · "), waiting.label)
         XCTAssertTrue(app.buttons["waiting.details"].exists)
-        // The wait is a wait_until: the X that ends it stands beside Details (item 2754).
-        XCTAssertTrue(app.buttons["waiting.end"].exists, "a wait_until at work has the X that ends it")
+        // The wait is a wait_until: the Stop that ends it stands beside Details (items 2754 and 4413).
+        XCTAssertTrue(app.buttons["waiting.end"].exists, "a wait_until at work has the Stop that ends it")
         let shotWaiting: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shotWaiting.name = "work-log-waiting"
         shotWaiting.lifetime = .keepAlways
@@ -1497,8 +1497,8 @@ final class ChatUITests: XCTestCase {
     }
 
     /// Item 3559 (issues #2879 and #2881): while the run waits in `wait_until` the line names the command it waits on,
-    /// never "Working"; the line is one centred row, a tap on it opens what the wait was asked under it, beside Details
-    /// and the X that ends the wait (which stood above the line). Item 3569: the opened box stays clear of the
+    /// never "Working"; the line is one centred row, a tap on it, or on Details, opens what the wait was asked
+    /// under it, beside the Stop that ends the wait (item 4413). Item 3569: the opened box stays clear of the
     /// composer; the `n2-waiting` scene opens with the detail shown, at the default and the largest
     /// text sizes.
     @MainActor
@@ -1510,10 +1510,10 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(waiting.label.hasPrefix("Waiting · "), waiting.label)
         XCTAssertTrue(waiting.label.contains("test -f /tmp/export.done"), waiting.label)
         XCTAssertFalse(waiting.label.contains("Working"), "the line names its command, not only Working: \(waiting.label)")
-        let asked: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "command: test -f /tmp/export.done")).firstMatch
+        let asked: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label == %@", "test -f /tmp/export.done")).firstMatch
         XCTAssertFalse(asked.exists, "what the wait was asked stays folded under the line until a tap")
         XCTAssertTrue(app.buttons["waiting.details"].exists)
-        XCTAssertTrue(app.buttons["waiting.end"].exists, "a wait_until at work has the X that ends it")
+        XCTAssertTrue(app.buttons["waiting.end"].exists, "a wait_until at work has the Stop that ends it")
         XCTAssertGreaterThanOrEqual(waiting.frame.height, leastTarget, "the line itself is the 44 pt tap target (a frame comes out as 43.99999 on this simulator)")
         waiting.tap()
         XCTAssertTrue(asked.waitForExistence(timeout: 5), "a tap opens what the wait was asked under the line")
@@ -1530,7 +1530,7 @@ final class ChatUITests: XCTestCase {
             ("waiting-line-open-ax3", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXLarge"]),
         ] {
             let scene: XCUIApplication = launch("n2-waiting", defaults: extra)
-            let box: XCUIElement = scene.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "command: test -f /tmp/export.done")).firstMatch
+            let box: XCUIElement = scene.staticTexts.matching(NSPredicate(format: "label == %@", "test -f /tmp/export.done")).firstMatch
             XCTAssertTrue(box.waitForExistence(timeout: 15), "\(name): the scene opens with the wait's detail")
             XCTAssertTrue(scene.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "within_minutes: 20")).firstMatch.exists, "\(name): every line of the detail")
             assertDetail(box, restsAboveTheComposerIn: scene, note: name)
@@ -1540,6 +1540,37 @@ final class ChatUITests: XCTestCase {
             add(sceneShot)
             scene.terminate()
         }
+    }
+
+    /// Item 4413 (the owner's pictures of 2026-12-29): two commands left in the background by a run that ended stand as
+    /// one line at the chat's end that says how many there are and names them; Details opens a card for each, Hide folds
+    /// them back.
+    @MainActor
+    func testCommandsInTheBackgroundStandAsOneLineThatOpensTheirCards() {
+        let app: XCUIApplication = launch("n2-background", defaults: ["-DotNextWaitingOpen", "NO"])
+        let line: XCUIElement = app.buttons["waiting.line"]
+        swipeUntil(4, found: { line.exists }) { app.swipeUp() }
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertTrue(line.label.hasPrefix("Waiting on 2 commands"), line.label)
+        XCTAssertTrue(line.label.contains("Build the site and run every page's checks"), line.label)
+        XCTAssertTrue(app.buttons["waiting.end"].exists, "Stop ends both")
+        let cards: XCUIElementQuery = app.descendants(matching: .any).matching(identifier: "waiting.card")
+        XCTAssertEqual(cards.count, 0, "folded until Details")
+        let details: XCUIElement = app.buttons["waiting.details"]
+        XCTAssertEqual(details.label, "Details")
+        details.tap()
+        XCTAssertTrue(app.buttons["waiting.endOne"].firstMatch.waitForExistence(timeout: 5), "each command has a Stop of its own")
+        XCTAssertEqual(cards.count, 2)
+        XCTAssertEqual(details.label, "Hide")
+        let watch: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label == %@", "gh pr checks 554 --watch")).firstMatch
+        XCTAssertTrue(watch.exists, "the newest command whole")
+        assertDetail(watch, restsAboveTheComposerIn: app, note: "the last card")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "waiting-background-open"
+        shot.lifetime = .keepAlways
+        add(shot)
+        details.tap()
+        XCTAssertTrue(app.buttons["waiting.endOne"].firstMatch.waitForNonExistence(timeout: 5), "Hide folds the cards back")
     }
 
     /// Item 3569: the opened waiting detail ends above the composer once the stream's reveal

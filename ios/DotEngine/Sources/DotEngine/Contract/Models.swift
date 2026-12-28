@@ -677,11 +677,14 @@ public struct HelperView: Codable, Sendable, Hashable {
 public struct BackgroundWork: Codable, Sendable, Hashable {
     public let kind: String
     public let id: String
+    /// A command's few words from its model, else the command itself.
     public let title: String
+    /// A command whole (item 4413); `nil` for a helper or a loop, and from a Mac before the field, whose `title` it is.
+    public let command: String?
     public let startedAt: Double
 
     enum CodingKeys: String, CodingKey {
-        case kind, id, title
+        case kind, id, title, command
         case startedAt = "started_at"
     }
 }

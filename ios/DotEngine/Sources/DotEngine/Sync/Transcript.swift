@@ -1812,12 +1812,22 @@ public func activity(of chat: ChatProjection, run: String) -> RunActivity? {
     return .tool(step)
 }
 
-/// What the wait at work of `run` in `chat` was asked, as its row's detail shows it (item 3559): the arguments of the
-/// first open call of a wait tool, one per line. Empty while the run waits on no call or on no wait tool; a wait that
-/// is at work has no result yet, so it has no output to show. Pure.
-public func waitingDetail(of chat: ChatProjection, run: String) -> String {
-    guard let event: EventRecord = openCall(of: chat, run: run, where: { ToolKind.of($0) == .wait }) else { return "" }
-    return argumentLines(event.data["args"])
+/// What the wait at work of a run was asked (items 3559 and 4413): its call, the command it checks (empty for a wait on
+/// anything else) and its other arguments, one per line.
+public struct WaitAsked: Sendable, Equatable {
+    public let call: String
+    public let command: String
+    public let rest: String
+}
+
+/// The first open call of a wait tool of `run` in `chat`; `nil` while the run waits on no call or on no wait tool. A wait
+/// that is at work has no result yet, so it has no output to show. Pure.
+public func waitAsked(of chat: ChatProjection, run: String) -> WaitAsked? {
+    guard let event: EventRecord = openCall(of: chat, run: run, where: { ToolKind.of($0) == .wait }) else { return nil }
+    let args: [String: JSONValue] = event.data["args"]?.object ?? [:]
+    return WaitAsked(
+        call: event.data["call_id"]?.string ?? "\(event.id)", command: args["command"]?.string ?? "",
+        rest: argumentLines(.object(args["command"]?.string == nil ? args : args.filter { $0.key != "command" })))
 }
 
 /// The open call of `run` in `chat` whose tool `match` takes: the first `tool_call` of the newest step (the events after

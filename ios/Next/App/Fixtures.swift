@@ -132,6 +132,9 @@
         /// The same two helpers at work after the run that asked for them ended (item 4407): the chat has no live line and
         /// still shows who works for it.
         case helpersFree = "n2-helpers-free"
+        /// Two commands left to run in the background after their run ended (item 4413): one with its model's words and a
+        /// long command, one with none.
+        case background = "n2-background"
         /// A refused secret card over a run that ended waiting on the owner (item 3783): both notices begin
         /// where the messages' words do (item 4269), plain, no filled bar and no icon, the question card still in the dock.
         case notices = "n2-notices"
@@ -510,7 +513,7 @@
             switch self {
             case .failed, .failedEnds, .runEnds: "failed"
             case .stoppedAsk: "cancelled"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .check, .queueIdle, .editedFile, .recovered, .lines, .notices, .quote, .helpersFree:
+            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .check, .queueIdle, .editedFile, .recovered, .lines, .notices, .quote, .helpersFree, .background:
                 "done"
             default: "running"
             }
@@ -810,13 +813,20 @@
                    {"run_id":"run_h1","parent_run_id":"run_b","thread_id":"thr_h1","agent_id":"agent_clinic","agent_name":"Clinic Scheduler","title":"Check the dentist's free slots on their booking page","status":"\(botEnded ? "done" : "running")","started_at":\(now - 2475),"finished_at":\(botEnded ? "\(now - 1200)" : "null"),"provider":"claude_code","model":"opus","effort":"medium","step":\(botEnded ? "null" : botStep),"blocking":false,"stop":"/api/runs/run_h1/cancel"},
                    {"run_id":"run_h2","parent_run_id":"run_b","thread_id":"thr_h2","agent_id":null,"title":"Read the calendar for next week","status":"\(twoAtWork ? "running" : "done")","started_at":\(now - 2400),"finished_at":\(twoAtWork ? "null" : "\(now - 2380)"),"provider":"claude_code","model":"sonnet","effort":"low","step":\(plainStep),"blocking":\(self == .helpersWait),"stop":"/api/runs/run_h2/cancel"}
                  ],
-                 "background":[],
+                 "background":\(self == .background ? Self.backgroundJSON(now: now) : "[]"),
                  "reactions":[{"run_id":"run_a","message":"answer","reaction":"good"}],
                  "drafts":[],
                  "schedules":\(schedules),
                  "tasks":\(tasks)\(self == .workOrders ? Self.ordersJSON(now: now) : "")}
                 """
             return json
+        }
+
+        private static func backgroundJSON(now: Double) -> String {
+            #"""
+            [{"kind":"command","id":"t4","title":"Build the site and run every page's checks","command":"cd ~/Projects/site && npm run build && npm test -- --reporter dot \u003e /tmp/site.log\ngit add -A && git commit -m \"The booking page loads on a slow phone\"\nfor page in home booking contact prices; do\n  curl -fsS \"https://site.example/$page\" \u003e /dev/null || echo \"$page fails\"\ndone","started_at":\#(now - 134)},
+             {"kind":"command","id":"t5","title":"gh pr checks 554 --watch","command":"gh pr checks 554 --watch","started_at":\#(now - 42)}]
+            """#
         }
 
         private func eventsJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
@@ -977,6 +987,11 @@
                         #"{"id":33,"run_id":"run_b","ts":\#(b + 80),"kind":"run_finished","data":{"status":"done","result":"The slots and your calendar are being checked. I will tell you which afternoon suits both."}}"#,
                     ])
                 }
+            case .background:
+                events.append(contentsOf: [
+                    #"{"id":29,"run_id":"run_b","ts":\#(b + 44),"kind":"tool_result","data":{"call_id":"b4","ok":true,"text":"ready"}}"#,
+                    #"{"id":33,"run_id":"run_b","ts":\#(b + 80),"kind":"run_finished","data":{"status":"done","result":"The build and the checks run in the background. I will tell you when they end."}}"#,
+                ])
             case .restated:
                 events.append(contentsOf: [
                     #"{"id":30,"run_id":"run_b","ts":\#(b + 50),"kind":"assistant","data":{"text":"Booked: Tuesday at 14:00 with Dr. Lind. ","step":5,"tool_calls":[]}}"#,

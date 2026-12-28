@@ -889,16 +889,20 @@ Continue · Details**, one under the other at the accessibility sizes. Behind **
 again." and Retry. The failed run's Activity row shows the
 reason the Mac sends; an older Mac's Activity keeps its status.
 
-In Dot Next a step that waits on something (a `wait_until`, a watch) stands on a quiet line of its own in the live
-line's place (item 1909): the terminal's mark and **Waiting ·** what it waits on. The step's own words stand when they
+In Dot Next what the chat waits on stands on one quiet line at its end: a step that waits (a `wait_until`, a watch), in the
+live line's place (item 1909), and each command left to run in the background (item 4413), which stays there after its
+task has ended. The line is the terminal's mark and **Waiting ·** what it waits on; of several things it says how many
+("Waiting on 2 commands") and names them after. A background command goes by the few words its model gave it, else by
+itself. A step's own words stand when they
 say what it waits on; a generic line such as "Working" is ignored and what the wait checks names it — the command,
 address or file, cut to 90 characters from the middle — or **Waiting for a condition** when it names none (item 3559).
-A tap on that line opens what the wait was asked under the line (its command, checks and window, as its row shows it);
-**Details** opens the run inspector, and the X ends a `wait_until` at work (item 2754). The mark, the words, Details and
-the X stand centred on one row at usual text sizes (item 3559; the X floated above the line before, issue #2881).
-At accessibility text sizes the waiting words wrap in full, with Details and the X on a row beneath them. Changing
-the text size keeps the wait control's pending state and failure. When the box opens, the chat scrolls its end above
-the composer and what floats over it, so the whole box stays clear of them at every text size (item 3569).
+**Details**, or a tap on the line, opens a card for each thing under it, hung from the line: its name, that it runs and
+for how long, and its command in colour, with **Show more** past four lines; **Hide** folds them back. **Stop** closes the
+background commands and ends a `wait_until` at work, whose task goes on (item 2754); of several things each card has a
+Stop of its own. A Stop the Mac refused says why under the line. The mark, the words, Details and Stop stand centred on
+one row at usual text sizes (item 3559); at accessibility text sizes the words wrap in full, with Details and Stop on a
+row beneath them. When the cards open, the chat scrolls its end above the composer and what floats over it, so the last
+of them stays clear of both at every text size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot (item 3009, [Runs](runs.md)): the character at
 64 pt, standing 28 pt lower so its whole animation shows clear of the status bar and the Dynamic Island (the **Size**
@@ -2008,7 +2012,8 @@ sentence of its goal with no ids in it, 80 characters at most), `status`, `start
 a command", and `at`), `blocking` (whether the run that started it still waits for it, false once let go to the
 background) and `stop`, the path to `POST` to stop it), `background` (what works for the chat with no run of it waiting:
 `kind` `helper` (let go to the background), `command` (a terminal session's background command) or `loop` (its
-switched-on loop), with `id`, `title` and `started_at`), `schedules` (as the chat's Automations), `reactions`, `drafts`
+switched-on loop), with `id`, `title`, `started_at` and, of a command, `command`: its `title` is the few words its model
+gave it, else the command itself, item 4413), `schedules` (as the chat's Automations), `reactions`, `drafts`
 (those that wait and those whose send failed, which still take Send or Discard; its helpers' among them), `terminals`
 and `orders` (item 4095: the work orders the chat's runs handed out, the newest 50, oldest first, each with `id`,
 `title` (`null` for one that read outside content), `status`, `agent_id`, `agent_name`, `run_id` (the run that handed

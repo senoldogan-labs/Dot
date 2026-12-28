@@ -16,7 +16,7 @@ final class RowStateTests: XCTestCase {
         return ThreadRow(
             summary: summary,
             revision: 1, asks: asks, helpers: helpers,
-            background: background?.map { BackgroundWork(kind: "command", id: "s-\($0)", title: $0, startedAt: updated) })
+            background: background?.map { BackgroundWork(kind: "command", id: "s-\($0)", title: $0, command: $0, startedAt: updated) })
     }
 
     func testEachChatSaysOneStateTheStrongestFirst() {

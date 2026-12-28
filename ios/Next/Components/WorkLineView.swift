@@ -138,7 +138,8 @@ enum ChatWorkLine: Equatable, Sendable {
     case stretch(String)
     case fold
     case modelWait(words: String)
-    case waiting(words: String, canEnd: Bool)
+    /// The run waits: the waiting line says on what (`WaitingLine`), and `canEnd` whether its Stop ends the wait.
+    case waiting(HelperStep, canEnd: Bool)
     case none
 }
 
@@ -149,8 +150,8 @@ enum ChatWorkLine: Equatable, Sendable {
 func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool, wordsInSight: Bool) -> ChatWorkLine {
     if case .modelWait(let reason, let retryAt) = now { return .modelWait(words: modelWaitWords(reason, retryAt: retryAt)) }
     if now == .waitingForYou { return linesTheWork && stepsOpen ? .fold : .none }
-    if now != .stopping, case .tool(let step)? = activity, let words = waitingWords(step) {
-        return .waiting(words: words, canEnd: step.tool == "wait_until")
+    if now != .stopping, case .tool(let step)? = activity, waitingWords(step) != nil {
+        return .waiting(step, canEnd: step.tool == "wait_until")
     }
     // With streaming off, the transcript has no live thought for the line to give way to (item 4268).
     if now == .thinking, !wordsInSight { return .live }
@@ -315,125 +316,25 @@ struct ModelWaitLine: View {
 /// "Waiting for a condition". Pure.
 func waitingWords(_ step: HelperStep) -> String? {
     guard ToolKind.of(step.tool) == .wait else { return nil }
+    // A wait that names nothing says so once, not "Waiting · Waiting for a condition".
+    return waitedOn(step).map(waitingOn) ?? callPhrase(step)
+}
+
+/// "Waiting · <on what>", cut from the middle to 90 characters. Pure.
+func waitingOn(_ what: String) -> String {
+    String(localized: "Waiting · \(middleCut(what, 90))", comment: "Waiting line: the run waits on something; the argument says on what")
+}
+
+/// On what the wait `step` waits: its own line, else what it checks; `nil` when it names neither. Pure.
+func waitedOn(_ step: HelperStep) -> String? {
     let line: String = step.line.trimmingCharacters(in: .whitespacesAndNewlines)
     let working: String = String(localized: "Working", comment: "Status word: a run is at work")
-    let generic: Bool = line.isEmpty || line == working || line == working + "…" || line == "Working" || line == "Working…"
+    if !line.isEmpty, ![working, working + "…", "Working", "Working…"].contains(line) { return line }
     let target: String = step.target.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !generic {
-        return String(localized: "Waiting · \(middleCut(line, 90))", comment: "Waiting line: the run waits on something; the argument says on what")
-    }
-    if !target.isEmpty {
-        return String(localized: "Waiting · \(middleCut(target, 90))", comment: "Waiting line: the run waits on something; the argument says on what")
-    }
-    // A wait that names nothing says so once, not "Waiting · Waiting for a condition".
-    return callPhrase(step)
+    return target.isEmpty ? nil : target
 }
 
-/// One quiet line under the stream while the run waits on something: the terminal's prompt and "Waiting · Watching pull
-/// request #554" as one button, a tap opening what the wait was asked under the line (`detail`, in the output box its
-/// row uses), then Details, which opens the run inspector, and the X that ends a `wait_until` at work — all centred on
-/// one row (items 1909, 2754 and 3559; the X floated above the line on the text's baseline, 2881). Stop is the
-/// composer's: one Stop on the screen (items 1909 and 2105). Opening the box calls `reveal`, so the stream brings it
-/// above the floating capsule and the composer (item 3569); `startsOpen` is the debug scene's opened state.
-struct WaitingLine: View {
-    let words: String
-    /// The run whose `wait_until` is at work, which the X ends (item 2754); `nil` for a step that waits on anything else.
-    let endsWaitOf: String?
-    /// What the wait at work was asked (`waitingDetail`); empty when the phone has nothing to show.
-    let detail: String
-    let details: () -> Void
-    /// Tells the chat screen that the box opened, so it scrolls the stream's end (the box with it) into view (item 3569).
-    let reveal: () -> Void
-    /// Whether the row starts with its box open (the debug scene, item 3569).
-    let startsOpen: Bool
-    @AppStorage(PrefKey.terminalFontSize) private var terminalSize: Double = 0
-    @State private var open: Bool
-    /// The debug scene's opening reveal runs once, not again when the row comes back into view.
-    @State private var revealedAtStart: Bool = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
-
-    init(
-        words: String, endsWaitOf: String?, detail: String, details: @escaping () -> Void,
-        startsOpen: Bool = false, reveal: @escaping () -> Void = {}
-    ) {
-        self.words = words
-        self.endsWaitOf = endsWaitOf
-        self.detail = detail
-        self.details = details
-        self.startsOpen = startsOpen
-        self.reveal = reveal
-        _open = State(initialValue: startsOpen)
-    }
-
-    var body: some View {
-        let layout: AnyLayout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: Space.xs))
-        VStack(alignment: .leading, spacing: 0) {
-            layout {
-                waitingButton
-                HStack(alignment: .center, spacing: Space.xs) { waitingActions }
-            }
-            .frame(minHeight: Metric.hit)
-            if open, !detail.isEmpty {
-                // Twice a tool row's cap (item 3569): the wait's short arguments show whole at the largest text sizes.
-                OutputBox(
-                    text: detail, role: .code, points: terminalSize, ink: Tone.secondary, anchorsAtEnd: false,
-                    maxHeight: Metric.toolDetailMax * 2)
-                    .iconSlotIndent()
-                    .padding(.bottom, Space.xs)
-                    .transition(.opacity)
-            }
-        }
-        .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
-        .onAppear {
-            guard startsOpen, !revealedAtStart else { return }
-            revealedAtStart = true
-            reveal()
-        }
-    }
-
-    private var waitingButton: some View {
-        Button {
-            guard !detail.isEmpty else { return }
-            open.toggle()
-            if open { reveal() }
-        } label: {
-            HStack(spacing: Space.xs) {
-                Symbol(name: "apple.terminal", context: .tool).foregroundStyle(Tone.tertiary).iconSlot()
-                Text(words).textRole(.footnote).foregroundStyle(Tone.secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .haptic(.selection, trigger: open)
-        .accessibilityLabel(words)
-        .accessibilityValue(
-            open
-                ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure")
-                : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
-        .accessibilityHint(
-            open
-                ? String(localized: "Hides what it waits for", comment: "VoiceOver hint of the waiting line: a tap folds what the wait was asked back")
-                : String(localized: "Shows what it waits for", comment: "VoiceOver hint of the waiting line: a tap opens what the wait was asked under it"))
-        .accessibilityIdentifier("waiting.line")
-    }
-
-    @ViewBuilder private var waitingActions: some View {
-        Button(String(localized: "Details", comment: "Waiting line: opens the run inspector"), action: details)
-            .buttonStyle(PlainRowButtonStyle())
-            .accessibilityIdentifier("waiting.details")
-        if let run = endsWaitOf { EndWaitButton(run: run) }
-    }
-}
-
-/// The X that ends a `wait_until` at work (item 2754), on the waiting line and on the wait's own row: the wait comes back
+/// The X that ends a `wait_until` at work (item 2754), on the wait's own row: the wait comes back
 /// as held and the run goes on, not stopped. A failure stays on the button, its words for VoiceOver; a tap tries again.
 struct EndWaitButton: View {
     let run: String

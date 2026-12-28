@@ -108,6 +108,7 @@ class TerminalSession:
         cwd: Path,
         confinement: tuple[str, ...],
         background: bool,
+        title: str,
         process: asyncio.subprocess.Process,
         master: int,
         follower: int,
@@ -122,6 +123,8 @@ class TerminalSession:
         # Whether the run left it to run on its own (item 229): it is not closed while it runs for being left unread,
         # and its end is told to its chat.
         self.background: bool = background
+        # What the command does in the few words its model gave it (item 4413), for the chat's page; empty for none.
+        self.title: str = title
         # When it started, for the pages (seconds since the epoch).
         self.started_at: float = time.time()
         self._process: asyncio.subprocess.Process = process
@@ -393,18 +396,25 @@ class Terminals:
             self._watcher = None
 
     async def open(
-        self, thread_id: str, command: str, confinement: tuple[str, ...], cwd: Path, background: bool, run_id: str
+        self,
+        thread_id: str,
+        command: str,
+        confinement: tuple[str, ...],
+        cwd: Path,
+        background: bool,
+        run_id: str,
+        title: str,
     ) -> TerminalSession:
         """Start ``command`` in zsh on a terminal of its own, started by ``confinement`` (the words of the run's
         sandbox, or none), with the secrets the owner gave this chat on a card, by their names."""
         held: dict[str, str] = await asyncio.to_thread(held_values, thread_id)
-        return await self._open(thread_id, command, confinement, cwd, background, run_id, {**self._env, **held})
+        return await self._open(thread_id, command, confinement, cwd, background, run_id, title, {**self._env, **held})
 
     async def open_pr_watch(
-        self, thread_id: str, command: str, confinement: tuple[str, ...], cwd: Path, run_id: str
+        self, thread_id: str, command: str, confinement: tuple[str, ...], cwd: Path, run_id: str, title: str
     ) -> TerminalSession:
         """Start a helper's PR watch in the receiving chat without loading per-chat secrets."""
-        return await self._open(thread_id, command, confinement, cwd, True, run_id, self._env)
+        return await self._open(thread_id, command, confinement, cwd, True, run_id, title, self._env)
 
     async def _open(
         self,
@@ -414,12 +424,13 @@ class Terminals:
         cwd: Path,
         background: bool,
         run_id: str,
+        title: str,
         env: dict[str, str],
     ) -> TerminalSession:
         # A helper can open a watch in the same chat while its parent opens a terminal.
         async with self._opening:
             session: TerminalSession = await self._start_session(
-                thread_id, command, confinement, cwd, background, run_id, env
+                thread_id, command, confinement, cwd, background, run_id, title, env
             )
         log.info(
             "terminal_opened",
@@ -439,6 +450,7 @@ class Terminals:
         cwd: Path,
         background: bool,
         run_id: str,
+        title: str,
         env: dict[str, str],
     ) -> TerminalSession:
         if background and self._watcher is None:
@@ -483,7 +495,7 @@ class Terminals:
                 os.close(follower)
         self._opened += 1
         session: TerminalSession = TerminalSession(
-            f"t{self._opened}", command, cwd, confinement, background, process, master, follower
+            f"t{self._opened}", command, cwd, confinement, background, title, process, master, follower
         )
         mine[session.id] = session
         self._follows[session.id] = asyncio.create_task(self._follow(thread_id, session))

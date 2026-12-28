@@ -940,6 +940,12 @@ struct ChatScreen: View {
         // A helper at work is drawn once, as its row under the chat (item 4407): a block of its call alone gives way.
         let atWork: HelpersAtWork = helpersAtWork(helpers, stopsAsked: stoppedHelpers)
         let underChat: Set<String> = Set(atWork.rows.map(\.runId))
+        // What the chat waits on (item 4413): the wait of the run at work, and the commands left in the background.
+        let check: WaitItem? = work.flatMap { work in
+            guard case .waiting(let step, let canEnd) = work.line, let chat else { return nil }
+            return waitCheck(step, run: work.run.id, canEnd: canEnd, asked: waitAsked(of: chat, run: work.run.id))
+        }
+        let waits: [WaitItem] = waitItems(check: check, background: view?.background ?? [])
         let blocks: [TranscriptBlock] = windowed.filter { !$0.standsUnderChat(underChat) }
         let ids: [String] = blocks.map(\.id)
         // The follow's part of the rule is `TailHold`'s: read here, every change of `pinned` would draw the screen again.
@@ -997,22 +1003,13 @@ struct ChatScreen: View {
                             TypingBubble()
                         }
                         switch work.line {
-                        case .none, .stretch: EmptyView()
+                        case .none, .stretch, .waiting: EmptyView()
                         case .modelWait(let words):
                             ModelWaitLine(words: words) {
                                 guard activeRun?.id == run.id, !stopping else { return }
                                 stopping = true
                                 model.perform(.stop(run: run.id, thread: thread))
                             }
-                        case .waiting(let waiting, let canEnd):
-                            WaitingLine(
-                                words: waiting, endsWaitOf: canEnd ? run.id : nil, detail: waitingDetail(of: chat, run: run.id),
-                                details: { panel = .inspector }, startsOpen: waitingStartsOpen,
-                                reveal: {
-                                    pinned = true
-                                    hold.letGo()
-                                    waitingReveal += 1
-                                })
                         case .fold:
                             HideStepsLine(face: workFace) { stepsShown = false }
                         case .live where flows:
@@ -1024,6 +1021,15 @@ struct ChatScreen: View {
                                 now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown,
                                 face: workFace, toggle: { stepsShown.toggle() }, wordsInSight: streaming)
                         }
+                    }
+                    if !waits.isEmpty {
+                        WaitingLine(
+                            items: waits, thread: thread, startsOpen: waitingStartsOpen,
+                            reveal: {
+                                pinned = true
+                                hold.letGo()
+                                waitingReveal += 1
+                            })
                     }
                     if !atWork.rows.isEmpty {
                         ChatHelpers(

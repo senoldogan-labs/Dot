@@ -207,11 +207,13 @@ class HelperView(FrozenModel):
 class BackgroundWork(FrozenModel):
     """Something that works for the chat with no run of it waiting: a ``helper`` let go to the background, a ``command``
     of its terminal sessions run in the background, or its ``loop`` (a repeating schedule of the chat); ``id`` is the
-    run's, the session's or the schedule's."""
+    run's, the session's or the schedule's. A command's ``title`` is the few words its model gave it, else the command
+    itself, which ``command`` holds whole (item 4413; ``None`` for the other kinds)."""
 
     kind: Literal["helper", "command", "loop"]
     id: str
     title: str
+    command: str | None = None
     started_at: float
 
 
@@ -620,7 +622,13 @@ def _background(
     """Background work, in display order: released helpers, terminal sessions, then enabled loops."""
     background: list[BackgroundWork] = list(helpers)
     background.extend(
-        BackgroundWork(kind="command", id=session.id, title=session.command, started_at=session.started_at)
+        BackgroundWork(
+            kind="command",
+            id=session.id,
+            title=session.title or session.command,
+            command=session.command,
+            started_at=session.started_at,
+        )
         for session in ctx.runtime.terminals.sessions(thread_id)
         if session.background and not session.ended
     )

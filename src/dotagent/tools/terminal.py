@@ -79,6 +79,11 @@ class OpenArgs(ToolArgs):
     title: str | None = Field(default=None, description="As shell's title.")
 
 
+def one_line(title: str | None) -> str:
+    """``title`` as the chat's page shows it, on one line; empty for none."""
+    return " ".join((title or "").split())
+
+
 def chatless_specs(specs: Iterable[ToolSpec]) -> tuple[ToolSpec, ...]:
     """Remove all background-terminal guidance where no chat would receive a command's result."""
     return tuple(_chatless(spec) for spec in specs)
@@ -203,7 +208,7 @@ async def _helper_pr_watch(args: OpenArgs, ctx: ToolContext, cwd: Path, run: Run
         while root.parent_run_id is not None:
             root = await ctx.runtime.store.get_run(root.parent_run_id)
         session: TerminalSession = await ctx.runtime.terminals.open_pr_watch(
-            root.thread_id, args.command, run_sandbox(ctx).commands, cwd, run.id
+            root.thread_id, args.command, run_sandbox(ctx).commands, cwd, run.id, one_line(args.title)
         )
         return ok(f"Registered PR watch {session.id} in the parent chat. It will be told when the watch ends.")
     raise ToolSteer(
@@ -307,7 +312,13 @@ async def _run_open(args: OpenArgs, ctx: ToolContext) -> ToolResult:
         if run.parent_run_id is not None:
             return await _helper_pr_watch(args, ctx, cwd, run)
     session: TerminalSession = await ctx.runtime.terminals.open(
-        ctx.thread_id, args.command, run_sandbox(ctx).commands, cwd, args.background, ctx.run_id
+        ctx.thread_id,
+        args.command,
+        run_sandbox(ctx).commands,
+        cwd,
+        args.background,
+        ctx.run_id,
+        one_line(args.title),
     )
     head: str = _open_header(session.id, args.command, background=args.background)
     return mark_untrusted(ok(f"{head}\n{await _read(session, _OPEN_WAIT_S, ctx)}"))

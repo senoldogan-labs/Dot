@@ -15,6 +15,19 @@ struct StepCard: View {
         let asked: String = isCommand ? entry.command : entry.args
         // A command at work shows the end of what it printed so far (item 4021), until its result brings the whole.
         let said: String = !isCommand ? stepOutput(entry) : entry.state == .running ? entry.printed : commandSaid(entry.output)
+        AskedCard(asked: asked, isCommand: isCommand, said: said, points: points)
+    }
+}
+
+/// The card itself: what was asked over what came of it, either left out when empty. A step's, and what the chat waits on
+/// (`WaitingLine`, item 4413).
+struct AskedCard: View {
+    let asked: String
+    let isCommand: Bool
+    let said: String
+    let points: Double
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !asked.isEmpty {
                 StepAsked(text: asked, isCommand: isCommand, points: points)
