@@ -833,13 +833,14 @@ class SecretRequest(FrozenModel):
         return {answer.name: answer.value for answer in self.answers}
 
 
-NotKeptReason = Literal["too_short", "too_long", "taken", "keychain"]
+NotKeptReason = Literal["too_short", "too_long", "taken", "keychain", "vault"]
 
 
 class NotKept(FrozenModel):
     """A field of a card to be kept (item 4079) that was held for its chat and not kept: its value is too short to stay
     secret under a mask or too long for the Keychain, a key of its name was saved since the card was opened, or the
-    Keychain did not take it."""
+    Keychain did not take it. ``vault``: a sign-in whose account has several saved logins, one saved since a card that
+    did not say it would replace one, or one whose notes have no room for the password it would replace (item 4378)."""
 
     name: str
     reason: NotKeptReason

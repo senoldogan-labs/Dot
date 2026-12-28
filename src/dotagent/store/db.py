@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 import aiosqlite
 from pydantic import AliasChoices, BaseModel, TypeAdapter, ValidationError
 
+from dotagent.agent.held_secrets import forget_thread_secrets, held_threads
 from dotagent.core.cron_fields import reject_random_cron as reject_random_cron
 from dotagent.core.errors import (
     InvalidValueError,
@@ -3698,6 +3699,7 @@ class Store:
         named: tuple[str, ...] = tuple(thread_ids)
         existing, candidates = await self._delete_threads_once(named)
         await self._release_images(candidates)
+        await self._release_held()
         await self._return_free_pages()
         return [thread_id for thread_id in named if thread_id in existing]
 
@@ -3894,6 +3896,15 @@ class Store:
             named + threads + named,
         )
         return await asyncio.to_thread(image_names_in, [str(row["text"]) for row in rows])
+
+    async def _release_held(self) -> None:
+        """Remove what the chats that are gone held from their cards (item 4378), whatever deleted them; one that cannot
+        be removed is logged and leaves the delete done."""
+        for thread_id in await self.chats_gone(await asyncio.to_thread(held_threads)):
+            try:
+                await asyncio.to_thread(forget_thread_secrets, thread_id)
+            except OSError as error:
+                log.warning("held_secrets_not_removed", thread_id=thread_id, error=str(error))
 
     async def _release_images(self, candidates: set[str]) -> None:
         """Remove those of ``candidates`` that no stored message or event names any more, once the delete that freed

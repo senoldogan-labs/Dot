@@ -14,6 +14,30 @@ import json
 
 from dotagent.core.types import JsonObject
 
+# How a field of a payment card is named: its number's and its code's. Read by the script below and by the fill of a
+# login typed on a card (item 4378, :func:`dotagent.browser.driver.payment_field`).
+CARD_FIELD_PATTERNS: str = r"""
+  // What a page calls the field of a card's number and of its code, in the owner's languages, with the word before the
+  // card; and the words before a card that pays for nothing: an identity card's, a driving licence's ("ajokortti").
+  const CARD_NUMBER = new RegExp(
+    "(\\p{L}*)[-_ ]?(?:card|kart[i\\u0131]?|kortti|kortin|kort|karten)[-_ ]?" +
+    "(?:#|numb|nbr|numar|numer|numm|(?:no|num|nro|nr)(?!\\p{L}))", "gu");
+  const CARD_WORDS = new RegExp(
+    "(^|[^a-z])cc[-_ ]?num|^(?:debit|credit|bank|kredi|banka|luotto|pankki)[-_ ]?(?:card|kart[i\\u0131]?|kortti)$|" +
+    "n[u\\u00fa]m[e\\u00e9]ro de (?:la )?(?:carte|tarjeta)", "u");
+  // The short names of a card's code count wherever they stand ("txtcvv", "cvcnummer", "CVCode"), but in the one word
+  // that holds one: "cvCoverLetter" (item 4156).
+  const CARD_CODE = new RegExp(
+    "cvv|cvc(?!over)|csc|cv[-_ ]code|security code|card code|g\\u00fcvenlik kodu|turvakoodi|pr\\u00fcfnummer|" +
+    "cryptogramme", "u");
+  const PAYS_NOTHING = new RegExp(
+    "^(?:id|sim|dis|post|score|flash|kela)$|(?:identity|residence|permit|insurance|health|member|membership|loyalty|" +
+    "library|student|kimlik|\\u00f6\\u011frenci|sigorta|henkil\\u00f6|ajo|kirjasto|j\\u00e4sen|asiakas|lupa|" +
+    "medlems|ausweis|versicherten)$", "u");
+  const namesCardNumber = (one) => CARD_WORDS.test(one) ||
+    Array.from(one.matchAll(CARD_NUMBER)).some((found) => !PAYS_NOTHING.test(found[1]));
+"""
+
 # The page script. ``cmd`` is the command Dot sends, written into the script as a JSON literal by :func:`page_command`.
 _SCRIPT: str = r"""
 (function (cmd) {
@@ -34,23 +58,7 @@ _SCRIPT: str = r"""
     checkbox: "checkbox", radio: "radio", button: "button", submit: "button", reset: "button", image: "button",
     file: "button", range: "slider", number: "spinbutton", search: "searchbox", color: "button"
   };
-  // What a page calls the field of a card's number and of its code, in the owner's languages, with the word before the
-  // card; and the words before a card that pays for nothing: an identity card's, a driving licence's ("ajokortti").
-  const CARD_NUMBER = new RegExp(
-    "(\\p{L}*)[-_ ]?(?:card|kart[i\\u0131]?|kortti|kortin|kort|karten)[-_ ]?" +
-    "(?:#|numb|nbr|numar|numer|numm|(?:no|num|nro|nr)(?!\\p{L}))", "gu");
-  const CARD_WORDS = new RegExp(
-    "(^|[^a-z])cc[-_ ]?num|^(?:debit|credit|bank|kredi|banka|luotto|pankki)[-_ ]?(?:card|kart[i\\u0131]?|kortti)$|" +
-    "n[u\\u00fa]m[e\\u00e9]ro de (?:la )?(?:carte|tarjeta)", "u");
-  // The short names of a card's code count wherever they stand ("txtcvv", "cvcnummer", "CVCode"), but in the one word
-  // that holds one: "cvCoverLetter" (item 4156).
-  const CARD_CODE = new RegExp(
-    "cvv|cvc(?!over)|csc|cv[-_ ]code|security code|card code|g\\u00fcvenlik kodu|turvakoodi|pr\\u00fcfnummer|" +
-    "cryptogramme", "u");
-  const PAYS_NOTHING = new RegExp(
-    "^(?:id|sim|dis|post|score|flash|kela)$|(?:identity|residence|permit|insurance|health|member|membership|loyalty|" +
-    "library|student|kimlik|\\u00f6\\u011frenci|sigorta|henkil\\u00f6|ajo|kirjasto|j\\u00e4sen|asiakas|lupa|" +
-    "medlems|ausweis|versicherten)$", "u");
+__CARD_FIELD_PATTERNS__
   const PASSWORD_WORDS = new RegExp(
     "passw|passcode|parola|[s\\u015f]ifre|salasana|kennwort|l[o\\u00f6]senord|mot de passe|contrase", "u");
   // At most `max` units of a text and no half of a character: an emoji is two units, and Dot refuses an answer that
@@ -373,9 +381,7 @@ _SCRIPT: str = r"""
 
   function cardWords(element) {
     const said = labelsOf(element, { nodes: 400 }).map((one) => clean(one, 200).toLowerCase());
-    const number = (one) => CARD_WORDS.test(one) ||
-      Array.from(one.matchAll(CARD_NUMBER)).some((found) => !PAYS_NOTHING.test(found[1]));
-    if (said.some(number)) return "cc-number";
+    if (said.some(namesCardNumber)) return "cc-number";
     // What the page says of its field comes before a guess by words: a code sent to the owner is no card's.
     const tokens = String(element.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
     if (tokens.includes("one-time-code")) return "";
@@ -682,7 +688,7 @@ _SCRIPT: str = r"""
     return JSON.stringify({ ok: false, error: clean(String(error && error.message || error), 300) });
   }
 })
-"""
+""".replace("__CARD_FIELD_PATTERNS__\n", CARD_FIELD_PATTERNS.lstrip("\n"))
 
 
 def page_command(command: JsonObject) -> str:

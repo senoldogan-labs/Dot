@@ -215,7 +215,10 @@ async def test_the_secret_reaches_the_chats_command_and_nothing_else(
     assert card["args"] == {
         "name": "DEMO_TOKEN",
         "label": "Demo API token (read)",
-        "why": "To read the visits. Make one at demo.example: Profile, then Tokens, then Create, read only.",
+        # Dot's own line first, which the run neither writes nor takes away (item 4378).
+        "why": "What you type here can be read by this chat's commands and is tied to no website.\n\n"
+        "To read the visits. Make one at demo.example: Profile, then Tokens, then Create, read only.",
+        "dots_line": "What you type here can be read by this chat's commands and is tied to no website.",
         "fields": [
             {
                 "name": "DEMO_TOKEN",

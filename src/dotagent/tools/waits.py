@@ -504,7 +504,7 @@ def build_wait_tools() -> tuple[RegisteredTool, ...]:
                 "is there. Use it instead of sleep and a check. A command that changes or fetches anything is "
                 "refused, and so is a bare timer (sleep N; echo ok): wait on a real condition or do not wait. On "
                 "Dot's own loop and the Claude plan, the owner's message ends it; if the owner ends it, treat the "
-                "condition as met and go on."
+                "condition as met and go on. First do what the user asked in a message."
             ),
             args_model=WaitArgs,
             modes=ACTING_MODES,

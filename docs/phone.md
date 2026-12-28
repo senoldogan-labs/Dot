@@ -199,11 +199,15 @@ stays on the Mac, as reading a saved password does: both are in Dot Pair.
 A secret card has one switch, **Keep for later**, off (item 4079): on, the answer says `keep`, and the Mac keeps the
 value in its Keychain for later chats. A card shows it only when the Mac says how long a value may be
 (`keep_max_chars`); it says so when one of its names is kept already, and a longer value turns it off. A value the Mac
-did not keep (`not_kept`: `too_short`, `too_long`, `taken` or `keychain`) is still the chat's for 24 hours, which the
+did not keep (`not_kept`: `too_short`, `too_long`, `taken`, `keychain` or `vault`) is still the chat's for 24 hours, which the
 chat says once with why. The kept keys stand under the
 vault's groups, in **Keys**: the label, the name and when a chat was last given it; a tap or a swipe offers **Delete
 key**, after a confirmation. They are listed and deleted through `GET /api/vault/keys` and
 `DELETE /api/vault/keys/{id}`, which give no value; a Mac before the item has no such route, and the section is left out.
+A card for a website's login (item 4378, `args.sign_in`) is drawn as a sign-in card of its own: its title names the
+site, the username shows as typed and the password does not, no field has a command's name, the line under them says
+that Dot types them into the site itself, and it has no **Send as a message**. **Keep for later** puts it in the vault's
+passwords, not in **Keys**.
 Its **AI services** (item 2054) starts with **Default model**, the model a task takes when it names none, chosen with
 the chats' picker (item 3856, `POST /api/models/main`), then lists each model provider with
 the state of its key (connected with its last four characters, none, refused at its last check) and adds, replaces,
