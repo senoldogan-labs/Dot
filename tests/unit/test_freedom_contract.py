@@ -422,7 +422,10 @@ class World:
             safari=_safari(),
             terminals=_Terminals(),
             store=SimpleNamespace(
-                get_schedule=_schedule, line_ever_tainted=_read_no_page, opened_by=_opened_by_the_owner
+                get_schedule=_schedule,
+                line_ever_tainted=_read_no_page,
+                opened_by=_opened_by_the_owner,
+                events_of_kind=_no_events,
             ),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),
             schedule_zone=ZoneInfo("UTC"),
@@ -451,6 +454,10 @@ class World:
 async def _schedule(schedule_id: str) -> Any:
     # A repeating schedule, as a real record is: schedule_change reads its cron before it asks (item 2657).
     return SimpleNamespace(id=schedule_id, name="Morning brief", cron="0 8 * * *", enabled=True, options=UNSET_OPTIONS)
+
+
+async def _no_events(_run_id: str, _kind: str, _limit: int) -> list[Any]:
+    return []
 
 
 async def _opened_by_the_owner(_thread_id: str) -> str:

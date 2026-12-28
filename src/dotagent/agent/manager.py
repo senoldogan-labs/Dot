@@ -360,6 +360,8 @@ _ON_THE_WAY_KEPT: int = 1000
 # The source of the run that tells the lead's chat that a work order it gave came back while no run of it worked
 # (item 1075): its goal is Dot's note, and it reads the agent's answer first.
 WORK_ORDER_SOURCE: str = "work_order"
+# In a run's ``run_queued``: the run whose card's answer started it (item 4382).
+ANSWERS_RUN: str = "answers_run"
 # How often the daemon stores the ends the store refused and looks for the runs of dotx commands that died
 # (:meth:`RunManager.watch_commands`).
 COMMAND_CHECK_S: float = 30.0
@@ -6373,6 +6375,7 @@ class RunManager:
                 picks=NO_PICKS,
                 owner_words=(*asked.owner_words, *typed_words(said)),
                 goes_on=said == "",
+                answers_run=asked.id,
             ),
             asked.agent_id,
         )
@@ -6506,6 +6509,7 @@ class RunManager:
                 carried=() if vouches else tuple(dict.fromkeys((asked.id, newest.id))),
                 picks=NO_PICKS,
                 owner_words=(*asked.owner_words, *answer_words(stored_options(question.args), answer)),
+                answers_run=asked.id,
             ),
             # As the agent the run that asked ran as, within its bounds, as a resumed run is.
             asked.agent_id,
@@ -6599,6 +6603,7 @@ class RunManager:
                 spoken=await self._marked_spoken(asked.id),
                 unattended=await self._works_unattended(asked),
                 goes_on=True,
+                answers_run=asked.id,
             ),
             asked.agent_id,
         )
@@ -6747,14 +6752,17 @@ class RunManager:
 
     async def _cards_of_task(self, old: RunRecord) -> list[ApprovalRecord]:
         """The open questions and secret cards of the task of ``old`` (item 4382): its own, and those of the runs it was
-        resumed from, as when a second restart cut it off. Told by the link each resume keeps, not by the goal: two
-        firings of a schedule, or two messages of the same words, are no one task."""
+        resumed from or whose card's answer started it. Told by the link each keeps, not by the goal: two firings of a
+        schedule, or two messages of the same words, are no one task."""
         store: Store = self._runtime.store
         task: set[str] = {old.id}
         origin: JsonValue = old.id
         while isinstance(origin, str) and len(task) <= RESUMES_FOLLOWED:
             resumed: EventRecord | None = await store.last_event(origin, RESUMED_EVENT)
-            origin = None if resumed is None else resumed.data.get("from_run_id")
+            queued: EventRecord | None = await store.last_event(origin, "run_queued")
+            origin = (None if resumed is None else resumed.data.get("from_run_id")) or (
+                None if queued is None else queued.data.get(ANSWERS_RUN)
+            )
             if isinstance(origin, str):
                 task.add(origin)
         return [
@@ -7621,6 +7629,7 @@ class RunManager:
                     "opening_from_outside": opening.tainted,
                     # The phone draws a run it heard of here before it has read the run's record.
                     "goes_on": opening.goes_on,
+                    **({} if opening.answers_run is None else {ANSWERS_RUN: opening.answers_run}),
                     "models": {"steps": model_ref},
                 },
                 True,

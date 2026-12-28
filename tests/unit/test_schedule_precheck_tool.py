@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from dotagent.core.errors import PrecheckError, ToolInputError
 from dotagent.policy.engine import rule_fits
 from dotagent.scheduler.plans import UNSET_OPTIONS
-from dotagent.store.models import Behavior, RuleRecord, ScheduleCommand
+from dotagent.store.models import Behavior, EventRecord, RuleRecord, ScheduleCommand
 from dotagent.tools.schedule import ChangeArgs, CreateArgs, _change_tool, _create_tool, edited_plan, watch_edit
 
 GOAL: str = "Tell me when the price falls below 90."
@@ -119,6 +119,9 @@ class _Store:
         assert schedule_id == self.record.id
         return self.record
 
+    async def events_of_kind(self, _run_id: str, _kind: str, _limit: int) -> list[EventRecord]:
+        return []
+
 
 def _ctx(tmp_path: Path, record: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """The context a card is prepared in: a checks folder of its own, holding ``CHECK`` as an executable file."""
@@ -138,6 +141,7 @@ def _ctx(tmp_path: Path, record: SimpleNamespace, monkeypatch: pytest.MonkeyPatc
             approvals=SimpleNamespace(free=False),
         ),
         approvals="ask",
+        run_id="run_test",
         workspace=tmp_path,
     )
 
