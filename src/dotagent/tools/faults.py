@@ -2,12 +2,15 @@
 look (:mod:`dotagent.repair.look`) counts it in the book of problems, with the runs that met the same, and tells the
 owner. Nothing leaves the Mac, and nothing is changed: it is a line of the run's own record."""
 
+import asyncio
 from typing import Literal
 
 from pydantic import Field
 
+from dotagent.core.text import redact_known
 from dotagent.policy.types import ActionInfo
 from dotagent.repair.problems import FAULT_EVENT
+from dotagent.secrets import known_secrets
 from dotagent.tools.base import ALL_MODES, RegisteredTool, ToolArgs, ToolResult, make_tool, ok
 from dotagent.tools.context import ToolContext, read_outside
 
@@ -43,13 +46,16 @@ async def _run(args: ReportFaultArgs, ctx: ToolContext) -> ToolResult:
     # Only a tool's own name goes into the problem's title: the title is told by a push, and what a page wrote may stand
     # behind any other word (item 983).
     known: bool = args.part in ctx.runtime.registry.tools
+    # Masked as the call's own arguments are in its event: this is a second copy of the model's words.
+    held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+    what: str = args.what if known else f"{args.part}: {args.what}"
     await ctx.runtime.bus.emit(
         ctx.run_id,
         FAULT_EVENT,
         {
             "part": args.part if known else "Dot",
             "how": args.how,
-            "what": args.what if known else f"{args.part}: {args.what}",
+            "what": redact_known(what, held),
             "outside": await read_outside(ctx),
         },
         True,

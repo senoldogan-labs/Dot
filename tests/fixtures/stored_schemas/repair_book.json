@@ -102,7 +102,9 @@
         "tool_error",
         "stall",
         "harness",
-        "daemon"
+        "daemon",
+        "reported",
+        "symptom"
       ],
       "type": "string"
     },

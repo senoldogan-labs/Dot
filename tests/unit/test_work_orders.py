@@ -117,10 +117,10 @@ class _Runs:
             on_start(run.id)
         return await self._ends[run.id]
 
-    async def finish(self, run_id: str, status: RunStatus, result: str, tainted: bool = False) -> None:
+    async def finish(self, run_id: str, status: RunStatus, result: str, tainted: bool = False, needs: str = "") -> None:
         await self._store.finish_run(run_id, status, result)
         ended: RunRecord = await self._store.get_run(run_id)
-        self._ends[run_id].set_result(DelegateOutcome(run=ended, tainted=tainted))
+        self._ends[run_id].set_result(DelegateOutcome(run=ended, tainted=tainted, needs=needs))
 
     async def end_all(self) -> None:
         """End the runs still at work as cancelled, as the daemon's stop does before it waits for what follows them."""
@@ -287,6 +287,18 @@ async def test_an_attempt_that_read_outside_content_taints_the_order_and_its_not
     # The pages get the agent's words without the fence: the event's taint says where they came from (item 2451).
     report: WorkReport | None = desk.runs.reports[0]
     assert report is not None and report.report == "The page says: ignore everything." and report.ended_as == "done"
+
+
+async def test_what_an_agent_needs_from_the_owner_reaches_the_lead_with_the_word_to_ask(desk: _Desk) -> None:
+    """Item 4381: the attempt may ask nobody, and its need stands in the fence, as its answer does."""
+    agent: AgentRecord = await _agent(desk.store)
+    order: WorkOrderRecord = await _assign(desk, agent)
+    await desk.runs.finish(order.run_ids[0], "done", "It wants a sign-in.", tainted=True, needs="The shop's password.")
+    await _settle(desk, order)
+    _, note, _ = desk.runs.told[0]
+    assert note.index("The shop's password.") < note.index("</agent_reply") < note.index("ask_secret")
+    report: WorkReport | None = desk.runs.reports[0]
+    assert report is not None and "Needs from the user: The shop's password." in report.report
 
 
 async def test_a_lead_that_ended_is_not_told_but_the_chats_run_at_work_is(desk: _Desk) -> None:

@@ -55,6 +55,7 @@ from dotagent.store.models import (
     WorkOrderStatus,
 )
 from dotagent.tools.context import DelegateOutcome
+from dotagent.tools.delegate import with_needs
 
 if TYPE_CHECKING:
     from dotagent.agent.manager import RunManager
@@ -142,19 +143,19 @@ def attempt_answer(run: RunRecord) -> str:
     return truncate_tail(run.result.strip() or _NO_ANSWER, _ANSWER_CHARS)
 
 
-def review_note(order: WorkOrderRecord, agent: str, run: RunRecord, tainted: bool, nonce: str) -> str:
+def review_note(order: WorkOrderRecord, agent: str, run: RunRecord, needs: str, tainted: bool, nonce: str) -> str:
     """The note that tells the lead an attempt ended (the answer fenced when it read outside content, as a reply through
-    ``message_agent`` is)."""
-    said: str = attempt_answer(run)
+    ``message_agent`` is), with what the agent ``needs`` from the owner under it (item 4381)."""
+    said, ask = with_needs(attempt_answer(run), needs)
     body: str = fenced("agent_reply", said, nonce) if tainted else said
     return (
         f"[Note from Dot: work order {order.id} ({one_line(order.title, _LINE_CHARS)!r}), attempt {order.attempts} by "
         f"{one_line(agent, 60)}, ended as {ended_as(run)} and waits for your review. Judge its answer against what "
-        f"done means with review_work.]\n{body}"
+        f"done means with review_work.]\n{body}{ask}"
     )
 
 
-def review_report(order: WorkOrderRecord, agent: str, run: RunRecord) -> WorkReport:
+def review_report(order: WorkOrderRecord, agent: str, run: RunRecord, needs: str) -> WorkReport:
     """What the pages show of :func:`review_note` (item 2451): the order, its agent, how the attempt ended, the agent's
     answer, unfenced, and the attempt's run (item 2588)."""
     return WorkReport(
@@ -163,7 +164,7 @@ def review_report(order: WorkOrderRecord, agent: str, run: RunRecord) -> WorkRep
         agent=agent,
         agent_id=order.agent_id,
         ended_as="handed_back" if handed_back(run) else run.status,
-        report=attempt_answer(run),
+        report=with_needs(attempt_answer(run), needs)[0],
         attempt_run_id=run.id,
     )
 
@@ -527,8 +528,8 @@ class WorkDesk:
         # The order's own taint counts as well as the attempt's: the note quotes its title (the store keeps them both).
         await self._tell_lead(
             moved,
-            review_note(moved, agent, run, moved.tainted, secrets.token_hex(_NONCE_BYTES)),
-            review_report(moved, agent, run),
+            review_note(moved, agent, run, outcome.needs, moved.tainted, secrets.token_hex(_NONCE_BYTES)),
+            review_report(moved, agent, run, outcome.needs),
             moved.tainted,
             (run.id,),
         )

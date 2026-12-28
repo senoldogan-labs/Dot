@@ -306,7 +306,7 @@ def symptom_sightings(run: RunRecord, events: Sequence[EventRecord]) -> list[Sig
     at: float = run.finished_at if run.finished_at is not None else run.created_at
     return [
         Sighting(kind="symptom", words=words, evidence=f"{run.id}: {here}", at=at)
-        for words, here in symptoms(events, run.result)
+        for words, here in symptoms(events, run.result, run.parent_run_id is not None)
     ]
 
 
@@ -345,11 +345,11 @@ async def sightings_since(store: Store, since: float, log_file: Path) -> list[Si
     ``log_file`` (none when there is no such file)."""
     seen: list[Sighting] = []
     for run in await store.runs_finished_since(since):
-        kinds: tuple[str, ...] = ("stall", FAULT_EVENT, *SYMPTOM_EVENTS)
-        events: list[EventRecord] = await store.events_of_kinds(run.id, kinds, EVENTS_READ)
+        events: list[EventRecord] = await store.events_of_kinds(run.id, ("tool_result", "stall"), EVENTS_READ)
         seen.extend(run_sightings(run.id, events))
-        seen.extend(fault_sightings(run.id, events))
-        seen.extend(symptom_sightings(run, events))
+        # Read apart, so that these push no tool's error out of what is read of a long run.
+        seen.extend(fault_sightings(run.id, await store.events_of_kinds(run.id, (FAULT_EVENT,), EVENTS_READ)))
+        seen.extend(symptom_sightings(run, await store.events_of_kinds(run.id, SYMPTOM_EVENTS, EVENTS_READ)))
     seen.extend(await asyncio.to_thread(_log_file_sightings, log_file, since))
     return seen
 
