@@ -34,11 +34,11 @@ from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.mcp.signin import CALLBACK_PATH
 from dotagent.server.callback_page import page_style
-from dotagent.server.links import API_ROOT
 from dotagent.server.phone_routes import PHONE_ROUTES, PhoneAccess, main_token_path, matched_phone_route
 from dotagent.server.phones import PairedPhones
 from dotagent.server.unchanged import KEPT, answered_unchanged
 
+API_ROOT: str = "/api"
 API_PREFIX: str = f"{API_ROOT}/"
 PROOF_PATH: str = f"{API_ROOT}/proof"
 PAIR_PATH: str = f"{API_ROOT}/phone/pair"

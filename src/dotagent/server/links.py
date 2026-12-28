@@ -1,5 +1,7 @@
 """Where the server is."""
 
+# As the guard's, which is not imported here: it loads most of the daemon, and the watchdog looks every minute (item
+# 4392).
 API_ROOT: str = "/api"
 
 
