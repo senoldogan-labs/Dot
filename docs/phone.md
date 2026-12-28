@@ -415,7 +415,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    hook's code reviews, the helpers' chats and the work sent to a bot are in no list, items 2464 and 2718, but a helper's or a bot's work while it waits on the owner; a code review asks nobody, item 2761), which marks it only while it waits on the owner, and a tap on a bot opens its main chat
    (item 2609: `home` of `GET /api/agents`, the chat the Mac keeps as the bot's one chat, item 2608; before the agents
    are read, its latest such chat, item 1912), and holds it: a newer chat of the bot shows only in the list, Dot's own
-   work in a section of its own at the end, item 1923. A bot on a Mac that keeps main chats has no New chat: **Start
+   work in a section of its own at the end, item 1923. The chat of a bot on a Mac that keeps main chats offers no New chat: **Start
    fresh** in its chat's ⋯ menu and in its profile's Chats (`POST /api/agents/{id}/fresh`) leaves its main chat for an
    empty chat in place, whose first message starts the bot's new main chat; the old chat stays in its chats, the search
    and its link, and nothing is deleted. A Mac from before item 2608, which names no main chat, opens its latest chat as
