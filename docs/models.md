@@ -582,7 +582,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   goes at the standard speed and its answer says so, through the `claude` program you
   installed and signed in to (run `claude` once in Terminal and sign in). No key: Dot takes every API key out of the
   program's environment, so the plan is billed and nothing else; it also takes out your `CLAUDE_CODE_EFFORT_LEVEL` and
-  `CLAUDE_CODE_DISABLE_THINKING`, which would override the run's level and hide its thinking, and switches the program's
+  `CLAUDE_CODE_DISABLE_THINKING`, which would override the run's level and turn its model's thinking off, and switches the program's
   own auto memory off (item 4097). The menu lists the models once the program is found
   (`[providers.claude_code] command`, `claude` on your login PATH) and an account is signed in, which Dot reads from
   `~/.claude.json` (the address and the organisation, no secret: Dot never reads Claude Code's credentials nor its

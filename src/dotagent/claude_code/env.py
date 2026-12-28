@@ -19,7 +19,7 @@ _PROGRAM_ENV: dict[str, str] = {
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
 }
 # The owner's own settings of the program that would take the place of what Dot's run chose (item 4097): the first
-# outranks ``--effort``, the second turns off the thinking Dot shows.
+# outranks ``--effort``, the second turns the model's thinking off.
 _OVERRIDES: frozenset[str] = frozenset({"CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_DISABLE_THINKING"})
 
 
