@@ -131,7 +131,7 @@ struct BotProfile: View {
                                 .accessibilityIdentifier("profile.resume")
                         }
                     } label: {
-                        Image(systemName: "ellipsis")
+                        Image(pen: "ellipsis")
                     }
                     .disabled(pausing)
                     .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))

@@ -396,7 +396,7 @@ struct ComposerAttachmentChip: View {
             picture
                 .overlay(alignment: .topTrailing) {
                     Button(action: remove) {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(pen: "xmark.circle.fill")
                             .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
                             .frame(width: Metric.hit, height: Metric.hit)
                     }
@@ -458,7 +458,7 @@ struct ComposerAttachmentChip: View {
                 Text(verbatim: attachment.size).textRole(.label).foregroundStyle(Tone.secondary)
             }
             Button(action: remove) {
-                Image(systemName: "xmark.circle.fill").foregroundStyle(Tone.secondary).frame(width: Metric.hit, height: Metric.hit)
+                Image(pen: "xmark.circle.fill").foregroundStyle(Tone.secondary).frame(width: Metric.hit, height: Metric.hit)
             }
             .accessibilityLabel(String(localized: "Remove \(attachment.name)", comment: "VoiceOver: removes an attachment from the message"))
         }

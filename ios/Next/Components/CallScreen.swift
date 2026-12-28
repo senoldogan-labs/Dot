@@ -106,7 +106,7 @@ struct CallScreen: View {
 
     private var gear: some View {
         Button { settingsOpen = true } label: {
-            AppGlyph(name: "gearshape", size: 22, font: .system(.title3, weight: .semibold))
+            AppGlyph(name: "gearshape", size: 22)
                 .foregroundStyle(Tone.text)
                 .frame(width: 44, height: 44)
                 .interactiveGlass(in: Circle())
@@ -208,7 +208,7 @@ private struct CallButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: Space.xs) {
-                AppGlyph(name: systemImage, size: 26, font: .system(.title2, weight: .semibold))
+                AppGlyph(name: systemImage, size: 26)
                     .foregroundStyle(isEnabled ? ink : Tone.tertiary)
                     .contentTransition(.opacity)
                     .frame(width: 72, height: 72)

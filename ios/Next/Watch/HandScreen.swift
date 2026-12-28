@@ -260,7 +260,7 @@ struct HandScreen<Picture: View, Notices: View, Actions: View, Choices: View, Ta
             }
             choices()
         } label: {
-            Image(systemName: "ellipsis")
+            Image(pen: "ellipsis")
                 .font(.system(.body, weight: .medium))
                 .foregroundStyle(Tone.text)
                 .frame(width: Metric.hit, height: Metric.hit)

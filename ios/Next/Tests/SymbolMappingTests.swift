@@ -5,17 +5,16 @@ import XCTest
 
 @testable import DotNext
 
-/// The icon mapping's contract (item 3067, from item 3066's table): every system symbol name the iPhone interface
-/// writes is listed in `AppSymbol.table`, either as Dot's own icon or as a system symbol kept by design, so a new
-/// symbol cannot slip in unmapped. The test reads the app's sources the way the string catalog test reads the
-/// catalog: by path from this file, which is where the sources are in the checkout the tests run from.
+/// The icon table's contract (items 3067 and 4361): every symbol name the iPhone interface writes is listed in
+/// `AppSymbol.table`, so that no icon is drawn by another pen. The test reads the app's sources the way the string catalog
+/// test reads the catalog: by path from this file, which is where the sources are in the checkout the tests run from.
 final class SymbolMappingTests: XCTestCase {
-    /// Every `systemName:`/`systemImage:` string literal in `ios/Next` outside the tests, and every literal handed
+    /// Every `systemName:`/`systemImage:`/`pen:` string literal in `ios/Next` outside the tests, and every literal handed
     /// to `Symbol(name:)`/`AppGlyph(name:)`, is in the table.
     func testEverySymbolLiteralInTheAppIsMapped() throws {
         let next: URL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let patterns: [String] = [
-            #"(?:systemName|systemImage):\s*"([^"]+)""#,
+            #"(?:systemName|systemImage|pen):\s*"([^"]+)""#,
             #"Symbol\(name:\s*"([^"]+)""#,
             #"AppGlyph\(name:\s*"([^"]+)""#,
         ]
@@ -41,34 +40,16 @@ final class SymbolMappingTests: XCTestCase {
         XCTAssertEqual(unmapped, [], "symbol names the AppSymbol table does not list:\n" + unmapped.joined(separator: "\n"))
     }
 
-    /// The names the sample sheet shows per context are mapped too, and every name the table keeps as a system
-    /// symbol is one the system actually has, so a kept glyph never draws as nothing.
-    func testTheTableKeepsOnlyRealSystemSymbols() {
+    /// The names the sample sheet shows per context are listed too, and every icon of the set is a symbol the app can draw
+    /// at a font's size.
+    func testEveryIconIsThere() {
         for context in SymbolContext.allCases {
             for name in context.symbols {
                 XCTAssertNotNil(AppSymbol.of(name), "\(context): \(name) is not in the AppSymbol table")
             }
         }
-        for (name, symbol) in AppSymbol.table where symbol == .keepSF {
-            XCTAssertNotNil(UIImage(systemName: name), "\(name) is kept as a system symbol but does not exist")
-        }
-    }
-
-    /// A native menu or swipe item draws the plain Dot icon only where the mapping needs no rotation and no badge
-    /// dot; those mappings, the kept system symbols and an unlisted name keep the system symbol in menus.
-    func testMenuItemsKeepTheSystemSymbolWhereTheIconNeedsRotationOrABadge() {
-        XCTAssertEqual(AppSymbol.menuIcon("square.and.pencil"), .squarePen)
-        for name in ["arrow.down", "arrow.up.right", "chevron.up", "bell.badge", "trash", "not.a.symbol"] {
-            XCTAssertNil(AppSymbol.menuIcon(name), "\(name) should keep its system symbol in a menu")
-        }
-    }
-
-    /// Item 3618: bell, gearshape, clock and paintbrush draw as the outline system symbols, not Dot's filled
-    /// icons, so a settings row's glyphs all read at one weight; menus keep them too.
-    func testTheFourSettingsGlyphsKeepTheOutlineSystemSymbol() {
-        for name in ["bell", "gearshape", "clock", "paintbrush"] {
-            XCTAssertEqual(AppSymbol.of(name), .keepSF, "\(name) should keep its outline system symbol")
-            XCTAssertNil(AppSymbol.menuIcon(name), "\(name) should keep its system symbol in a menu")
+        for icon in DotIcon.allCases {
+            XCTAssertEqual(icon.picture(UIImage.SymbolConfiguration(pointSize: 17))?.isSymbolImage, true, icon.rawValue)
         }
     }
 

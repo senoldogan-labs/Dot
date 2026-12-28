@@ -3,14 +3,27 @@ import Intents
 import OSLog
 import UserNotifications
 
-/// Dot's face on a notification, where iOS puts the picture of who writes (item 4344), with the app's icon small beside it.
+/// Dot's face on a notification, where iOS puts the picture of who writes (item 4344), with the app's icon small beside it:
+/// the face of the app icon the owner chose (item 4361).
 /// The words stay as they are: the title stands where a sender's name does.
 enum NoticeFace {
     private static let log: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "notice")
 
+    /// What the app and the extension that dresses a push both read.
+    private static var shared: UserDefaults? { UserDefaults(suiteName: "group.dev.dotagent.phone.next") }
+    private static let key: String = "noticeFace"
+
+    /// The app says which of its icons it wears, by the name of its picture here.
+    static func wear(_ icon: String) { shared?.set(icon, forKey: key) }
+
+    /// The picture's file; the app's own icon's until the app has said another.
+    static var file: URL? {
+        Bundle.main.url(forResource: "DotNotice-\(shared?.string(forKey: key) ?? "minimal")", withExtension: "png")
+    }
+
     /// `content` as a message of Dot's; as it came when iOS does not take it so, as a notice counts for more than its look.
     static func dressed(_ content: UNNotificationContent) async -> UNNotificationContent {
-        guard let url: URL = Bundle.main.url(forResource: "DotNotice", withExtension: "png"), let picture: Data = try? Data(contentsOf: url) else {
+        guard let url: URL = file, let picture: Data = try? Data(contentsOf: url) else {
             log.error("Dot's face is not in the bundle")
             return content
         }

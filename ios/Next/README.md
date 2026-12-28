@@ -401,8 +401,8 @@ waits for that file before each capture. To look at one scene, the screen a chan
 ## The icon
 
 `Resources/Assets.xcassets/AppIcon.appiconset` holds the default icon (item 2970): a cream hexagon face on graphite, one
-1024 px picture that iOS draws in every look. `AppIcon-Plush.appiconset` holds the second, a plush face on brown,
-compiled as an alternate icon (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` in `project.yml`); Settings › Appearance
-› App icon switches between them with `setAlternateIconName`, as the web's Appearance does for a browser. The two
+1024 px picture that iOS draws in every look. `AppIcon-Mascot.appiconset` holds the mascot on cream and
+`AppIcon-Plush.appiconset` a plush face on brown, compiled as alternate icons (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` in `project.yml`); Settings › Appearance
+› App icon switches between them with `setAlternateIconName`, and Dot's notifications wear the chosen one's face. The
 1024 px pictures are the masters of every size of the icon: `uv run python scripts/render_icons.py` draws the web's
-and the `AppIconPreview-*` pictures the Settings cards show.
+tab icon, the `AppIconPreview-*` pictures the Settings cards show and the `DotNotice-*` faces of the notifications.

@@ -22,7 +22,7 @@ struct VoiceRecorderBar: View {
                 .accessibilityIdentifier("recorder.heard")
             HStack(spacing: Space.xs) {
                 Button(action: cancel) {
-                    Image(systemName: "xmark").font(.system(.body, weight: .medium)).foregroundStyle(Tone.text)
+                    Image(pen: "xmark").font(.system(.body, weight: .medium)).foregroundStyle(Tone.text)
                         .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -43,7 +43,7 @@ struct VoiceRecorderBar: View {
                         if transcribing {
                             ProgressView().controlSize(.small).tint(Tone.onAction)
                         } else {
-                            Image(systemName: "checkmark").font(.system(.callout, weight: .semibold)).foregroundStyle(Tone.onAction)
+                            Image(pen: "checkmark").font(.system(.callout, weight: .semibold)).foregroundStyle(Tone.onAction)
                         }
                     }
                     .frame(width: Metric.sendDisc, height: Metric.sendDisc)

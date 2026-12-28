@@ -7942,13 +7942,13 @@
         }
       }
     },
-    "Disclosure · semibold": {
-      "comment": "Symbol sample sheet: a context and the symbol weight used there",
+    "Disclosure": {
+      "comment": "Symbol sample sheet: where the symbols stand",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Açılır ok · yarı kalın"
+            "value": "Açılır ok"
           }
         }
       }
@@ -10165,14 +10165,13 @@
         }
       }
     },
-    "Empty states · regular": {
-      "comment": "Symbol sample sheet: a context and the symbol weight used there",
-      "extractionState": "manual",
+    "Empty states": {
+      "comment": "Symbol sample sheet: where the symbols stand",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Boş durumlar · normal"
+            "value": "Boş durumlar"
           }
         }
       }
@@ -13941,17 +13940,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Liste satırları"
-          }
-        }
-      }
-    },
-    "List rows · regular": {
-      "comment": "Symbol sample sheet: a context and the symbol weight used there",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liste satırları · normal"
           }
         }
       }
@@ -24637,17 +24625,6 @@
         }
       }
     },
-    "Status · semibold": {
-      "comment": "Symbol sample sheet: a context and the symbol weight used there",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Durum · yarı kalın"
-          }
-        }
-      }
-    },
     "Steps": {
       "comment": "Chat settings section: a task's steps in a chat\nInspector cost row: how many times Dot went back to the model",
       "localizations": {
@@ -25254,13 +25231,13 @@
         }
       }
     },
-    "Tab bar · regular": {
-      "comment": "Symbol sample sheet: a context and the symbol weight used there",
+    "Tab bar": {
+      "comment": "Symbol sample sheet: where the symbols stand",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sekme çubuğu · normal"
+            "value": "Sekme çubuğu"
           }
         }
       }
@@ -26861,13 +26838,35 @@
         }
       }
     },
-    "The icon of Dot Next on this iPhone's Home Screen.": {
+    "On this iPhone's Home Screen, and the face on Dot's notifications.": {
       "comment": "Appearance: footer of the app icon choice",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot Next'in bu iPhone'un ana ekranındaki simgesi."
+            "value": "Bu iPhone'un ana ekranında durur, Dot'un bildirimlerinde de onun yüzü görünür."
+          }
+        }
+      }
+    },
+    "Mascot": {
+      "comment": "App icon choice: Dot's mascot, a small plush figure in a blue hood",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maskot"
+          }
+        }
+      }
+    },
+    "Icons on this iPhone": {
+      "comment": "Licences section: whose work the app's icons are drawn from",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone'daki simgeler"
           }
         }
       }
@@ -28530,13 +28529,13 @@
         }
       }
     },
-    "Toast and notice · medium": {
-      "comment": "Symbol sample sheet: a context and the symbol weight used there",
+    "Toast and notice": {
+      "comment": "Symbol sample sheet: where the symbols stand",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bildirim ve uyarı · orta"
+            "value": "Bildirim ve uyarı"
           }
         }
       }
@@ -28607,13 +28606,13 @@
         }
       }
     },
-    "Toolbar and composer · semibold": {
-      "comment": "Symbol sample sheet: a context and the symbol weight used there",
+    "Toolbar and composer": {
+      "comment": "Symbol sample sheet: where the symbols stand",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Araç çubuğu ve yazma alanı · yarı kalın"
+            "value": "Araç çubuğu ve yazma alanı"
           }
         }
       }
@@ -30883,13 +30882,13 @@
         }
       }
     },
-    "Work log · medium": {
-      "comment": "Symbol sample sheet: a context and the symbol weight used there",
+    "Work log": {
+      "comment": "Symbol sample sheet: where the symbols stand",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İş günlüğü · orta"
+            "value": "İş günlüğü"
           }
         }
       }

@@ -156,7 +156,7 @@ struct QuoteCard: View {
             .frame(minHeight: Metric.hit)
             .overlay(alignment: .topTrailing) {
                 Button(action: remove) {
-                    Image(systemName: "xmark")
+                    Image(pen: "xmark")
                         .font(.system(size: cross * 0.46, weight: .bold)).foregroundStyle(Tone.text)
                         .frame(width: cross, height: cross)
                         .background(Tone.text.opacity(0.12), in: Circle())

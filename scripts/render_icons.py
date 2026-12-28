@@ -1,10 +1,12 @@
 """Render Dot's app icon (item 2970) into the files that carry it.
 
-The app icon is a picture, not a drawing: two 1024 px masters in the iPhone app's asset catalogue, the default
-(``AppIcon.appiconset``, the cream hexagon face on graphite) and the one Settings › Appearance › App icon offers beside
-it (``AppIcon-Plush.appiconset``, the plush face on brown). ``sips`` scales them to the sizes a place asks for: the tab
-icon of a sign-in's page (``server/assets/icons/favicon-64.png``) and the two pictures the iPhone's Settings shows
-(``AppIconPreview-*.imageset``). Every file is cut to a palette of at most 256 colours, which keeps it small.
+The app icon is a picture, not a drawing: three 1024 px masters in the iPhone app's asset catalogue, the default
+(``AppIcon.appiconset``, the cream hexagon face on graphite) and the two Settings › Appearance › App icon offers beside
+it (``AppIcon-Mascot.appiconset``, the mascot on cream, and ``AppIcon-Plush.appiconset``, the plush face on brown).
+``sips`` scales them to the sizes a place asks for: the tab icon of a sign-in's page
+(``server/assets/icons/favicon-64.png``), the pictures the iPhone's Settings shows (``AppIconPreview-*.imageset``) and
+the faces of Dot's notifications (``ios/Shared/DotNotice-*.png``). Every file is cut to a palette of at most 256
+colours, which keeps it small.
 
 Run it on a Mac after a change of a master, from the repository: ``uv run python scripts/render_icons.py``."""
 
@@ -17,17 +19,21 @@ REPO: Path = Path(__file__).resolve().parents[1]
 ASSETS: Path = REPO / "ios" / "Next" / "Resources" / "Assets.xcassets"
 TAB: Path = REPO / "src" / "dotagent" / "server" / "assets" / "icons" / "favicon-64.png"
 TAB_PX: int = 64
-# The two masters, by the id the iPhone's Settings name them with.
+# The masters, by the id the iPhone's Settings name them with.
 MASTERS: dict[str, Path] = {
     "minimal": ASSETS / "AppIcon.appiconset" / "icon-1024.png",
+    "mascot": ASSETS / "AppIcon-Mascot.appiconset" / "icon-1024.png",
     "plush": ASSETS / "AppIcon-Plush.appiconset" / "icon-1024.png",
 }
 # The picture of each choice in the iPhone's Settings: 60 points at 3x.
 PREVIEW_PX: int = 180
 PREVIEW_SETS: dict[str, Path] = {
     "minimal": ASSETS / "AppIconPreview-Minimal.imageset" / "app-icon-minimal.png",
+    "mascot": ASSETS / "AppIconPreview-Mascot.imageset" / "app-icon-mascot.png",
     "plush": ASSETS / "AppIconPreview-Plush.imageset" / "app-icon-plush.png",
 }
+NOTICES: Path = REPO / "ios" / "Shared"
+NOTICE_PX: int = 256
 PALETTE_COLOURS: int = 256
 
 
@@ -56,10 +62,11 @@ def palette(picture: Image.Image, colours: int) -> Image.Image:
 
 
 def app_icons() -> None:
-    """Every file of the app icon, from the two masters."""
+    """Every file of the app icon, from the masters."""
     scaled(MASTERS["minimal"], TAB, TAB_PX)
     for choice, master in MASTERS.items():
         scaled(master, PREVIEW_SETS[choice], PREVIEW_PX)
+        scaled(master, NOTICES / f"DotNotice-{choice}.png", NOTICE_PX)
 
 
 if __name__ == "__main__":

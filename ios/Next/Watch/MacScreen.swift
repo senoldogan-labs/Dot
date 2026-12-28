@@ -285,7 +285,7 @@ struct MacKeyRow: View {
 
     private var keyboardKey: some View {
         Button { typing.toggle() } label: {
-            MacKeyFace(on: typing, locked: false) { Image(systemName: typing ? "keyboard.chevron.compact.down" : "keyboard") }
+            MacKeyFace(on: typing, locked: false) { Image(pen: typing ? "keyboard.chevron.compact.down" : "keyboard") }
         }
         .buttonStyle(MacKeyStyle())
         .accessibilityLabel(

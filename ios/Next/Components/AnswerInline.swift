@@ -310,11 +310,11 @@ func markStarts(_ text: AttributedString) -> [ReferenceMark?] {
     return Image(decorative: drawn, scale: image.scale).renderingMode(.template)
 }
 
-/// An SF Symbol drawn as a decorative template image at `side` points.
+/// An icon drawn as a decorative template image, its square `side` points.
 @MainActor private func drawSymbol(_ name: String, side: CGFloat) -> Image {
-    let configuration: UIImage.SymbolConfiguration = UIImage.SymbolConfiguration(pointSize: side * 0.85, weight: .regular)
-    guard let symbol: UIImage = UIImage(systemName: name, withConfiguration: configuration) else {
-        preconditionFailure("an SF Symbol the app names does not exist: \(name)")
+    let configuration: UIImage.SymbolConfiguration = UIImage.SymbolConfiguration(pointSize: side / 1.4)
+    guard let symbol: UIImage = AppSymbol.of(name)?.picture(configuration) else {
+        preconditionFailure("an icon the app names is not in its set: \(name)")
     }
     let image: UIImage = UIGraphicsImageRenderer(size: symbol.size).image { _ in symbol.withTintColor(.black).draw(at: .zero) }
     guard let drawn: CGImage = image.cgImage else { preconditionFailure("a drawn symbol has no bitmap: \(name)") }

@@ -128,7 +128,7 @@ struct ModelPickerSheet: View {
                 HStack(spacing: Space.s) {
                     Text(title).textRole(.body).foregroundStyle(Tone.text)
                     Spacer(minLength: Space.s)
-                    Image(systemName: "checkmark").font(.system(.callout, weight: .semibold)).foregroundStyle(Tone.text)
+                    Image(pen: "checkmark").font(.system(.callout, weight: .semibold)).foregroundStyle(Tone.text)
                         .opacity(chosen.isEmpty ? 1 : 0).accessibilityHidden(true)
                 }
                 .padding(.horizontal, Space.groupedGutter)

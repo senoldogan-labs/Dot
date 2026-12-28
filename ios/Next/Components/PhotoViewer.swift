@@ -66,7 +66,7 @@ struct PhotoViewerScreen: View {
 
     private var closeButton: some View {
         Button(action: close) {
-            Image(systemName: "xmark")
+            Image(pen: "xmark")
                 .font(.system(.body, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: Metric.hit, height: Metric.hit)
@@ -122,7 +122,7 @@ struct PhotoPagesScreen<Actions: View>: View {
 
     private var closeButton: some View {
         Button(action: close) {
-            Image(systemName: "xmark")
+            Image(pen: "xmark")
                 .font(.system(.body, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: Metric.hit, height: Metric.hit)

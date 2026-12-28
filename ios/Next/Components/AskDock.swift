@@ -286,7 +286,7 @@ struct AskDock: View {
 
     private var foldButton: some View {
         Button { folded = true } label: {
-            Image(systemName: "chevron.down").font(.system(.footnote, weight: .semibold)).foregroundStyle(Tone.secondary)
+            Image(pen: "chevron.down").font(.system(.footnote, weight: .semibold)).foregroundStyle(Tone.secondary)
                 .frame(width: AskDock.foldCircle, height: AskDock.foldCircle).background(Tone.nested, in: Circle())
                 .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
         }
@@ -530,7 +530,7 @@ struct AskCard: View {
             draft = draft.picking(option.label, multiple: ask.multiple)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                Image(systemName: mark).font(.system(.title3, weight: picked ? .semibold : .regular))
+                Image(pen: mark).font(.system(.title3, weight: picked ? .semibold : .regular))
                     .foregroundStyle(picked ? Tone.action : Tone.tertiary).iconSlot().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.recommended ? String(localized: "\(option.label) (Recommended)", comment: "Ask dock: the option Dot recommends; the argument is its label") : option.label)
@@ -558,7 +558,7 @@ struct AskCard: View {
         // field's first.
         HStack(alignment: .top, spacing: Space.s) {
             if !ask.options.isEmpty {
-                Text(Image(systemName: "pencil")).textRole(.body).foregroundStyle(draft.written.isEmpty ? Tone.tertiary : Tone.action)
+                Text(Image(pen: "pencil")).textRole(.body).foregroundStyle(draft.written.isEmpty ? Tone.tertiary : Tone.action)
                     .iconSlot().accessibilityHidden(true)
             }
             TextField(
@@ -675,7 +675,7 @@ struct AskCard: View {
                 Button {
                     if revealed.contains(field.name) { revealed.remove(field.name) } else { revealed.insert(field.name) }
                 } label: {
-                    Image(systemName: revealed.contains(field.name) ? "eye.slash" : "eye").frame(width: Metric.hit, height: Metric.hit)
+                    Image(pen: revealed.contains(field.name) ? "eye.slash" : "eye").frame(width: Metric.hit, height: Metric.hit)
                 }
                 .buttonStyle(.plain).foregroundStyle(Tone.secondary)
                 .accessibilityLabel(
@@ -849,7 +849,7 @@ struct AskCard: View {
                             localized: "Allow all, approve \(allowAll.count) actions",
                             comment: "VoiceOver: the ask dock menu's Allow all with how many steps it approves; the argument is the count"))
                 } label: {
-                    Image(systemName: "chevron.down").font(.system(.body, weight: .semibold))
+                    Image(pen: "chevron.down").font(.system(.body, weight: .semibold))
                         .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
                 }
                 .accessibilityLabel(String(localized: "More ways to allow", comment: "Ask dock: opens Allow all"))

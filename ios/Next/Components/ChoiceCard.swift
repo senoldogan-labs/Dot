@@ -40,7 +40,7 @@ struct ChoiceCard: View {
                             tapped = nil
                             decide(ask, false, "")
                         } label: {
-                            Image(systemName: "xmark").font(.body).foregroundStyle(Tone.secondary)
+                            Image(pen: "xmark").font(.body).foregroundStyle(Tone.secondary)
                                 .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -145,12 +145,12 @@ struct ChoiceCard: View {
             answerRow(
                 label: String(localized: "Answered in the chat", comment: "Choice card: the owner answered Dot's question by writing in the chat, not by pressing the card")
             ) {
-                Image(systemName: "bubble.left").font(.footnote).foregroundStyle(Tone.secondary).frame(width: 26)
+                Image(pen: "bubble.left").font(.footnote).foregroundStyle(Tone.secondary).frame(width: 26)
                     .accessibilityHidden(true)
             }
         case .words(let words):
             answerRow(label: words) {
-                Image(systemName: "pencil").font(.footnote).foregroundStyle(Tone.secondary).frame(width: 26)
+                Image(pen: "pencil").font(.footnote).foregroundStyle(Tone.secondary).frame(width: 26)
                     .accessibilityHidden(true)
             }
         }

@@ -207,7 +207,7 @@ enum Metric {
     /// The pitch of the work log's rows, which is also how tall each answers a tap (item 4036): on `hit` a run of steps
     /// was mostly empty. Rows stand on one another, so a taller target would take its neighbour's words.
     static let stepRow: CGFloat = 30
-    static let iconSlot: CGFloat = 24
+    static let iconSlot: CGFloat = 28
     /// A face or a team's faces standing in a row's slot: the slot's icons grew (item 4137), a face did not.
     static let slotFace: CGFloat = 22
     static let sendDisc: CGFloat = 30

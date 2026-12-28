@@ -43,10 +43,10 @@ struct MediaTile: View {
                 // Filling the tile, a wide picture hangs over its sides, where it takes no tap (item 4130).
                 Image(uiImage: preview).resizable().scaledToFill().allowsHitTesting(false)
             } else {
-                AppGlyph(name: icon, size: 24, font: .system(.title3, weight: .regular)).foregroundStyle(Tone.secondary)
+                AppGlyph(name: icon, size: 24).foregroundStyle(Tone.secondary)
             }
             if playable && progress == nil {
-                Image(systemName: "play.fill")
+                Image(pen: "play.fill")
                     .font(.system(.callout, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
@@ -188,7 +188,7 @@ private struct OwnerFileChip: View {
 
     var body: some View {
         let chip = HStack(spacing: Space.xs) {
-            Image(systemName: isSound ? "waveform" : "doc").foregroundStyle(Tone.secondary).accessibilityHidden(true)
+            Image(pen: isSound ? "waveform" : "doc").foregroundStyle(Tone.secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: file.name).textRole(.footnote).lineLimit(1).truncationMode(.middle)
                 Text(verbatim: Int64(file.size).formatted(.byteCount(style: .file))).textRole(.label).foregroundStyle(Tone.secondary)
@@ -273,7 +273,7 @@ struct MediaPlayerScreen: View {
             MediaPlaybackView(asset: asset, kind: kind, label: label, identifier: "player.video", reload: reload)
                 .ignoresSafeArea()
             Button(action: close) {
-                Image(systemName: "xmark")
+                Image(pen: "xmark")
                     .font(.system(.body, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: Metric.hit, height: Metric.hit)

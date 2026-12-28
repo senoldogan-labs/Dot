@@ -321,7 +321,7 @@ struct MacPage: View {
                     .accessibilityIdentifier("devices.doctor.checkedAt")
             }
             HStack(spacing: Space.s) {
-                Button(String(localized: "Recheck", comment: "This Mac: runs the quick setup checks again"), systemImage: "arrow.clockwise") {
+                Button(String(localized: "Recheck", comment: "This Mac: runs the quick setup checks again"), pen: "arrow.clockwise") {
                     Task { await loadDoctor(announce: true) }
                 }
                 .buttonStyle(SecondaryButtonStyle())

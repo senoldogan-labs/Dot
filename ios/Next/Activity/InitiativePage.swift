@@ -238,7 +238,7 @@ struct WatchersPage: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(String(localized: "New watcher", comment: "Title of the new watcher sheet"), systemImage: "plus") { creating = true }
+                Button(String(localized: "New watcher", comment: "Title of the new watcher sheet"), pen: "plus") { creating = true }
                     .accessibilityIdentifier("watchers.new")
             }
         }
@@ -324,11 +324,11 @@ struct WatchersPage: View {
                     .accessibilityLabel(String(localized: "\(watcher.name) on", comment: "VoiceOver: a schedule's switch; the argument is its name"))
                     .disabled(reads.busy(watcher.id))
                 Menu {
-                    Button(String(localized: "Edit", comment: "Schedule menu: edit"), systemImage: "pencil") { editing = watcher }
-                    Button(String(localized: "Delete", comment: "Schedule menu: delete"), systemImage: "trash", role: .destructive) { deleting = watcher }
+                    Button(String(localized: "Edit", comment: "Schedule menu: edit"), pen: "pencil") { editing = watcher }
+                    Button(String(localized: "Delete", comment: "Schedule menu: delete"), pen: "trash", role: .destructive) { deleting = watcher }
                         .accessibilityIdentifier("watchers.delete")
                 } label: {
-                    Image(systemName: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
+                    Image(pen: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
                 }
                 .accessibilityLabel(String(localized: "Actions", comment: "VoiceOver: a row's menu of actions"))
                 .accessibilityIdentifier("watchers.actions")

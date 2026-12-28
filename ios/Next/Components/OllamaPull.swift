@@ -22,7 +22,7 @@ struct OllamaPullCard: View {
             ForEach(section.missing, id: \.self) { name in missingRow(name) }
             Button { asking = OllamaPullAsk(name: "") } label: {
                 HStack(spacing: Space.s) {
-                    Image(systemName: "arrow.down.circle").foregroundStyle(Tone.text).frame(minWidth: Metric.iconSlot).accessibilityHidden(true)
+                    Image(pen: "arrow.down.circle").foregroundStyle(Tone.text).frame(minWidth: Metric.iconSlot).accessibilityHidden(true)
                     Text(String(localized: "Pull a model…", comment: "Model picker: opens the sheet that pulls a model into the Mac's Ollama"))
                         .textRole(.body).foregroundStyle(Tone.text)
                     Spacer(minLength: Space.xs)
@@ -103,7 +103,7 @@ struct OllamaPullSheet: View {
                                 HStack {
                                     Text(verbatim: one).textRole(.body).foregroundStyle(Tone.text)
                                     Spacer(minLength: Space.xs)
-                                    Image(systemName: "checkmark").foregroundStyle(Tone.text).opacity(ollamaPullName(name) == one ? 1 : 0).accessibilityHidden(true)
+                                    Image(pen: "checkmark").foregroundStyle(Tone.text).opacity(ollamaPullName(name) == one ? 1 : 0).accessibilityHidden(true)
                                 }
                                 .padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row).contentShape(Rectangle())
                             }

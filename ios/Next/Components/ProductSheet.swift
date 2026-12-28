@@ -61,7 +61,7 @@ struct ProductSheet: View {
     private var head: some View {
         HStack(spacing: Space.s) {
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(.body, weight: .semibold)).foregroundStyle(Tone.text)
+                Image(pen: "xmark").font(.system(.body, weight: .semibold)).foregroundStyle(Tone.text)
                     .frame(width: Metric.hit, height: Metric.hit)
                     .interactiveGlass(in: Circle())
             }
@@ -75,7 +75,7 @@ struct ProductSheet: View {
                 .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             ShareLink(item: item.url, subject: Text(item.title)) {
-                Image(systemName: "square.and.arrow.up").font(.system(.body, weight: .semibold)).foregroundStyle(Tone.text)
+                Image(pen: "square.and.arrow.up").font(.system(.body, weight: .semibold)).foregroundStyle(Tone.text)
                     .frame(width: Metric.hit, height: Metric.hit)
                     .interactiveGlass(in: Circle())
             }
@@ -127,7 +127,7 @@ struct ProductSheet: View {
                 .padding(.leading, Space.m)
                 .accessibilityIdentifier("productSheet.ask")
                 Button(action: send) {
-                    Image(systemName: "arrow.up").font(.system(.body, weight: .semibold))
+                    Image(pen: "arrow.up").font(.system(.body, weight: .semibold))
                         .foregroundStyle(blank ? Tone.tertiary : Tone.onAction)
                         .frame(width: Metric.sendDisc + 4, height: Metric.sendDisc + 4)
                         .background(blank ? Tone.nested : Tone.action, in: Circle())

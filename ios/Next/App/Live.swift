@@ -615,9 +615,9 @@ struct ChatListView: View {
         if let mark = chatReadMark(row.summary) {
             switch mark {
             case .read:
-                Button(String(localized: "Mark as read", comment: "Chat menu: marks this chat and its unread tasks read"), systemImage: "envelope.open") { markChat(row.summary.id, mark) }
+                Button(String(localized: "Mark as read", comment: "Chat menu: marks this chat and its unread tasks read"), pen: "envelope.open") { markChat(row.summary.id, mark) }
             case .unread:
-                Button(String(localized: "Mark as unread", comment: "Chat menu: marks this chat unread"), systemImage: "envelope.badge") { markChat(row.summary.id, mark) }
+                Button(String(localized: "Mark as unread", comment: "Chat menu: marks this chat unread"), pen: "envelope.badge") { markChat(row.summary.id, mark) }
             }
         }
     }
@@ -645,7 +645,7 @@ struct ChatListView: View {
     /// link may carry, no item.
     @ViewBuilder private func copyLink(_ row: ThreadRow) -> some View {
         if let link: URL = PhoneRunLink.url(forRun: row.summary.latestRunId) {
-            Button(String(localized: "Copy link", comment: "Chat menu: copies the link that opens this chat"), systemImage: "link") {
+            Button(String(localized: "Copy link", comment: "Chat menu: copies the link that opens this chat"), pen: "link") {
                 UIPasteboard.general.string = link.absoluteString
                 toast = ToastMessage(
                     id: UUID(), text: String(localized: "Link copied", comment: "Toast: the chat's link is on the pasteboard"),
@@ -663,7 +663,7 @@ struct ChatListView: View {
                 if on { picked.remove(row.summary.id) } else { picked.insert(row.summary.id) }
             } label: {
                 HStack(spacing: Space.s) {
-                    Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(.title3, weight: .regular))
+                    Image(pen: on ? "checkmark.circle.fill" : "circle").font(.system(.title3, weight: .regular))
                         .foregroundStyle(on ? Tone.text : Tone.tertiary)
                         .accessibilityHidden(true)
                     ChatRow(chat: rowModel(row))
@@ -762,7 +762,7 @@ struct HiddenRowLabel: View {
             Text(String(localized: "Hidden (\(count))", comment: "The row at the end of a list that opens the hidden chats or bots; the argument is how many"))
                 .textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").font(.system(.footnote, weight: .semibold)).foregroundStyle(Tone.tertiary).accessibilityHidden(true)
+            Image(pen: "chevron.right").font(.system(.footnote, weight: .semibold)).foregroundStyle(Tone.tertiary).accessibilityHidden(true)
         }
         .frame(minHeight: Metric.hit)
         .contentShape(Rectangle())

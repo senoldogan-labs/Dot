@@ -226,9 +226,8 @@ struct HomeTabBar<Compose: View>: View {
 
     private func place(title: String, systemImage: String, chosen: Bool, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemImage)
+            Image(pen: systemImage)
                 .font(.system(size: WriteButton.icon, weight: .medium))
-                .symbolVariant(chosen ? .fill : .none)
                 .foregroundStyle(chosen ? Tone.text : Tone.secondary)
                 .frame(maxWidth: .infinity, minHeight: Metric.hit)
                 .background(chosen ? Tone.nested : Color.clear, in: Capsule())
@@ -236,7 +235,7 @@ struct HomeTabBar<Compose: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
+        .accessibilityShowsLargeContentViewer { Label(title, pen: systemImage) }
         .accessibilityAddTraits(chosen ? [.isSelected] : [])
         .accessibilityIdentifier(identifier)
     }

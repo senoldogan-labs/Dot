@@ -123,7 +123,7 @@ struct WatcherFormSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark") {
+                    Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), pen: "xmark") {
                         if dirty { discardAsked = true } else { dismiss() }
                     }
                 }

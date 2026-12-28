@@ -184,7 +184,7 @@ struct TaskStopButton: View {
 
     var body: some View {
         Button(action: stop) {
-            Label(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill")
+            Label(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), pen: "stop.fill")
         }
         .buttonStyle(SecondaryButtonStyle())
         .frame(maxWidth: .infinity)

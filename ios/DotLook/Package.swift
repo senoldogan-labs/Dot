@@ -14,6 +14,7 @@ let package = Package(
             resources: [
                 .process("Resources/Icons.xcassets"),
                 .copy("Resources/Mascot"),
+                .copy("Resources/LICENSE-lucide.txt"),
             ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),

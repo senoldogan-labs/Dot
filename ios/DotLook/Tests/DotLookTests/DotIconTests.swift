@@ -7,18 +7,15 @@ import UIKit
 import AppKit
 #endif
 
-/// Every icon the enum names is in the bundle as a template the system can draw, and the chat-topic icons are part
-/// of the set; a case without its asset (or an asset renamed under it) fails here rather than as a blank row.
+/// Every icon the enum names is in the bundle as a symbol the system can draw, and so is its licence; a case without its
+/// asset (or an asset renamed under it) fails here rather than as a blank row.
 struct DotIconTests {
     @Test func everyIconResolvesInTheBundle() throws {
         let bundle = try LookResources.bundle()
-        #expect(DotIcon.allCases.count == 69)
-        #expect(Set(DotIcon.allCases.map(\.rawValue)).count == DotIcon.allCases.count)
+        #expect(bundle.url(forResource: "LICENSE-lucide", withExtension: "txt") != nil)
         for icon in DotIcon.allCases {
             #if canImport(UIKit)
-            let picture = UIImage(named: icon.rawValue, in: bundle, compatibleWith: nil)
-            #expect(picture != nil, "\(icon.rawValue) is not in the bundle")
-            #expect(picture?.renderingMode == .alwaysTemplate, "\(icon.rawValue) does not draw as a template")
+            #expect(UIImage(named: icon.rawValue, in: bundle, compatibleWith: nil)?.isSymbolImage == true, "\(icon.rawValue) is not in the bundle")
             #else
             #expect(bundle.image(forResource: NSImage.Name(icon.rawValue)) != nil, "\(icon.rawValue) is not in the bundle")
             #endif

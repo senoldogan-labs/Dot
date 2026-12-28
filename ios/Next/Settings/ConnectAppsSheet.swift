@@ -461,7 +461,7 @@ struct ConnectAppsSheet: View {
 
     private var searchCapsule: some View {
         HStack(spacing: ConnectMetric.gap) {
-            Image(systemName: "magnifyingglass").font(.system(.body, weight: .medium)).foregroundStyle(Tone.glyph)
+            Image(pen: "magnifyingglass").font(.system(.body, weight: .medium)).foregroundStyle(Tone.glyph)
             TextField(String(localized: "Search apps and skills", comment: "Connect apps: the search field's placeholder"), text: $query)
                 .textRole(.body)
                 .focused($searching)
@@ -472,7 +472,7 @@ struct ConnectAppsSheet: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Tone.glyph).frame(width: Metric.hit, height: Metric.hit)
+                    Image(pen: "xmark.circle.fill").foregroundStyle(Tone.glyph).frame(width: Metric.hit, height: Metric.hit)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "Clear search", comment: "Connect apps: clears the search and the filters"))
@@ -1137,7 +1137,7 @@ struct LogoTile: View {
         if let asset = logoAsset(logo) {
             Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: size * 0.58, height: size * 0.58)
         } else if let symbol = glyphSymbol(glyph) {
-            AppGlyph(name: symbol, size: size * 0.42, font: .system(size: size * 0.42, weight: .regular))
+            AppGlyph(name: symbol, size: size * 0.42)
         } else {
             Text(String(name.prefix(1)).uppercased()).font(.system(size: size * 0.42, weight: .semibold))
         }

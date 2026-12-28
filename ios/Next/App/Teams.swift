@@ -210,7 +210,7 @@ struct TeamEditPage: View {
                                 BotFace(id: bot.id, look: bot.look, size: 28).accessibilityHidden(true)
                                 Text(bot.name).textRole(.body).foregroundStyle(Tone.text)
                                 Spacer(minLength: Space.s)
-                                Image(systemName: "plus.circle.fill").foregroundStyle(Tone.action)
+                                Image(pen: "plus.circle.fill").foregroundStyle(Tone.action)
                             }
                         }
                         .accessibilityIdentifier("teamEdit.add.\(bot.name)")

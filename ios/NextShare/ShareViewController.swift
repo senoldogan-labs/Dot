@@ -323,21 +323,21 @@ struct ShareView: View {
                         ProgressView()
                     } else {
                         ForEach(model.shared.urls, id: \.self) { url in
-                            Label(url.host() ?? url.absoluteString, systemImage: "link").lineLimit(1)
+                            Label { Text(url.host() ?? url.absoluteString) } icon: { Image(decorative: "link") }.lineLimit(1)
                         }
                         ForEach(Array(model.shared.texts.enumerated()), id: \.offset) { _, text in
-                            Label(text, systemImage: "text.alignleft").lineLimit(2)
+                            Label { Text(text) } icon: { Image(decorative: "text-align-start") }.lineLimit(2)
                         }
                         if !model.shared.pictures.isEmpty {
-                            Label(
-                                String(localized: "\(model.shared.pictures.count) pictures", comment: "Share sheet: how many pictures are shared"),
-                                systemImage: "photo")
+                            Label {
+                                Text(String(localized: "\(model.shared.pictures.count) pictures", comment: "Share sheet: how many pictures are shared"))
+                            } icon: { Image(decorative: "image") }
                         }
                     }
                 }
                 if model.stage == .kept {
                     Section {
-                        Label(model.keptBecause.words, systemImage: "clock")
+                        Label { Text(model.keptBecause.words) } icon: { Image(decorative: "clock") }
                     }
                 }
                 if let problem: String = model.problem {

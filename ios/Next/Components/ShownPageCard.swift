@@ -15,7 +15,7 @@ struct ShownPageCard: View {
         if let host: DaemonHost = model.pageHost {
             Button { open = true } label: {
                 HStack(spacing: Space.s) {
-                    Image(systemName: "doc.richtext")
+                    Image(pen: "doc.richtext")
                         .font(.title3)
                         .foregroundStyle(Tone.text)
                         .frame(width: Metric.hit, height: Metric.hit)
@@ -28,7 +28,7 @@ struct ShownPageCard: View {
                             .textRole(.label).foregroundStyle(Tone.secondary)
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Tone.secondary).accessibilityHidden(true)
+                    Image(pen: "chevron.right").font(.footnote).foregroundStyle(Tone.secondary).accessibilityHidden(true)
                 }
                 .padding(Space.s)
                 .frame(maxWidth: 320, alignment: .leading)

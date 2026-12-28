@@ -174,7 +174,7 @@ struct ModelCatalog<Options: View>: View {
                                     .background(Tone.nested, in: rounded(6)).fixedSize()
                             }
                             if row.isFavourite, !showStar {
-                                Image(systemName: "star.fill").font(.system(.caption2)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
+                                Image(pen: "star.fill").font(.system(.caption2)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -187,7 +187,7 @@ struct ModelCatalog<Options: View>: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "checkmark").font(.system(.body, weight: .semibold)).foregroundStyle(Tone.text)
+                    Image(pen: "checkmark").font(.system(.body, weight: .semibold)).foregroundStyle(Tone.text)
                         .opacity(isChosen ? 1 : 0).accessibilityHidden(true)
                 }
                 .padding(.horizontal, showStar ? Space.s : 0)
@@ -209,7 +209,7 @@ struct ModelCatalog<Options: View>: View {
             }
             if showStar, !managesHidden {
                 Button { marks = marks.togglingFavourite(row.option.ref) } label: {
-                    Image(systemName: row.isFavourite ? "star.fill" : "star").foregroundStyle(row.isFavourite ? Tone.text : Tone.secondary)
+                    Image(pen: row.isFavourite ? "star.fill" : "star").foregroundStyle(row.isFavourite ? Tone.text : Tone.secondary)
                         .frame(width: Metric.hit, height: Metric.row).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -219,7 +219,7 @@ struct ModelCatalog<Options: View>: View {
             }
             if managesHidden {
                 Button { marks = marks.togglingHidden(row.option.ref) } label: {
-                    Image(systemName: row.isHidden ? "eye.slash" : "eye").font(.system(.body, weight: .regular)).foregroundStyle(Tone.secondary)
+                    Image(pen: row.isHidden ? "eye.slash" : "eye").font(.system(.body, weight: .regular)).foregroundStyle(Tone.secondary)
                         .frame(width: Metric.hit, height: Metric.row).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -277,7 +277,7 @@ struct ModelSearchBar: View {
                     }
                 }
             } label: {
-                Image(systemName: scope.filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                Image(pen: scope.filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     .font(.system(.body, weight: .medium)).foregroundStyle(Tone.text)
                     .frame(width: 48, height: 48).contentShape(Circle())
             }
@@ -285,13 +285,13 @@ struct ModelSearchBar: View {
             .accessibilityLabel(String(localized: "Filter the models", comment: "VoiceOver: the filter button beside the model search"))
             .accessibilityIdentifier("modelCatalog.filter")
             HStack(spacing: Space.xs) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Tone.secondary)
+                Image(pen: "magnifyingglass").foregroundStyle(Tone.secondary)
                 TextField(String(localized: "Find a model", comment: "Chat settings: the search field's placeholder"), text: $query)
                     .textRole(.body).foregroundStyle(Tone.text)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .accessibilityIdentifier("modelCatalog.search")
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Tone.tertiary) }
+                    Button { query = "" } label: { Image(pen: "xmark.circle.fill").foregroundStyle(Tone.tertiary) }
                         .buttonStyle(.plain)
                         .accessibilityLabel(String(localized: "Clear the search", comment: "VoiceOver: empties the model search"))
                 }

@@ -322,7 +322,7 @@ struct LiveMiniPlayer: View {
         }
         .overlay(alignment: .topTrailing) {
             Button(action: collapse) {
-                Image(systemName: "chevron.up")
+                Image(pen: "chevron.up")
                     .font(.system(.caption2, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 22, height: 22)
@@ -358,9 +358,9 @@ struct LiveMiniPill: View {
     var body: some View {
         Button(action: expand) {
             HStack(spacing: Space.xs) {
-                Image(systemName: surface == .browser ? "globe" : "desktopcomputer").font(.system(.footnote, weight: .medium))
+                Image(pen: surface == .browser ? "globe" : "desktopcomputer").font(.system(.footnote, weight: .medium))
                 Text(String(localized: "Live", comment: "Live picture status: frames are coming")).textRole(.label).fontWeight(.semibold)
-                Image(systemName: "chevron.down").font(.system(.caption2, weight: .bold))
+                Image(pen: "chevron.down").font(.system(.caption2, weight: .bold))
             }
             .foregroundStyle(Tone.text)
             .padding(.horizontal, Space.m)
@@ -387,7 +387,7 @@ private struct LiveAskBanner: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: Space.s) {
-                Image(systemName: "hand.raised.fill").imageScale(.medium)
+                Image(pen: "hand.raised.fill").imageScale(.medium)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(String(localized: "Dot needs you", comment: "Live viewer: banner over the picture while Dot waits on the owner's answer (web watch.dotNeedsYou)"))
                         .textRole(.caption).fontWeight(.semibold)
@@ -398,7 +398,7 @@ private struct LiveAskBanner: View {
                     Text(String(localized: "+\(banner.more) more", comment: "Live viewer banner: how many more asks wait behind the one shown (web watch.askMore)"))
                         .textRole(.caption).fontWeight(.medium)
                 }
-                Image(systemName: "chevron.up").imageScale(.small)
+                Image(pen: "chevron.up").imageScale(.small)
             }
             .foregroundStyle(Tone.text)
             .padding(.horizontal, Space.m).padding(.vertical, Space.xs)

@@ -158,7 +158,7 @@ struct VoicePage: View {
         return HStack(spacing: 0) {
             ListRow(systemImage: symbol, title: title, description: detail, accessory: .none)
             // The drag handle the reference draws; the whole row drags (hold, then move).
-            Image(systemName: "line.3.horizontal").font(.system(.body, weight: .regular)).foregroundStyle(Tone.tertiary)
+            Image(pen: "line.3.horizontal").font(.system(.body, weight: .regular)).foregroundStyle(Tone.tertiary)
                 .padding(.trailing, Space.groupedGutter)
                 .accessibilityHidden(true)
         }

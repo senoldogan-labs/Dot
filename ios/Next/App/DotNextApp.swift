@@ -30,7 +30,11 @@ struct DotNextApp: App {
                 .onOpenURL { url in model.open(url: url) }
         }
         .commands { PhoneCommands() }
-        .onChange(of: scenePhase) { _, phase in model.scene(phase) }
+        .onChange(of: scenePhase) { _, phase in
+            model.scene(phase)
+            // The icon outlives an update of the app, which is when its notices first learn of it (item 4361).
+            if phase == .active { NoticeFace.wear(AppIconChoice.of(alternateName: UIApplication.shared.alternateIconName).rawValue) }
+        }
     }
 }
 

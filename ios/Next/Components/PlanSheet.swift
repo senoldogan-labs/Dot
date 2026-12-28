@@ -132,18 +132,18 @@ private struct PlanMark: View {
     var body: some View {
         switch status {
         case "done":
-            Image(systemName: "checkmark.circle.fill").resizable().scaledToFit().foregroundStyle(Tone.text.opacity(0.55))
+            Image(pen: "checkmark.circle.fill").resizable().scaledToFit().foregroundStyle(Tone.text.opacity(0.55))
         case "in_progress":
             ZStack {
                 Circle().stroke(Tone.text, lineWidth: 2)
                 Circle().fill(Tone.text).padding(5)
             }
         case "failed":
-            Image(systemName: "xmark.circle.fill").resizable().scaledToFit().foregroundStyle(Tone.failure)
+            Image(pen: "xmark.circle.fill").resizable().scaledToFit().foregroundStyle(Tone.failure)
         case "stopped":
-            Image(systemName: "stop.circle.fill").resizable().scaledToFit().foregroundStyle(Tone.text)
+            Image(pen: "stop.circle.fill").resizable().scaledToFit().foregroundStyle(Tone.text)
         case "skipped":
-            Image(systemName: "minus.circle").resizable().scaledToFit().foregroundStyle(Tone.tertiary)
+            Image(pen: "minus.circle").resizable().scaledToFit().foregroundStyle(Tone.tertiary)
         default:
             Circle().stroke(Tone.tertiary, lineWidth: 1.5).padding(1)
         }
