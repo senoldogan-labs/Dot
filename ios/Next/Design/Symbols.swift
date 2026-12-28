@@ -1,8 +1,8 @@
 import DotLook
 import SwiftUI
 
-/// Where a symbol stands decides its size. The pen is one everywhere (the owner's word of 2026-12-28, item 4361: bold, and a
-/// step larger than the words beside it), scaling with the text style beside them.
+/// Where a symbol stands decides its size. The pen is one everywhere (the owner's word of 2026-12-28, items 4361 and 4364:
+/// bold, and a little larger than the words beside it), scaling with the text style beside them.
 enum SymbolContext: String, CaseIterable, Sendable {
     /// The tab bar: drawn by the system; listed so the sample sheet shows the set.
     case tab
@@ -24,14 +24,14 @@ enum SymbolContext: String, CaseIterable, Sendable {
     /// The square an icon stands in, before Dynamic Type scaling.
     var iconSize: CGFloat {
         switch self {
-        case .tab: 28
+        case .tab: 24
         case .row: Metric.iconSlot
-        case .toolbar: 26
-        case .chevron: 18
-        case .tool: 20
-        case .status: 15
-        case .feedback: 22
-        case .empty: 32
+        case .toolbar: 24
+        case .chevron: 15
+        case .tool: 17
+        case .status: 13
+        case .feedback: 19
+        case .empty: 28
         }
     }
 
@@ -101,7 +101,7 @@ struct Symbol: View {
     }
 
     /// The largest glyph of a toolbar's or the composer's button, whose disc is 44 pt at every text size (item 4147).
-    private static let largestInDisc: CGFloat = 30
+    private static let largestInDisc: CGFloat = 28
 
     var body: some View {
         let inDisc: Bool = context == .toolbar
@@ -144,7 +144,7 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
     }
 }
 
-/// A button's words with their glyph before them (item 3067). The glyph is a step larger than the words and grows with the
+/// A button's words with their glyph before them (item 3067). The glyph is a little larger than the words and grows with the
 /// text style they are set in. Inside a `Menu`, a `.contextMenu` or `.swipeActions` the scaled glyph of this label is
 /// dropped: `AppMenuLabel` is for those.
 struct AppLabel: View {
@@ -157,9 +157,9 @@ struct AppLabel: View {
         self.systemImage = systemImage
         let base: CGFloat =
             switch textStyle {
-            case .caption, .caption2: 17
-            case .footnote, .subheadline: 20
-            default: 24
+            case .caption, .caption2: 15
+            case .footnote, .subheadline: 18
+            default: 22
             }
         _size = ScaledMetric(wrappedValue: base, relativeTo: textStyle)
     }

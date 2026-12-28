@@ -209,8 +209,8 @@ public enum DotIcon: String, CaseIterable, Sendable {
     case x
     case zap
 
-    /// How much of its font's size an icon's square takes: at the size of the words beside it, it stands a step taller.
-    static let em: CGFloat = 1.4
+    /// How much of its font's size an icon's square takes: at the size of the words beside it, it stands a little taller.
+    public static let em: CGFloat = 1.2
 
     /// The icon as a symbol: it takes the font and the foreground style of where it is drawn, as a system symbol does, and
     /// its one weight at every font weight. A bundle that cannot be found is logged once and draws nothing, as the

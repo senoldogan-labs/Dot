@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 import UIKit
 
@@ -312,7 +313,7 @@ func markStarts(_ text: AttributedString) -> [ReferenceMark?] {
 
 /// An icon drawn as a decorative template image, its square `side` points.
 @MainActor private func drawSymbol(_ name: String, side: CGFloat) -> Image {
-    let configuration: UIImage.SymbolConfiguration = UIImage.SymbolConfiguration(pointSize: side / 1.4)
+    let configuration: UIImage.SymbolConfiguration = UIImage.SymbolConfiguration(pointSize: side / DotIcon.em)
     guard let symbol: UIImage = AppSymbol.of(name)?.picture(configuration) else {
         preconditionFailure("an icon the app names is not in its set: \(name)")
     }
