@@ -386,17 +386,6 @@ async def test_a_run_ends_with_its_finish_and_does_not_wait_for_the_programs_clo
     )
 
 
-async def test_the_owners_message_asks_for_the_thinking_and_a_run_of_dots_does_not(room: Room) -> None:
-    """Item 4392: the program holds a step back until its thinking is summed up, so only what the owner reads asks."""
-    for source, asked in (("ui", True), ("test", False)):
-        started: RunRecord = await room.manager.start(
-            "Say hello.", "task", MODEL, None, source, None, None, "standard", None, "yolo", False, ()
-        )
-        await _finished(room, started)
-        args: object = (await asyncio.to_thread(_json, room.record / "started.json"))["args"]
-        assert isinstance(args, list) and ("--thinking-display" in args) is asked
-
-
 async def test_an_older_programs_closing_words_are_waited_for_and_not_shown(room: Room) -> None:
     ended: RunRecord = await _finished(
         room, await _start(room, "When does the tide turn: finish and linger, older program.")

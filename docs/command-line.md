@@ -92,7 +92,7 @@ as cut off by the command's death, and it can be resumed too; a run handed to th
   review whose `--thread` chat was deleted starts in a new chat; any other run whose chat is gone is refused (item 1986).
   A review handed to the daemon whose chat still has a run under way (an earlier push's review of the branch) starts
   in a new chat too; any other run is refused in a busy chat (item 2065)
-- `--thinking` shows the model's reasoning stream, `--verbose` the tool output and the token use
+- `--thinking` shows the model's reasoning stream (a model of your Claude plan sends none, item 4400), `--verbose` the tool output and the token use
 - a goal of `-` is read from standard input
 
 ## Code review before a push
