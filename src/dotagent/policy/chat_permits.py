@@ -24,6 +24,8 @@ NOT_REMEMBERED_SOURCES: frozenset[str] = frozenset({"initiative", "own_files"})
 # What a yes on the card of a run started by voice never covers past its step (item 4368): a misheard sentence must not
 # delete, and "Delete" on a page is one kind, whatever it deletes.
 NOT_REMEMBERED_BY_VOICE: frozenset[Flag] = frozenset({"destructive"})
+# The mark of a voice task's question in its card's record.
+SPOKEN_CARD: str = "spoken"
 # Who answered a step from a chat's permit.
 CHAT_PERMIT_DECIDER: str = "chat-permit"
 _SHELL_KINDS: frozenset[str] = frozenset({"shell"})
@@ -73,6 +75,12 @@ def voice_kind(kind: str) -> str:
     """The kind ``kind`` as a run started by voice holds it (item 4368): a yes given on a typed task's card answers no
     step of such a run, whose words may be the room's and not the owner's."""
     return f"voice|{kind}"
+
+
+def spoken_card(args: JsonObject) -> bool:
+    """Whether the card of this record asked a voice task's question (item 4368), as the gate wrote it on the card when
+    it asked: a typed task that hears a spoken request while its card stands makes no voice card of it."""
+    return args.get(SPOKEN_CARD) is True
 
 
 def key_of_record(args: JsonObject, tool: str) -> str | None:

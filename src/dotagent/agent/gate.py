@@ -66,7 +66,7 @@ from dotagent.core.noted import noted_text
 from dotagent.core.text import redact_known
 from dotagent.core.types import JsonObject
 from dotagent.events import EventBus
-from dotagent.policy.chat_permits import CHAT_PERMIT_DECIDER, key_of_action, may_remember, voice_kind
+from dotagent.policy.chat_permits import CHAT_PERMIT_DECIDER, SPOKEN_CARD, key_of_action, may_remember, voice_kind
 from dotagent.policy.egress import carries_secret
 from dotagent.policy.engine import (
     approval_severity,
@@ -1424,12 +1424,14 @@ class RunGate:
 
     def _card_args(self, info: ActionInfo, shown: ActionInfo, decision: Decision) -> JsonObject:
         """What the card of the step records (:func:`_describe`), and for the hand-off of one payment click that the
-        owner may let Dot make (item 2965) what is paid, with the step noted as handed off for their typed yes."""
+        owner may let Dot make (item 2965) what is paid, with the step noted as handed off for their typed yes. A voice
+        task's question is marked as one (item 4368), so that what the yes reaches is told from what was asked."""
+        described: JsonObject = {**_describe(shown), **({SPOKEN_CARD: True} if decision.source == "voice" else {})}
         digest: str | None = kept_digest(info)
         if decision.verdict != "handoff" or digest is None or not allowable(info, digest):
-            return _describe(shown)
+            return described
         self._handed_off[digest] = time.time()
-        return {**_describe(shown), "allowable": True, "pays": shown_payment(shown)}
+        return {**described, "allowable": True, "pays": shown_payment(shown)}
 
     async def _bind_payment(
         self, info: ActionInfo, decision: Decision, superseded: Callable[[], bool]

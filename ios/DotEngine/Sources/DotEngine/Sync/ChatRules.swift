@@ -227,8 +227,6 @@ public struct DockEntry: Sendable, Equatable, Identifiable {
 private let neverRemembered: Set<String> = ["financial", "credential", "vault_fill", "self_change"]
 // The words of a question a chat Dot opened on its own initiative asks (item 850): asked in every mode, never remembered.
 private let initiativeWords: String = "On its own initiative, Dot asks before"
-// The words of the question of a task started by voice (item 2652), whose deletion is asked every time (item 4368).
-private let voiceWords: String = "A task you started by voice waits for your tap"
 
 /// An ask read from the daemon's record. `chatRuns` are the chat's own runs: an ask of another run is a helper's.
 public func ask(of record: ApprovalRecord, chatRuns: Set<String>) -> Ask {
@@ -248,7 +246,8 @@ public func ask(of record: ApprovalRecord, chatRuns: Set<String>) -> Ask {
     let rememberable: Bool =
         kind == .approval && !kept && !typedShell && !record.summary.contains(initiativeWords)
         && flags.allSatisfy { !neverRemembered.contains($0) }
-        && !(flags.contains("destructive") && record.summary.contains(voiceWords))
+        // A deletion in a task started by voice is asked every time (item 4368, `spoken_card` there).
+        && !(flags.contains("destructive") && args["spoken"]?.bool == true)
     let text: String =
         switch kind {
         case .question: args["question"]?.string ?? record.summary
