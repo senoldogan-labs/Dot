@@ -26,11 +26,9 @@
 /.github/pull_request_template.md
 # Dot's dependencies.
 /pyproject.toml @senoldogann
-# The rules every review applies, the checks made from its findings, and the pull request reviewer that writes
-# dot/review.
+# The rules every review applies and the checks made from its findings.
 /REVIEW.md @senoldogann
 /tests/review_checks.md @senoldogann
-/src/dotagent/pr_review/ @senoldogann
 # What a change is judged by (item 4032).
 /docs/product.md @senoldogann
 /docs/design.md @senoldogann

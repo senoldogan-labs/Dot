@@ -1249,41 +1249,6 @@ class HealthConfig(FrozenModel):
         return value
 
 
-# Claude Code's names for its models and efforts, as the pull request reviewer takes them.
-type ReviewModel = Literal["default", "fable", "opus", "sonnet", "haiku"]
-type ReviewEffort = Literal["default", "low", "medium", "high", "xhigh", "max"]
-
-
-class PrReviewConfig(FrozenModel):
-    """The local pull request reviewer (item 2428, docs/pr-review.md): while ``enabled``, every ``interval_minutes``
-    the daemon reviews each open pull request of the GitHub checkout ``repo`` that has a commit not reviewed yet, with
-    a fresh read-only session of Claude Code (``claude``, the owner's plan: never an API key) at ``model`` and
-    ``effort``, at most ``session_minutes`` a session; it posts the findings and the ``dot/review`` status. The first
-    ``full_rounds`` rounds of a pull request read its whole diff, later ones what changed since the last; round
-    ``max_rounds`` stops for a human. A head whose round failed ``max_failed_tries`` times waits for a new commit."""
-
-    enabled: bool
-    repo: str
-    interval_minutes: int = Field(ge=1, le=1440)
-    claude: str = Field(min_length=1)
-    model: ReviewModel
-    effort: ReviewEffort
-    session_minutes: int = Field(ge=1, le=120)
-    full_rounds: int = Field(ge=1, le=10)
-    max_rounds: int = Field(ge=2, le=20)
-    max_failed_tries: int = Field(ge=1, le=10)
-
-    @model_validator(mode="after")
-    def _repo_when_enabled(self) -> Self:
-        if self.enabled and not self.repo.strip():
-            raise ValueError(
-                "[pr_review] enabled needs repo: the git checkout of the repository whose pull requests it reviews"
-            )
-        if self.max_rounds <= self.full_rounds:
-            raise ValueError("[pr_review] max_rounds must be past full_rounds")
-        return self
-
-
 class PluginsConfig(FrozenModel):
     """Where plugins are looked for besides ``<home>/plugins`` (``[plugins]``). Each entry is a directory whose children
     are plugins in the Claude Code layout (``.claude-plugin/plugin.json``), or one such plugin itself; ``~`` expands."""
@@ -1561,7 +1526,6 @@ class AppConfig(FrozenModel):
     code: CodeConfig
     code_review: CodeReviewConfig
     updates: UpdatesConfig
-    pr_review: PrReviewConfig
     image_generation: ImageGenerationConfig
 
     @field_validator("mcp")
@@ -1716,7 +1680,8 @@ _REMOVED_KEYS: tuple[tuple[str, str], ...] = (
 # ``[posts]``, the shares of post cards; item 2726: ``[harness]``, the self-improvement loop; item 2712: ``[meetings]``,
 # the Meet feature; item 3331: ``[phone]``, the WebDriverAgent link; item 3851: ``[desktop_app]``, the Mac app;
 # item 3853: ``[snapshots]``, the captures for the web interface's composer, and ``[notify]``, the push services of
-# browsers). A file that still has one loads: the table is dropped before validation and named with the removed keys.
+# browsers; item 4402: ``[pr_review]``, the pull request reviewer). A file that still has one loads: the table is
+# dropped before validation and named with the removed keys.
 _IGNORED_TABLES: tuple[str, ...] = (
     "budget",
     "posts",
@@ -1726,6 +1691,7 @@ _IGNORED_TABLES: tuple[str, ...] = (
     "desktop_app",
     "snapshots",
     "notify",
+    "pr_review",
 )
 
 

@@ -65,7 +65,6 @@ from dotagent.phone.access import KeptReports
 from dotagent.plugins.approval import PluginApprovals
 from dotagent.plugins.gallery import GalleryMarker
 from dotagent.plugins.scout_types import ScoutState
-from dotagent.pr_review.model import ReviewState
 from dotagent.proactive.brief import BriefState
 from dotagent.proactive.checkin import CheckinState
 from dotagent.proactive.defaults import Given
@@ -245,7 +244,6 @@ STORED: tuple[Stored, ...] = (
         StoredAttachment,
     ),
     Stored("kept_reports", "KeptReports", "the `phone_access.json` file in Dot's home", KeptReports),
-    Stored("review_state", "ReviewState", "the `pr_review/state.json` file in Dot's home", ReviewState),
     Stored("gallery_marker", "GalleryMarker", "a plugin's `gallery.json` marker", GalleryMarker),
 )
 

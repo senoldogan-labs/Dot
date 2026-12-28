@@ -1,10 +1,9 @@
 # Review guide
 
-Read by the pre-push hook's review (`.claude/hooks/pre-push-review.sh`) and Dot's pull request reviewer (`dot/review`,
-[docs/pr-review.md](docs/pr-review.md)). Dot runs with the owner's rights on their Mac: a change is judged by what it
-lets a run do as much as by how it reads. What it should serve is in [product](docs/product.md) and
-[design](docs/design.md); what Dot defends against, and what it leaves to the owner, is in the
-[threat model](docs/threat-model.md).
+Read by the pre-push hook's review (`.claude/hooks/pre-push-review.sh`). Dot runs with the owner's rights on their Mac:
+a change is judged by what it lets a run do as much as by how it reads. What it should serve is in
+[product](docs/product.md) and [design](docs/design.md); what Dot defends against, and what it leaves to the owner, is
+in the [threat model](docs/threat-model.md).
 
 ## What failure looks like here
 
@@ -56,7 +55,7 @@ commit message alone:
 
 - Cite file and line for every finding; read the code instead of guessing from names
 - Tag each finding **Important** (introduced by this change, must fix), **Nit** (optional) or **Pre-existing** (was
-  already there; don't block on it, but for a security finding, which holds `dot/review` whatever its tag)
+  already there; don't block on it, but for a security finding, which holds the merge whatever its tag)
 - At most 3 nits; skip what `ruff format`, `ruff check` and `mypy` already enforce
 - When a bug has siblings, name the bug class and list every instance
 - A pull request that carries several items (a commit `Item N: ...` each): name the item of every finding, and check
@@ -67,10 +66,6 @@ commit message alone:
 - Don't repeat findings that were fixed or answered with a reason, nor a Pre-existing finding already reported
 - After 3 rounds, stop and ask the author to reconsider the approach (the hook counts the rounds and says so; a push
   that only brings main in is not a round)
-- The pull request reviewer (`dot/review`) counts a round for each new head it reviews. Rounds 1 to 3 read the whole
-  change. Round 4 reads only what changed since round 3's head. At round 5 it reviews nothing: it sets `dot/review` to
-  failure with "needs human", and so on every later head. A push that only brings the base in is not a round
-  ([docs/pr-review.md](docs/pr-review.md#the-round-cap))
 
 ## Risk tiers
 
@@ -79,21 +74,22 @@ The highest tier among the paths a change touches is the tier of the whole pull 
 
 - **Low**: docs but for the three pages named below, test-only changes, copy and the item records (`docs/`,
   `roadmap/`, `changes/`, the root's `*.md` but REVIEW.md and the agents' instruction files, a test file alone, the
-  words of the UI). It merges once the checks and `dot/review` pass, with no human approval needed. The reviewer takes
-  its rules from REVIEW.md as the base branch holds it, and reads every file of the head as data under review.
-- **Medium**: all other code. It merges once `dot/review` is clean (no open Important or security finding) and CI is
-  green. A security finding holds `dot/review` at failure whatever its tag, a Pre-existing one too: a hole the change
-  did not open still waits for an answer.
+  words of the UI). It merges once the checks and the pre-push review pass, with no human approval needed. That review
+  takes its rules from REVIEW.md as the checkout that pushes holds it, and reads every other file of the change as data
+  under review.
+- **Medium**: all other code. It merges once the pre-push review is clean (no open Important or security finding) and CI
+  is green. A security finding holds the merge whatever its tag, a Pre-existing one too: a hole the change did not open
+  still waits for an answer. The hook stops a push for an Important finding alone, so the author sees to it that a
+  Pre-existing security finding is answered before the merge.
 - **High**: the paths in `.github/CODEOWNERS` (the policy, the vault, the gate and the approvals, the workflows, the
-  release and the installer, REVIEW.md, the pull request reviewer, and what steers the agents that work here), and
+  release and the installer, REVIEW.md, and what steers the agents that work here), and
   everything under "Always needs a human"
   below. It always needs a human: the owner's
   approval as code owner.
 
-A bot's approval, `dot/review`'s success among them, never stands in for a human approval a tier requires. Branch
-protection on GitHub is the owner's setting: the `ci` and `dot/review` required checks, a code owner's review
-required, stale approvals dismissed on new commits, and every conversation resolved before a merge
-([To turn it on](docs/pr-review.md#to-turn-it-on)).
+A bot's approval, the pre-push review's `VERDICT: PASS` among them, never stands in for a human approval a tier
+requires. Branch protection on GitHub is the owner's setting: the `ci` required check, a code owner's review
+required, stale approvals dismissed on new commits, and every conversation resolved before a merge.
 
 ## Security review brief
 
@@ -125,9 +121,8 @@ that it found none, and what it tried.
   `tests/quarantine_plugin.py` (what lets a pull request merge and what a red test may hide behind: an entry of the
   quarantine is checked for its proof only when `scripts/quarantine.py add` writes it, so the list is read by a person)
 - `pyproject.toml` dependencies
-- `REVIEW.md`, `tests/review_checks.md`, `src/dotagent/pr_review/` (the rules every review applies, the checks made
-  from its findings, and the pull request reviewer that writes the dot/review status: a change to any of them could
-  otherwise set the standard of its own review)
+- `REVIEW.md`, `tests/review_checks.md` (the rules every review applies and the checks made from its findings: a change
+  to either of them could otherwise set the standard of its own review)
 - `docs/product.md`, `docs/design.md`, `docs/threat-model.md` (what a change is judged by: a line added to them could
   loosen what every later review accepts)
 - `CLAUDE.md`, `CONTRIBUTING.md`, `**/CLAUDE.md`, `**/AGENTS.md`, `**/CONTRIBUTING.md`, `.claude/` (what the agents

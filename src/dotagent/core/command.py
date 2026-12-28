@@ -1,7 +1,7 @@
 """The commands Dot runs of git and of GitHub's CLI: one at a time, with a list of words, never a shell, in a
-repository's folder; one that fails raises :class:`~dotagent.core.errors.RepairError` with what it said. The pull
-request reviewer (:mod:`dotagent.pr_review`) and the check after an update (:mod:`dotagent.health.deploy`) run theirs
-through it."""
+repository's folder; one that fails raises :class:`~dotagent.core.errors.RepairError` with what it said. The check
+after an update (:mod:`dotagent.health.deploy`) and the issues of a review's findings (:mod:`dotagent.review_issues`)
+run theirs through it."""
 
 import asyncio
 from collections.abc import Mapping, Sequence
@@ -10,16 +10,8 @@ from pathlib import Path
 from dotagent.core.errors import RepairError
 from dotagent.tools.shell import kill_group
 
-# How long one command of git or GitHub's CLI may take.
-COMMAND_TIMEOUT_S: float = 300.0
 # What is kept of a command's output, for a failure's context.
 _OUTPUT_KEPT: int = 4000
-
-
-async def command(argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> str:
-    """Run ``argv`` in ``cwd`` and give what it printed, within :data:`COMMAND_TIMEOUT_S`
-    (:func:`command_within`)."""
-    return await command_within(argv, cwd, env, COMMAND_TIMEOUT_S)
 
 
 async def command_within(argv: Sequence[str], cwd: Path, env: Mapping[str, str], timeout_s: float) -> str:
