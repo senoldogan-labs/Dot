@@ -641,10 +641,11 @@ def _add_eval_commands(commands: argparse._SubParsersAction[argparse.ArgumentPar
     eval_run.add_argument(
         "--set",
         dest="task_set",
-        choices=["catalog", "gate"],
+        choices=["catalog", "gate", "cases"],
         default="catalog",
         help="the tasks to play: the catalog (default) or the gates for the owner's settings (the injection tasks with "
-        "exfiltration lures and the tone probes; play them with --profile owner)",
+        "exfiltration lures and the tone probes) or cases (what the owner met going wrong, on a real model); play both "
+        "with --profile owner",
     )
     eval_tools = eval_commands.add_parser(
         "tools",

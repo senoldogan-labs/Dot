@@ -52,5 +52,11 @@ async def test_a_mode_there_is_not_is_refused_with_the_modes_there_are() -> None
 
 
 def test_a_list_of_tools_saved_before_names_the_tool_that_has_the_work_now() -> None:
-    assert RENAMED_TOOLS == {"web_crawl": "web_fetch", "web_extract": "web_fetch"}
+    assert RENAMED_TOOLS == {
+        "web_crawl": "web_fetch",
+        "web_extract": "web_fetch",
+        "todo_add": "todo",
+        "todo_drop": "todo",
+    }
     assert current_tool_names(["read_file", "web_crawl", "web_fetch", "web_extract"]) == ("read_file", "web_fetch")
+    assert current_tool_names(["todo_drop", "todo_add"]) == ("todo",)

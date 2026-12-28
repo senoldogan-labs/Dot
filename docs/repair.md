@@ -24,7 +24,7 @@ was told says nothing new.
 
 ## The book of problems
 
-Four things count as a problem:
+These count as a problem:
 
 - **A tool error seen in several runs.** A tool that failed with the same error, counted once a run. An error of a
   step that read outside content (a page, a mail, an MCP answer) keeps Dot's own first sentence alone, with quoted
@@ -32,6 +32,15 @@ Four things count as a problem:
 - **A progress watchdog alert.** Grouped by its pattern and detail.
 - **An error in the daemon's log.** A line of level `error` or `critical` in `dotx.log` or the log before it
   (`dotx.log.1`), grouped by its event. The look's own events (`repair_…`) are never read as problems.
+
+- **A fault a run told of itself** (item 4379). A run that meets a fault of Dot's own notes it with the tool
+  `report_fault` and goes on: a tool that failed or gave a wrong result, one it needed and does not have, or you
+  correcting how Dot asked, waited or worked. The problem's words are the tool's name and which of these it was; what
+  the run said of it stands in the evidence alone, marked when the run had read outside content.
+- **What you had to put up with** (item 4379), which is an error of nothing and so was in no record before: three cards
+  of one kind or more in one run (a payment, a question and a password are asked each time and do not count), a wait of
+  ten minutes or more that you had to end, and an answer that asks for a password, a key or a code in words though no
+  card was opened for it. The book keeps the fact, never the answer's words.
 
 Some failures do not count, because they are the run's own doing, the world's, or your decision:
 

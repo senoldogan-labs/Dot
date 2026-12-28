@@ -1,12 +1,14 @@
 """The book of Dot's own problems (item 920): what Dot's record shows going wrong again and again, each problem once,
 counted, with a few lines of evidence, for the look (:mod:`dotagent.repair.look`) to tell the owner of.
 
-A problem is seen in four places, each read since the last look:
+A problem is seen in these places, each read since the last look:
 
 - a tool that failed with the same error in several runs (a ``tool_result`` that is not ``ok``), counted once a run;
 - the progress watchdog's alerts (``stall``), by their pattern and detail;
-- a step of the improvement loop that failed;
-- an error of the daemon's own log (``dotx.log``, a line of level ``error`` or ``critical``), by its event.
+- an error of the daemon's own log (``dotx.log``, a line of level ``error`` or ``critical``), by its event;
+- what a run itself told of a fault of Dot's (``report_fault``, item 4379), by the tool and how it went wrong;
+- what the owner had to put up with (:mod:`dotagent.repair.symptoms`): the same card again and again, a long wait they
+  had to end, a password asked for in words.
 
 A run that ended *failed* is not one: its result is the model's prose, which says why in words of its own each time,
 and on the owner's Mac (2026-11-02) all four of a week were a step the owner had not approved. Nor is an error that is
@@ -30,12 +32,13 @@ from pathlib import Path
 from typing import Literal
 
 from dotagent.core.types import FrozenModel
+from dotagent.repair.symptoms import SYMPTOM_EVENTS, symptoms
 from dotagent.store.db import Store
 from dotagent.store.failed import failed_result
-from dotagent.store.models import EventRecord
+from dotagent.store.models import EventRecord, RunRecord
 
 # ``harness``: a problem the improvement loop (removed in item 2726) met, which a stored problem may still name.
-type ProblemKind = Literal["tool_error", "stall", "harness", "daemon"]
+type ProblemKind = Literal["tool_error", "stall", "harness", "daemon", "reported", "symptom"]
 # What a book written by the repair nights of items 919-2726 says of a problem: ``working`` (a session was on it),
 # ``fixed``, ``waiting`` (for the owner), ``declined`` (no defect of Dot's) and ``closed`` (its pull request was closed
 # unmerged). A look sets only ``open``.
@@ -43,6 +46,15 @@ type ProblemStatus = Literal["open", "working", "fixed", "waiting", "declined", 
 # Where the pull request of a fix stood on GitHub when an earlier night last read it (item 958).
 type PrState = Literal["open", "merged", "closed"]
 
+# The event a run leaves of a fault of Dot's own it met (:mod:`dotagent.tools.faults`).
+FAULT_EVENT: str = "fault_reported"
+# How a fault went wrong, in a problem's words.
+_FAULTS: dict[str, str] = {
+    "failed": "failed, by a run's own word",
+    "wrong_result": "gave a wrong result, by a run's own word",
+    "missing": "was missing for a run's work",
+    "owner_corrected": "worked in a way the owner corrected",
+}
 # The key of the kv table that holds the book, a :class:`Book` as JSON.
 BOOK_KEY: str = "repair.book"
 # The statuses of a problem nothing has settled: what a night of items 919-2726 left being worked on or waiting for the
@@ -274,6 +286,30 @@ def run_sightings(run_id: str, events: Iterable[EventRecord]) -> list[Sighting]:
     return list(sightings.values())
 
 
+def fault_sightings(run_id: str, events: Iterable[EventRecord]) -> list[Sighting]:
+    """The faults of Dot's own the run ``run_id`` told of (item 4379), each tool and way once a run. The run's own words
+    are evidence alone, never the title a push tells: a page the run read may stand behind them."""
+    sightings: dict[str, Sighting] = {}
+    for event in events:
+        how: str | None = _FAULTS.get(str(event.data.get("how")))
+        if event.kind != FAULT_EVENT or how is None:
+            continue
+        words: str = f"{event.data.get('part')} {how}"
+        outside: str = " (the run had read outside content)" if event.data.get("outside") is True else ""
+        evidence: str = f"{run_id}: {event.data.get('what')}{outside}"
+        sightings.setdefault(words, Sighting(kind="reported", words=words, evidence=evidence, at=event.ts))
+    return list(sightings.values())
+
+
+def symptom_sightings(run: RunRecord, events: Sequence[EventRecord]) -> list[Sighting]:
+    """What the owner had to put up with in the finished ``run`` (:func:`dotagent.repair.symptoms.symptoms`)."""
+    at: float = run.finished_at if run.finished_at is not None else run.created_at
+    return [
+        Sighting(kind="symptom", words=words, evidence=f"{run.id}: {here}", at=at)
+        for words, here in symptoms(events, run.result)
+    ]
+
+
 def log_sightings(lines: Iterable[str], since: float) -> list[Sighting]:
     """The errors of the daemon's log (JSON lines) dated at or after ``since``: by their event and their error."""
     sightings: list[Sighting] = []
@@ -309,7 +345,11 @@ async def sightings_since(store: Store, since: float, log_file: Path) -> list[Si
     ``log_file`` (none when there is no such file)."""
     seen: list[Sighting] = []
     for run in await store.runs_finished_since(since):
-        seen.extend(run_sightings(run.id, await store.events_of_kinds(run.id, ("tool_result", "stall"), EVENTS_READ)))
+        kinds: tuple[str, ...] = ("stall", FAULT_EVENT, *SYMPTOM_EVENTS)
+        events: list[EventRecord] = await store.events_of_kinds(run.id, kinds, EVENTS_READ)
+        seen.extend(run_sightings(run.id, events))
+        seen.extend(fault_sightings(run.id, events))
+        seen.extend(symptom_sightings(run, events))
     seen.extend(await asyncio.to_thread(_log_file_sightings, log_file, since))
     return seen
 

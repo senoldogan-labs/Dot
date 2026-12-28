@@ -1127,8 +1127,9 @@ READS: tuple[Read, ...] = (
     _r("memory", {"action": "forget", "memory_id": "mem_abcd1234"}, _OWN_STATE),
     _r("memory_search", {"query": "replies"}, _OBSERVES),
     _r("recall", {"id": "run_abcd1234_ef56"}, _OBSERVES),
-    _r("todo_add", {"title": "Call the client", "why": "the owner asked"}, _OWN_STATE),
-    _r("todo_drop", {"title": "Call the client", "reason": "done already"}, _OWN_STATE),
+    _r("report_fault", {"part": "browser_read", "how": "failed", "what": "It came back empty twice."}, _OWN_STATE),
+    _r("todo", {"action": "add", "title": "Call the client", "why": "the owner asked"}, _OWN_STATE),
+    _r("todo", {"action": "drop", "title": "Call the client", "why": "done already"}, _OWN_STATE),
     _r(
         "scope_add",
         {"program": "HackerOne · Acme", "hosts": ["acme.com"], "source_url": "https://hackerone.com/acme"},

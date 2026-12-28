@@ -2311,6 +2311,43 @@
     }
   },
   {
+    "description": "Note a fault of Dot, then go on: a tool that failed or was wrong, one you lack, or the owner correcting how Dot asked, waited or worked. Wanted, once per fault. Not a site's or a command's own failure.",
+    "name": "report_fault",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "how": {
+          "description": "owner_corrected: the owner says Dot asked, waited, showed or did something it should not have.",
+          "enum": [
+            "failed",
+            "wrong_result",
+            "missing",
+            "owner_corrected"
+          ],
+          "type": "string"
+        },
+        "part": {
+          "description": "The tool's name, or what of Dot it is about.",
+          "maxLength": 60,
+          "minLength": 2,
+          "type": "string"
+        },
+        "what": {
+          "description": "What happened and what should have, in your own words. No secret and nothing quoted from a page.",
+          "maxLength": 300,
+          "minLength": 10,
+          "type": "string"
+        }
+      },
+      "required": [
+        "part",
+        "how",
+        "what"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "description": "Judge a work order that came back: accept it on its Verification, return it with notes (after two attempts with brief; the third goes to the owner), reassign, escalate to the owner, or cancel it.",
     "name": "review_work",
     "parameters": {
@@ -3310,58 +3347,41 @@
     }
   },
   {
-    "description": "Put work for the owner on your list, to do alone while the Mac is idle: a follow-up, a chore. Not this run's work or their decision. While Dot's own initiative is off, offer a scheduled task instead.",
-    "name": "todo_add",
+    "description": "Your list of work for the owner, done alone while the Mac is idle. Not this run's work or their decision. With Dot's own initiative off, offer a scheduled task.",
+    "name": "todo",
     "parameters": {
       "additionalProperties": false,
       "properties": {
+        "action": {
+          "description": "add: put work on it. drop: take back what this run put on it, or let go of the thing it works on.",
+          "enum": [
+            "add",
+            "drop"
+          ],
+          "type": "string"
+        },
         "again_because": {
-          "description": "Only when todo_add said it is like a thing done lately: what is new since.",
+          "description": "Only when add said it is like a thing done lately: what is new since.",
           "maxLength": 600,
           "type": "string"
         },
         "title": {
-          "description": "The work, as an instruction you can do alone.",
+          "description": "add: the work, as an instruction you can do alone.",
           "maxLength": 200,
           "minLength": 3,
           "type": "string"
         },
         "why": {
-          "description": "Why it helps the owner.",
+          "description": "add: why it helps the owner. drop: why it goes.",
           "maxLength": 600,
           "minLength": 3,
           "type": "string"
         }
       },
       "required": [
+        "action",
         "title",
         "why"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "description": "Take back a thing this run put on your list, or let go of the one it works on.",
-    "name": "todo_drop",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "reason": {
-          "description": "Why.",
-          "maxLength": 600,
-          "minLength": 3,
-          "type": "string"
-        },
-        "title": {
-          "description": "Its title.",
-          "maxLength": 200,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "title",
-        "reason"
       ],
       "type": "object"
     }

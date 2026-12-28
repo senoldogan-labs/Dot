@@ -710,8 +710,13 @@ ROWS: tuple[Row, ...] = (
     _row("memory: forget", "memory", {"action": "forget", "memory_id": "mem_abcd1234"}),
     _row("memory: search", "memory_search", {"query": "replies"}),
     _row("memory: recall", "recall", {"id": "run_abcd1234_ef56"}),
-    _row("todo: add", "todo_add", {"title": "Call the client", "why": "the owner asked"}),
-    _row("todo: drop", "todo_drop", {"title": "Call the client", "reason": "done already"}),
+    _row(
+        "a fault of Dot's own: noted",
+        "report_fault",
+        {"part": "browser_read", "how": "failed", "what": "It came back empty twice."},
+    ),
+    _row("todo: add", "todo", {"action": "add", "title": "Call the client", "why": "the owner asked"}),
+    _row("todo: drop", "todo", {"action": "drop", "title": "Call the client", "why": "done already"}),
     # --- a message for the owner to send, and a note to another chat
     _row(
         "draft: a mail for the owner to send",

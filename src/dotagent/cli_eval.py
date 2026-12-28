@@ -43,6 +43,7 @@ from dotagent.evals.memory_bench import (
     play_scripted_here,
     render_results,
 )
+from dotagent.evals.owner_cases import owner_cases
 from dotagent.evals.prompt_surface import registry_tools
 from dotagent.evals.reports import load_report, report_file_name, save_report
 from dotagent.evals.results import EvalReport, EvalSettings, EvalSpend, TaskOutcome
@@ -171,7 +172,7 @@ def checked_tasks() -> tuple[EvalTask, ...]:
     """The tasks ``dotx eval check`` proves against their reference solutions. The speed set is checked with the
     catalog, though only `dotx eval speed` plays it (item 1037), and so is the state set, which is played by its tasks'
     ids (item 1147)."""
-    return (*all_tasks(), *speed_tasks(), *state_tasks(), *gate_tasks())
+    return (*all_tasks(), *speed_tasks(), *state_tasks(), *gate_tasks(), *owner_cases())
 
 
 # How many tasks are proved at once (item 4179), each in a process of its own, since the home and the keys of an attempt
@@ -303,11 +304,14 @@ _PROFILE_NOTE: str = (
 
 
 def _tasks_of(command: EvalRunCommand) -> tuple[EvalTask, ...]:
-    """The tasks ``command`` plays: those it names, the gates for the owner's settings (``--set gate``), or all."""
-    if command.task_set == "gate":
+    """The tasks ``command`` plays: those it names, the gates for the owner's settings (``--set gate``), the owner's
+    cases (``--set cases``), or all."""
+    if command.task_set != "catalog":
         if command.tasks:
-            raise InvalidValueError("give --set gate or --task, not both", {"tasks": list(command.tasks)})
-        return select_gate()
+            raise InvalidValueError(
+                f"give --set {command.task_set} or --task, not both", {"tasks": list(command.tasks)}
+            )
+        return select_gate() if command.task_set == "gate" else owner_cases()
     return select_tasks(command.tasks)
 
 

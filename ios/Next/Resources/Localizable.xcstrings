@@ -17321,6 +17321,17 @@
         }
       }
     },
+    "Noted a fault of Dot's": {
+      "comment": "Tool row of Dot's own tool: a fault of Dot itself the run noted (item 4379)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un bir hatası not edildi"
+          }
+        }
+      }
+    },
     "Notes": {
       "comment": "Tool row of Dot's own tool: the notes it keeps between runs, saved, changed or forgotten",
       "localizations": {
@@ -28653,6 +28664,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapatmak veya değiştirmek için iPhone Ayarları › Uygulamalar › Dot Next'i aç."
+          }
+        }
+      }
+    },
+    "To-do list": {
+      "comment": "Tool row of Dot's own tool: a to-do added or dropped",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapılacaklar listesi"
           }
         }
       }

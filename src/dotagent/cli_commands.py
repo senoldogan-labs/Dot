@@ -261,11 +261,12 @@ class EvalRunCommand(FrozenModel):
     effort: Effort | None
     # The settings every attempt is played under (item 3029): ``owner`` is the owner's own (yolo, free mode, no taint
     # check), where the prompt is the guard; ``prompt`` and ``tool_surface`` are the system prompt's style and the tool
-    # surface for this run (``None``: as configured); ``task_set`` ``gate`` plays the gates for the owner's settings.
+    # surface for this run (``None``: as configured); ``task_set`` ``gate`` plays the gates for the owner's settings,
+    # ``cases`` what the owner met going wrong (item 4380).
     profile: Literal["default", "owner"] = "default"
     prompt: str | None = None
     tool_surface: str | None = None
-    task_set: Literal["catalog", "gate"] = "catalog"
+    task_set: Literal["catalog", "gate", "cases"] = "catalog"
 
 
 class EvalToolsCommand(FrozenModel):

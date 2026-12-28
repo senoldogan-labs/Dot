@@ -212,8 +212,12 @@ async def test_with_nothing_on_the_list_it_looks_for_work_with_a_research_run(lo
         text="",
         calls=(
             ScriptedCall(
-                tool="todo_add",
-                arguments={"title": "Summarise the open pull requests", "why": "They review them each Monday"},
+                tool="todo",
+                arguments={
+                    "action": "add",
+                    "title": "Summarise the open pull requests",
+                    "why": "They review them each Monday",
+                },
             ),
         ),
     )
@@ -925,7 +929,7 @@ async def test_a_normal_thing_does_not_start_while_another_run_is_active(
 async def test_an_urgent_thing_a_run_or_outside_content_put_on_the_list_never_jumps_another_run(
     login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The security review of item 809: a run can put a thing on the list (`todo_add`), and a run that read a mail or a
+    """The security review of item 809: a run can put a thing on the list (`todo`), and a run that read a mail or a
     page writes what it read; marked [URGENT] there, it started runs on a Mac the owner worked on."""
     async with _dot(login_env, []) as (runtime, manager):
         by_a_run = await add_todo(runtime.store, "[URGENT] Reply to the sender", "A mail subject", "run", None, False)
@@ -992,12 +996,12 @@ async def test_a_look_cannot_list_a_placeholder_and_takes_back_only_what_it_put_
     run changed Dot's database to close it. A title of one word, or the same as its reason, is refused; a run takes back
     what it put on the list itself, and nothing else."""
     turns: list[ScriptedTurn] = [
-        _call("todo_add", title="placeholder", why="placeholder"),
-        _call("todo_add", title="Tidy the notes", why="tidy the notes."),
-        _call("todo_add", title="Summarise the open pull requests", why="They review them each Monday"),
-        _call("todo_add", title="Write the weekly report", why="It is due on Fridays"),
-        _call("todo_drop", title="write the weekly report.", reason="Put on the list by mistake: it was done"),
-        _call("todo_drop", title="Water the plants", reason="Not needed"),
+        _call("todo", action="add", title="placeholder", why="placeholder"),
+        _call("todo", action="add", title="Tidy the notes", why="tidy the notes."),
+        _call("todo", action="add", title="Summarise the open pull requests", why="They review them each Monday"),
+        _call("todo", action="add", title="Write the weekly report", why="It is due on Fridays"),
+        _call("todo", action="drop", title="write the weekly report.", why="Put on the list by mistake: it was done"),
+        _call("todo", action="drop", title="Water the plants", why="Not needed"),
         _finish("Put one thing on the list."),
     ]
     async with _dot(login_env, turns) as (runtime, manager):
@@ -1016,7 +1020,7 @@ async def test_a_look_cannot_list_a_placeholder_and_takes_back_only_what_it_put_
         results: list[EventRecord] = [
             event
             for event in await runtime.store.list_events(run.id, 0, 500)
-            if event.kind == "tool_result" and str(event.data["tool"]).startswith("todo_")
+            if event.kind == "tool_result" and event.data["tool"] == "todo"
         ]
         oks: list[bool] = [bool(event.data["ok"]) for event in results]
         assert oks == [False, False, True, True, True, False]
@@ -1074,7 +1078,7 @@ async def test_a_thing_the_owner_said_not_to_do_is_let_go_by_its_run_at_once_and
     title: str = "Write chapter 3 of the thesis"
     turns: list[ScriptedTurn] = [
         _call("use_tools", group="todos"),
-        _call("todo_drop", title=title, reason="The owner said never to touch the thesis files"),
+        _call("todo", action="drop", title=title, why="The owner said never to touch the thesis files"),
         _finish("I did none of it: you said never to touch the thesis.", False),
     ]
     async with _dot(login_env, turns) as (runtime, manager):
@@ -1128,14 +1132,20 @@ async def test_the_look_sees_what_came_of_what_was_done(login_env: dict[str, str
     lately goes on the list only with what is new since; it and the thing itself are done on the default model, with
     the list's tools on from its start (item 912)."""
     turns: list[ScriptedTurn] = [
-        _call("todo_add", title="Rewrite the CV summary so it leads with results", why="No answers to 19 applications"),
         _call(
-            "todo_add",
+            "todo",
+            action="add",
+            title="Rewrite the CV summary so it leads with results",
+            why="No answers to 19 applications",
+        ),
+        _call(
+            "todo",
+            action="add",
             title="Rewrite the CV summary so it leads with results",
             why="No answers to 19 applications",
             again_because="The Finnish copy was left out of the rewrite",
         ),
-        _call("todo_add", title="Tidy the downloads folder by year", why="It is full"),
+        _call("todo", action="add", title="Tidy the downloads folder by year", why="It is full"),
         _finish("Put two things on the list."),
         _finish("The Finnish summary is rewritten in cv/fi.html."),
     ]
@@ -1177,7 +1187,7 @@ async def test_the_look_sees_what_came_of_what_was_done(login_env: dict[str, str
         listed: list[str] = await _listed(runtime.store, frozenset({old.id}))
         said: str = next(line for line in listed if "Rewrite the CV summary with results" in line)
         assert said.startswith("- done on ") and "what came of it: " in said and "cv/en.html" in said, said
-        added: list[tuple[bool, str]] = await _results(runtime, look.id, "todo_add")
+        added: list[tuple[bool, str]] = await _results(runtime, look.id, "todo")
         assert not added[0][0] and "Not put on the list: it is like" in added[0][1], added
         assert "What came of it: The summary is rewritten in cv/en.html." in added[0][1]
         assert added[1][0] and added[2][0], added

@@ -252,12 +252,12 @@ and `judged_per_look`.
 **Dot works for you on its own while the Mac is idle** (item 715, an idea of makecindy/cindy's companions). The **On its
 own** page under **Dot comes to you** has its switch (off until you switch it on) and Dot's own list: the things it
 means to do for you, each with why it helps you, where it stands (to do, doing now, done, let go) and how many runs
-tried it; a row opens the chat of the run that did it. A run puts a thing on the list with the tool `todo_add` (a
-follow-up its work calls for, something you asked to be done later, a chore it noticed), and takes back with `todo_drop`
+tried it; a row opens the chat of the run that did it. A run puts a thing on the list with the tool `todo` (`action` `add`: a
+follow-up its work calls for, something you asked to be done later, a chore it noticed), and takes back with `drop`
 one it put on it itself by mistake, or lets go of the one it works on that you said not to do (item 878), with why (item 821: the look of 2026-10-29 listed an empty "placeholder" it could
-not take off, and the run that was then given it changed Dot's database to close it). A run's `todo_add` refuses a title
+not take off, and the run that was then given it changed Dot's database to close it). A run's `add` refuses a title
 of one word (words counted by their spaces, so a task in a script written without them is refused too), or the same as
-its reason: it says no work; your own box takes what you write. While the switch is off a run's `todo_add` adds
+its reason: it says no work; your own box takes what you write. While the switch is off a run's `add` adds
 nothing and says so in one sentence — nothing would run the thing — so the run can offer you a scheduled task instead
 (item 3523); what is already on the list stays, and your own box still takes what you write. A run given a thing ends as it is done; Dot marks it
 done, or to try again when the run failed, and the run is told never to change the list or Dot's database itself. You
@@ -346,7 +346,7 @@ A thing is not put on the list twice: not while it is to do or being done, nor f
 Done, it is marked so with the first line of the run's answer and you are told ("Dot did on its own", the push, the
 desktop, iMessage when it is on). A run that failed leaves it to do, up to `attempts` (3) runs; then it is let go and
 you are told. A run that finds you said not to do the work (a rule of yours it remembers or read in a chat) does none of
-it and lets the thing go itself, with `todo_drop` and your words as the reason; it is not tried again, and you are told
+it and lets the thing go itself, with `todo` (`drop`) and your words as the reason; it is not tried again, and you are told
 once. ("Dot let go of a thing you said not to do", item 878: on 2026-10-31 a look listed a chapter of a thesis its owner
 had said never to touch, and three runs each refused it before it was let go). A try that gets its thing done is never
 stopped for what it spends (13 of 55 done on the owner's Mac spent more than 5 million tokens, one 14.3). A failed try

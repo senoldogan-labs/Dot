@@ -127,6 +127,7 @@ from dotagent.tools.consult import build_consult_tools
 from dotagent.tools.contacts import build_contacts_tools
 from dotagent.tools.delegate import build_delegate_tools
 from dotagent.tools.drafts import build_draft_tool
+from dotagent.tools.faults import build_fault_tools
 from dotagent.tools.files import build_file_tools
 from dotagent.tools.help import build_find_help_tool
 from dotagent.tools.images import build_image_tools
@@ -333,6 +334,7 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         build_notes_tools(),
         build_memory_tools(config.memory.max_chars),
         build_todo_tools(),
+        build_fault_tools(),
         (build_draft_tool(),),
         build_mail_calendar_tools(),
         # Drafts in the owner's own Gmail or Outlook (item 2047), in the accounts group with the tools that read them.

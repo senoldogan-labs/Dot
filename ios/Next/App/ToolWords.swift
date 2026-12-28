@@ -42,6 +42,8 @@ func dotToolWords(_ tool: String) -> String? {
     case "schedule_watch": String(localized: "Set what a schedule checks first", comment: "Tool row of Dot's own tool: the sources or the check a schedule runs first set")
     case "update_plan": String(localized: "Update plan", comment: "Tool row of Dot's own tool: the run's plan changed")
     case "mark_plan_step": String(localized: "Mark plan step", comment: "Tool row of Dot's own tool: a step of the plan marked")
+    case "report_fault": String(localized: "Noted a fault of Dot's", comment: "Tool row of Dot's own tool: a fault of Dot itself the run noted (item 4379)")
+    case "todo": String(localized: "To-do list", comment: "Tool row of Dot's own tool: a to-do added or dropped")
     case "todo_add": String(localized: "Add to-do", comment: "Tool row of Dot's own tool: a to-do added")
     case "todo_drop": String(localized: "Drop to-do", comment: "Tool row of Dot's own tool: a to-do dropped")
     case "react": String(localized: "React to your message", comment: "Tool row of Dot's own tool: a reaction on the owner's message")

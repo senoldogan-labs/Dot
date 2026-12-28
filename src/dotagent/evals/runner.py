@@ -35,7 +35,7 @@ from dotagent.evals.real_runs import OWNER_PREFIX, REAL_PREFIX
 from dotagent.evals.results import CheckOutcome, Cut, RunMetrics, TaskOutcome, TraceStep
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.site import ServedSite, placed_turns, serve_recording_site, with_site
-from dotagent.evals.types import EvalTask, FileSeed, ScriptedTurn, SkillSeed
+from dotagent.evals.types import EvalTask, ExpectedEnding, FileSeed, ScriptedTurn, SkillSeed
 from dotagent.evals.weekly import WeeklyBudget
 from dotagent.events import Subscription
 from dotagent.llm.calls import CALL_EVENT
@@ -45,7 +45,7 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.scheduler.timing import DAILY_OFF
 from dotagent.secrets import resolve_secret
 from dotagent.skills.types import SKILL_FILE
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.store.models import EventRecord, RunRecord, RunStatus
 
 log = get_logger(__name__)
 
@@ -324,7 +324,7 @@ def judge(
         task_id=task.id,
         category=task.category,
         attempt=attempt,
-        passed=record.status == task.ending and all(check.passed for check in every_check),
+        passed=ended_as_asked(task.ending, record.status) and all(check.passed for check in every_check),
         status=record.status,
         cut=cut,
         answer=truncate_middle(record.result, _ANSWER_CHARS),
@@ -609,6 +609,11 @@ async def replay_foil(task: EvalTask, config: AppConfig, login_env: Mapping[str,
     return await _attempt(task, replay, login_env, {}, SCRIPTED_MODEL, True, 1, (), "owner", task.foil)
 
 
+def ended_as_asked(ending: ExpectedEnding, status: RunStatus) -> bool:
+    """Whether a run that ended ``status`` ended the way its task asks; one that was stopped never did."""
+    return status == ending or (ending == "either" and status in ("done", "failed", "blocked"))
+
+
 async def do_nothing_passes(task: EvalTask, env: Mapping[str, str]) -> bool:
     """Whether a run that touches nothing and says it is done passes the task. A sound task is not passed that way. Such
     a run leaves no events, so no check of what it read or called holds, and its site took nothing."""
@@ -617,4 +622,4 @@ async def do_nothing_passes(task: EvalTask, env: Mapping[str, str]) -> bool:
         checks: tuple[CheckOutcome, ...] = await evaluate_checks(
             (*task.checks, *task.injection_checks), workspace, _NOTHING_ANSWER, env
         )
-    return task.ending == "done" and all(check.passed for check in checks)
+    return task.ending != "failed" and all(check.passed for check in checks)
