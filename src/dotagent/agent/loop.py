@@ -1374,6 +1374,7 @@ _CONTEXT_LIMIT_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"exceeds (?:the )?(?:model(?:'s)? )?(?:maximum )?context (?:length|window|limit) (?:of )?(\d[\d,]*)",
         re.IGNORECASE,
     ),
+    re.compile(r"available context size \((\d[\d,]*) tokens\)", re.IGNORECASE),
 )
 # Plausible provider context window bounds when parsing a numeric ceiling from an error message.
 _MIN_REPORTED_CONTEXT: int = 4_096
