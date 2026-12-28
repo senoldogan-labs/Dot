@@ -205,6 +205,7 @@ _WAITING_STEPS: frozenset[str] = frozenset(
         "_main_row",
         "_models_row",
         "_opencode_row",
+        "_standby_programs",
         "_sandbox_exec_row",
         "_served",
         "keyed_engines",

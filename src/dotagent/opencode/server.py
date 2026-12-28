@@ -540,7 +540,7 @@ class OpenCodeServer:
     def _home(self) -> Path:
         return opencode_dir() / _CONFINED_HOME if self._confinement else opencode_dir()
 
-    async def _usable_program(self) -> Path:
+    async def usable_program(self) -> Path:
         """The installed program, once Dot can work with it: :class:`OpenCodeMissing` without one,
         :class:`OpenCodeUnsupported` for one that is too old (item 3824). Which one it is comes from
         :func:`resolve_program`, asked again when the configured file or the chosen one changed."""
@@ -563,7 +563,7 @@ class OpenCodeServer:
     async def _start(self) -> _Live:
         """The server started, started afresh when one did not answer in time (``_START_ATTEMPTS``, item 1092): each
         start that timed out is told as a warning, and the last one's error is raised."""
-        program: Path = await self._usable_program()
+        program: Path = await self.usable_program()
         failed: OpenCodeStartTimedOut | None = None
         for attempt in range(1, _START_ATTEMPTS + 1):
             try:
@@ -762,7 +762,7 @@ class OpenCodeServer:
     async def list_free_models(self) -> tuple[FreeModel, ...]:
         """Zen's free models, from the list kept in Dot's home while it is younger than ``models_ttl_s``, else as the
         server lists them. None is offered while the installed OpenCode is missing or too old."""
-        await self._usable_program()
+        await self.usable_program()
         path: Path = opencode_dir() / "models.json"
         kept: _ModelList | None = await asyncio.to_thread(_read_models, path)
         if kept is not None and time.time() - kept.fetched_at < self._config.models_ttl_s:

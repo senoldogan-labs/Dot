@@ -11,7 +11,7 @@ of task. The `[models]` table of the configuration sets these keys:
 | `search`            | relaying a web search through the Anthropic API's own search tool (see [Tools](runs.md#tools))   | `anthropic:claude-haiku-5-5` |
 | `effort`            | default reasoning level of a run on `main` (see below)                                    | `medium`                    |
 | `helpers`           | models a run may ask for advice or hand a part of its work to (see below)                 | `[]`                        |
-| `standby`           | models a run moves to when its own model cannot answer (see below); set in the file only  | `[]`                        |
+| `standby`           | models a run moves to when its own model cannot answer (see below), `claude_code:` ones included; set in the file only | `[]`                        |
 | `helper_cooldown_s` | how long a model that could not answer is left out of `helpers` and `standby`             | `600`                       |
 
 The default, [GLM-5.3-Flash on Ollama Cloud](https://ollama.com/library/glm-5.3-flash), supports tool calls and has a
@@ -173,8 +173,18 @@ trouble is no news for the owner (item 2981, [How a run works](runs.md#how-a-run
 it again, as its work may be done and a try would do it twice. A model the router holds paused is left out
 while another can be asked. The first standby model is often the run's own, whose check of its own work is the weaker one; the log's `goal_check_passed_on` says when it happened. The review of a
 run's actions never passes to another model. A standby model that cannot call tools
-while the run offers them, or whose details cannot be read is passed over, and so is one of OpenCode's agent or the Claude plan named in `config.toml`, as a helper model is too: each
-works whole runs in its own program and takes no step of Dot's (item 1124); when every one is, the run fails and says why for each. Without a standby model that can answer, the error
+while the run offers them, or whose details cannot be read is passed over; when every one is, the run fails and says why for each.
+
+A standby on the Claude plan or OpenCode's agent (`claude_code:sonnet`) works whole runs in its own program and takes no
+step of Dot's (item 1124), so the task goes on there as a run of its own (item 4365). When the credits, usage window,
+quota or rate of a task's model are spent, that of Zen's free models included, and no other standby takes the step, the
+run ends without waiting for its window, and Dot goes on with it by itself on the first such standby, as your **Continue
+on another model** does (item 4048): in the same chat, handed the steps that are done, with the note that says which
+model answers now. A task tries each provider once. It holds for a task you started in the app, typed or spoken: a
+schedule has its own tries, a delegated part its parent. It waits for you, as before, when a call was cut off that may
+have sent, paid or posted something, when you hold the task with ✋, and with `[agent] resume = "off"`. A task on the
+Claude plan that meets the plan's own limit goes on by itself after the reset (item 4066). As a helper model neither can
+be named. Without a standby model that can answer, the error
 ends the run (one that comes back by itself is waited for first: a spent quota, below), and its message is the run's
 result (what the timeline, a notification and `dotx run` show); its context, the request and the answer of the provider,
 is kept with the run's `run_finished` event and in the log. A transport error or a timeout moves nothing (the run waits
@@ -259,7 +269,7 @@ eligible standby or ends the run with the provider's error. It does not leave th
 has not yet answered. After the standby has answered, later steps keep the usual waits below.
 
 **A spent quota** (item 713). When the run's model cannot answer for a while that comes back by itself and no standby
-model can take the run over, the run waits instead of failing: a rate limit, or a subscription's usage window (OpenCode
+model can take the run over, nor go on with the task as a run of its own (item 4365), the run waits instead of failing: a rate limit, or a subscription's usage window (OpenCode
 Go's "Go usage limit exceeded", its five hours or its week). It asks the same step again at the time the provider named,
 within bounds, else every 10 minutes (at least a minute apart, at most half an hour), for `quota_wait_s` in `[agent]` (6
 hours by default; 0 ends the run at once, as before), and goes on from that step as soon as the model answers; a
@@ -766,8 +776,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   it (`finish_nudges`), a `finish` with plan steps open is reminded of them (`stall_limit`), and in goal mode a
   `finish` goes to the goal check, read from Dot's record of the run's calls and words, which settles it or sends it
   back to work with its reason (`goal_patience`). What Dot's own
-  runs bring besides (the playbooks offered, Dot's own compaction) a run here does not have, and these models cannot be a standby model, whose calls include conversations
-  and pictures; they can be the main model (item 1032), and then the model of Dot's initiative look, which has its tools
+  runs bring besides (the playbooks offered, Dot's own compaction) a run here does not have, and these models take over no step as a standby model, whose calls include conversations
+  and pictures (a task goes on on one as a run of its own, item 4365); they can be the main model (item 1032), and then the model of Dot's initiative look, which has its tools
   there (item 1063): each of Dot's own questions is a single one, which
   `claude -p` answers in one go with no tool at all (`--tools ""`, no settings file, MCP server, slash command or kept
   session, `--no-session-persistence`), the question on its input, the system prompt in a file only you can read in a

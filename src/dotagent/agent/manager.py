@@ -62,6 +62,7 @@ from dotagent.agent.helper_reports import (
     reports_as_agent,
     unread_reports,
 )
+from dotagent.agent.helpers import MODEL_SWITCHED_EVENT
 from dotagent.agent.human_checks import CheckToPass, check_of, ready_text
 from dotagent.agent.job_replay import record_job, replayed_first
 from dotagent.agent.keep_going import keep_going_ask
@@ -174,6 +175,7 @@ from dotagent.agent.resume import (
     stored_origin_source,
 )
 from dotagent.agent.review import reviewer_for
+from dotagent.agent.standby_programs import SPENT, next_program, spent_of, spent_reason
 from dotagent.agent.stop_marks import StopMarks, stopped_between
 from dotagent.agent.task_results import (
     TASK_RESULT_SENT_EVENT,
@@ -729,6 +731,9 @@ def _dot_error_end(exc: DotError, stop_result: str) -> _DriveEnd:
         return _DriveEnd(status="failed", result=exc.message)
     kind: FailureKind = failure_kind(exc)
     error: JsonObject = {"message": exc.message, "context": exc.context, "kind": kind}
+    spent: str | None = spent_reason(exc)
+    if spent is not None:
+        error[SPENT] = spent
     return _DriveEnd(status="failed", result=exc.message, error=error)
 
 
@@ -5122,12 +5127,7 @@ class RunManager:
         old: RunRecord = await self._to_resume_by_hand(run_id)
         ref: ModelRef = parse_model_ref(model)
         await self.check_model_answers(ref)
-        info: ModelInfo = await self._runtime.router.model_info(ref)
-        chosen: ResumeChoices = ResumeChoices(
-            model=model,
-            effort=None if old.effort is None else effective_effort(info.efforts, old.effort),
-            speed=old.speed if offers_fast_mode(ref) else "standard",
-        )
+        chosen: ResumeChoices = await self._choices_on(old, ref)
         log.info("run_resumed_on_a_picked_model", run_id=old.id, model=model, was=old.model)
         async with self._taken_plan_resume(old):
             # Marked on the run that stopped, before the moved run starts (item 4066): a crash between the two, or a
@@ -5143,6 +5143,15 @@ class RunManager:
                     old.id, plan_limit_resumes.MOVED_TO_MODEL_EVENT, {"model": None, "from_run_id": old.id}, True
                 )
                 raise
+
+    async def _choices_on(self, old: RunRecord, ref: ModelRef) -> ResumeChoices:
+        """What ``old`` goes on with on the model ``ref``: its level and speed as near as that model offers them."""
+        info: ModelInfo = await self._runtime.router.model_info(ref)
+        return ResumeChoices(
+            model=ref.label,
+            effort=None if old.effort is None else effective_effort(info.efforts, old.effort),
+            speed=old.speed if offers_fast_mode(ref) else "standard",
+        )
 
     async def _to_resume_by_hand(self, run_id: str) -> RunRecord:
         """The run ``run_id``, when it can go on by hand; refused with why otherwise."""
@@ -8309,7 +8318,8 @@ class RunManager:
         store: Store = self._runtime.store
         if action == "retry_failed":
             # Tried once more on its own (item 3251): the queue moves on as that run ends, by the same rule.
-            retried: bool = await self._retry_transient(run)
+            # One whose model's service is spent goes on elsewhere (item 4365).
+            retried: bool = await self._go_on_elsewhere(run) or await self._retry_transient(run)
             action = after_failed_retry(retried, False if retried else await self._failed_moves_queue(run))
         if action in ("drain_sent_now", "drain_done", "drain_failed"):
             # A crash held the queue until this continuation ended. An owner hold stays until the owner resumes it:
@@ -8339,6 +8349,39 @@ class RunManager:
         finished: EventRecord | None = await store.last_event(run.id, "run_finished")
         error: JsonValue = None if finished is None else finished.data.get("error")
         return failed_moves_queue(ended.status, ended.result, ended.end_reason, error)
+
+    async def _go_on_elsewhere(self, run: RunRecord) -> bool:
+        """Go on with ``run``, which ended as its model's service had nothing left to answer with, as a run on the
+        standby that works in its own program (item 4365, :func:`dotagent.agent.standby_programs.next_program`).
+        Unlike a try of the same model it redoes nothing: the new run is handed the steps that were done, so what the
+        run wrote does not hold it back. A cut call that may have sent something does (:func:`held_back`), and so do
+        ``[agent] resume = "off"`` and the owner's ✋. Whether it went on; a start that fails leaves the end as it
+        stands, for the owner."""
+        if self._stopping:
+            return False
+        store: Store = self._runtime.store
+        try:
+            spent: str | None = spent_of(await store.last_event(run.id, "run_finished"))
+            if spent is None:
+                return False
+            old: RunRecord = await store.get_run(run.id)
+            if not can_resume(old, await self._newest_run_id(old.thread_id)) or await held_by_owner(store, old.id):
+                return False
+            ref: ModelRef | None = await next_program(self._runtime, old, self._resume_mode)
+            if ref is None:
+                return False
+            calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
+            if any(held_back(call) for call in (*calls, *await helpers_cut_calls(self._runtime, old))):
+                return False
+            moved: RunRecord = await self._go_on(old, calls, True, await self._choices_on(old, ref))
+        except DotError as exc:
+            log.warning("standby_program_not_started", run_id=run.id, error=exc.message, context=exc.context)
+            return False
+        await self._runtime.bus.emit(
+            moved.id, MODEL_SWITCHED_EVENT, {"from": old.model, "to": ref.label, "reason": spent, "step": 1}, True
+        )
+        log.info("standby_program_started", run_id=moved.id, from_run_id=old.id, model=ref.label, reason=spent)
+        return True
 
     async def _retry_transient(self, run: RunRecord) -> bool:
         """Try ``run`` once more on its own when its end is one a try helps (item 3251,

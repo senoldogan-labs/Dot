@@ -359,6 +359,10 @@ class OpenCodeMissing(OpenCodeError):
     """The ``opencode`` program that runs Zen's free models (item 283) is not installed."""
 
 
+class OpenCodeLimitError(OpenCodeError):
+    """The free use of Zen's models is spent (item 4365): OpenCode's agent answers again only once it comes back."""
+
+
 class OpenCodeUnsupported(OpenCodeError):
     """The installed ``opencode`` program is one Dot cannot work with: older than the oldest it speaks to (item
     3824)."""
