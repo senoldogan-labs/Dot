@@ -495,3 +495,15 @@ async def test_recalled_notes_are_handed_again_only_inside_the_window(tokens: in
     note = await _note_within_the_window(cast(Any, agent), "Notes.", tokens, _FIT_WINDOW)
     assert (note is not None) is kept
     assert len(stored) == int(kept)
+
+
+_LOCAL_SERVER_REFUSAL: str = (
+    "provider answered HTTP 400: request (135108 tokens) exceeds the available context size (131072 tokens), "
+    "try increasing it"
+)
+
+
+def test_a_local_servers_refusal_is_an_overflow_that_names_its_window() -> None:
+    error = ProviderHttpError(_LOCAL_SERVER_REFUSAL, 400, {})
+    assert is_context_overflow(error) is True
+    assert _reported_context_limit(error) == 131_072
