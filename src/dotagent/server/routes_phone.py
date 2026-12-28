@@ -295,15 +295,22 @@ async def _run_removal(phone_id: str, steps: tuple[_RemovalStep, ...]) -> bool:
     return found
 
 
-async def _remove_phone(ctx: ServerContext, phones: PairedPhones, phone_id: str) -> Response:
-    """The owner removes a phone: its key goes first, so that it can do nothing more whatever fails after it."""
-    if not is_phone_id(phone_id) or not await _run_removal(
-        phone_id, (_key_step(phones, phone_id), *_kept_steps(ctx, phone_id))
-    ):
-        raise NotFoundError("that phone is not paired", {})
-    # A phone the owner removes may have been taken: the sites it could give Dot a free hand on ask again (item 4371).
+async def _close_sites(ctx: ServerContext) -> int:
+    """Take back every site Dot has a free hand on; none of them is kept of the phone, so none counts as found."""
     for kind, _ in await ctx.runtime.store.permits_of(EVERY_CHAT):
         await ctx.runtime.store.drop_chat_permit(EVERY_CHAT, kind)
+    return 0
+
+
+async def _remove_phone(ctx: ServerContext, phones: PairedPhones, phone_id: str) -> Response:
+    """The owner removes a phone: its key goes first, so that it can do nothing more whatever fails after it."""
+    # A phone the owner removes may have been taken: the sites it could give Dot a free hand on ask again (item 4371),
+    # right after its key is gone and whatever fails after.
+    if not is_phone_id(phone_id) or not await _run_removal(
+        phone_id,
+        (_key_step(phones, phone_id), ("open_sites", partial(_close_sites, ctx)), *_kept_steps(ctx, phone_id)),
+    ):
+        raise NotFoundError("that phone is not paired", {})
     return Response(status_code=204)
 
 

@@ -261,3 +261,6 @@ class Decision(FrozenModel):
     source: DecisionSource
     reason: str
     rule_id: str | None
+    # Whether a rule of the owner's asks them about the step, whatever source the question has (item 4371). The gate
+    # sets it for a step on a site they may have given Dot a free hand on, as a guard that asks first hides the rule.
+    rule_asks: bool = False

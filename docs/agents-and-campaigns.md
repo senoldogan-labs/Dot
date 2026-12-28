@@ -416,7 +416,8 @@ run that may only read (research) sends none, nor does a helper, whose run tells
 reads it as outside content does, so that what it does after is judged as after a page until you write in its chat; none
 goes to a run whose approval mode asks you less than its sender's (a run in Ask mode sends none to one in `yolo`), and a
 run of Dot's own initiative sends none to a run that does not ask what it asks (a message, a post or a release outside
-`yolo`, item 850; a payment every run asks, item 2140), but for one of a chat of yours (item 963), and a run a note or a
+`yolo`, item 850; a payment every run asks, item 2140), but for one of a chat of yours (item 963; not in yolo, nor while a site
+is open, with `[policy] yolo_taint_check` off), and a run a note or a
 page marked untrusted sends none on, so that a note is never passed along ([Safety](safety.md)). The secrets Dot holds
 are masked in it.
 

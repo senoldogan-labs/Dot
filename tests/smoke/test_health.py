@@ -265,6 +265,7 @@ async def test_phone_health_counts_all_findings_and_never_exposes_store_details(
 ) -> None:
     db = tmp_path / "health.sqlite3"
     store = await Store.open(db, tmp_path / "images")
+    costliest: list[str] = []
     try:
         # Four costly runs out of twelve: a cheap median, five failed schedules, seven enabled ones currently skipping.
         for n in range(11):
@@ -282,6 +283,8 @@ async def test_phone_health_counts_all_findings_and_never_exposes_store_details(
                 )
                 await store.add_run_tokens(run.id, 400_000 - n if n < 4 and attempt == 0 else 20, 0)
                 await store.finish_run(run.id, "failed" if n < 5 else "done", "")
+                if n < 3 and attempt == 0:
+                    costliest.append(run.id)
     finally:
         await store.close()
     monkeypatch.setattr(routes_about, "db_path", lambda: db)
@@ -302,7 +305,8 @@ async def test_phone_health_counts_all_findings_and_never_exposes_store_details(
         report = report_of(db, tmp_path / "dotx.log", body["read_at"], runtime.schedule_zone)
         assert "routine-02" in report.text() and "routine-03" not in report.text()
         # The three costliest are told by their ids, which the phone names (item 4372).
-        assert report.text().count("run_") == 3 and "private-goal" not in report.text()
+        assert re.findall(r"run_\w+", report.text()) == costliest
+        assert "private-goal" not in report.text()
         monkeypatch.setattr(routes_about, "db_path", lambda: tmp_path / "unavailable")
         error = await client.get(route)
         assert error.status_code == 500

@@ -29,6 +29,7 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.events import Subscription
 from dotagent.llm.router import parse_model_ref
+from dotagent.policy.chat_permits import EVERY_CHAT, site_kind
 from dotagent.policy.types import ActionInfo, ApprovalMode
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
@@ -233,6 +234,18 @@ async def test_no_note_goes_to_a_run_that_asks_less_than_its_sender(runtime: Run
         try:
             with pytest.raises(PolicyDenied, match="yolo_taint_check"):
                 await manager.note_chat(working.thread_id, note)
+            # So is one in a mode that asks, while the owner gave Dot a free hand on a site, where no mode asks (4371).
+            asking: RunRecord = await _stored_run(runtime, "The owner's chat that asks")
+            gate = SimpleNamespace(owners_word=False, owners_chat=True, approval_mode_now=lambda: "ask")
+            manager._handles[asking.id] = cast(
+                RunHandle,
+                SimpleNamespace(run_id=asking.id, thread_id=asking.thread_id, parent_run_id=None, gate=gate),
+            )
+            await runtime.store.add_chat_permit(EVERY_CHAT, site_kind("social.example"), "apr_site")
+            with pytest.raises(PolicyDenied, match="with a site open"):
+                await manager.note_chat(asking.thread_id, note)
+            await runtime.store.drop_chat_permit(EVERY_CHAT, site_kind("social.example"))
+            manager._handles.pop(asking.id, None)
         finally:
             manager._runtime = runtime
         asked = ChatNote(text="Pay it.", shown="Pay it.", from_run_id=careful.id, from_thread_id=careful.thread_id)
