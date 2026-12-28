@@ -3499,11 +3499,13 @@ class RunManager:
             return
         note: str = answer_note((await store.get_agent(run.agent_id)).name, answer)
         tainted: bool = await self._ended_tainted(run.id)
+        # In free mode no run asks anything, the ended one too, whatever its own mode was.
+        asked: ApprovalMode = "yolo" if self._runtime.approvals.free else run.approvals
         for other in await self._live_members(member[0], besides=run.id):
             reader: RunHandle | None = self._handles.get(other.id)
             if reader is None or not self._peers.has_room(other.id):
                 continue
-            if _asks_less(reader.gate.approval_mode_now(), run.approvals):
+            if _asks_less(reader.gate.approval_mode_now(), asked):
                 continue
             try:
                 await self.peer_note(run.id, other.id, note, tainted)

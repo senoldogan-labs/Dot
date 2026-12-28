@@ -376,6 +376,11 @@ async def test_no_words_go_to_an_agent_that_asks_the_owner_less(login_env: dict[
             writer.model_copy(update={"approvals": "ask"}), "Mail Ayse the numbers of 2026."
         )
         assert await runtime.store.events_of_kind(reader.id, "steer", 5) == []
+        # In free mode no run asks, so the stricter agent's answer reaches the other.
+        runtime.approvals.switch_free(True)
+        await manager._share_member_answer(writer.model_copy(update={"approvals": "ask"}), "The numbers are in.")
+        assert manager._handles[reader.id].inbox.qsize() == 1
+        runtime.approvals.switch_free(False)
         manager._handles[reader.id].gate._approval_mode = "ask"
         assert await manager.tell_part(lead.id, reader.id, "Take the numbers of 2026.")
         _let_them_end()

@@ -817,8 +817,9 @@ A helper at work stands as a row at the chat's end, under the live line, and sta
 it has ended (item 4407): its face, its name and how it stands, a running clock, its job and what it does now. A plain
 helper has no name, so its job is its headline. A tap opens its chat, and **Stop** beside it stops that helper alone. The
 row leaves when the helper ends. While two or more work, a line over the rows says how many ("3 helpers at work") and
-opens the Helpers sheet. At most three rows stand, those that began first, so that a group chat with many members at work
-stays a chat; the line counts them all.
+opens the Helpers sheet. At most three rows stand, so that a group chat with many members at work stays a chat: the
+helpers at work before those being stopped, and of them those that began first. The line counts every helper at work, and
+none being stopped.
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. A tap on the live line opens the work in the chat,
 also with **Show steps** off (item 3999); a second tap, or the end of the task, folds it back. Steps one after another
