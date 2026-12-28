@@ -1947,6 +1947,7 @@
           "type": "string"
         },
         "kind": {
+          "description": "save: what the note is.",
           "enum": [
             "profile",
             "people",
@@ -3565,7 +3566,7 @@
       "additionalProperties": false,
       "properties": {
         "command": {
-          "description": "A check that only reads on this Mac (test -f out.zip, grep -q done build.log).",
+          "description": "A check that only reads on this Mac, true if the job failed too (grep -qE 'done|Error' a.log).",
           "type": "string"
         },
         "contains": {
@@ -3575,7 +3576,7 @@
         },
         "every_s": {
           "default": 10,
-          "description": "Most seconds between checks; the first come sooner.",
+          "description": "url: most seconds between checks; the first come sooner.",
           "maximum": 600,
           "minimum": 2,
           "type": "integer"

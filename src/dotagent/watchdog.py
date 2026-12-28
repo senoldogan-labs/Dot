@@ -18,7 +18,8 @@ article puts an independent watchdog against. Each look, a process that ends, do
   job is not loaded though its property list is there, item 1310), ``watchdog_run_stuck``, ``watchdog_config_unread``
   (the settings do not read: told to the owner once) and ``watchdog_failed``. A load that keeps failing is told once.
 
-The database is read through a read-only connection; the look changes nothing of Dot's but its own file.
+The database is read through a read-only connection; the look changes nothing of Dot's but its own file. A look comes
+every minute, so it loads only what it always needs: what a restart or a stuck run needs is imported there (item 4392).
 """
 
 import asyncio
@@ -31,9 +32,8 @@ from contextlib import closing
 from pathlib import Path
 
 import httpx
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from dotagent.cli_daemon import probe_daemon, restart_service
 from dotagent.config import AppConfig, load_user_config
 from dotagent.core.errors import DotError, ServiceError
 from dotagent.core.files import write_whole
@@ -43,9 +43,7 @@ from dotagent.core.paths import db_path, dot_home, ensure_layout, log_dir, token
 from dotagent.core.types import FrozenModel
 from dotagent.launchd import JobState, inspect_job, inspect_restart_job, launch_agent_path, load_job
 from dotagent.secrets import mask_filled
-from dotagent.server.guard import read_token
 from dotagent.server.links import base_url, health_url
-from dotagent.server.views import HealthView
 
 log = get_logger(__name__)
 
@@ -64,6 +62,7 @@ _LOAD_MARK: str = "load-failed"
 _MARKS: frozenset[str] = frozenset({_CONFIG_MARK, _LOAD_MARK})
 _STATE_FILE: str = "watchdog.json"
 _DB_TIMEOUT_S: float = 5.0
+_HEALTH_TIMEOUT_S: float = 3.0
 _TELL_TIMEOUT_S: float = 10.0
 _GOAL_CHARS: int = 80
 
@@ -73,6 +72,13 @@ class WatchdogState(FrozenModel):
 
     misses: int
     told: tuple[str, ...]
+
+
+class _Health(BaseModel):
+    """What the look reads of the health check's answer, which names more."""
+
+    ok: bool
+    version: str
 
 
 class StuckRun(FrozenModel):
@@ -158,11 +164,12 @@ async def tell_stuck(base: str, token: str, run: StuckRun) -> None:
 async def _answers(url: str) -> bool:
     """Whether the health check at ``url`` answers: one that times out or answers something else does not."""
     try:
-        health: HealthView | None = await probe_daemon(url)
-    except ServiceError as error:
-        log.warning("watchdog_health_failed", url=url, error=error.message)
+        async with httpx.AsyncClient(timeout=_HEALTH_TIMEOUT_S, trust_env=False) as client:
+            _Health.model_validate_json((await client.get(url)).content)
+    except (httpx.HTTPError, ValidationError) as error:
+        log.warning("watchdog_health_failed", url=url, error=repr(error))
         return False
-    return health is not None
+    return True
 
 
 def _runs_told(told: tuple[str, ...]) -> tuple[str, ...]:
@@ -241,8 +248,10 @@ async def _unanswered(uid: int, pid: int, url: str, state: WatchdogState, path: 
     log.warning("watchdog_unanswered", url=url, misses=misses, pid=pid)
     if misses < MISSES_BEFORE_RESTART:
         return WatchdogState(misses=misses, told=state.told)
+    from dotagent.cli_daemon import restart_service
+
     try:
-        health: HealthView = await restart_service(launch_agent_path(Path.home()), uid, url)
+        version: str = (await restart_service(launch_agent_path(Path.home()), uid, url)).version
     except DotError:
         # The owner is told, and the looks count again from none (the pre-push review of item 925): the next try
         # is three looks on, not every minute; the error goes on to the log.
@@ -252,7 +261,7 @@ async def _unanswered(uid: int, pid: int, url: str, state: WatchdogState, path: 
             f"Dot did not answer for {misses} minutes, and the watchdog could not restart it.",
         )
         raise
-    log.warning("watchdog_restarted", misses=misses, version=health.version)
+    log.warning("watchdog_restarted", misses=misses, version=version)
     await show_notification(
         "Dot was restarted", f"Dot did not answer for {misses} minutes, so the watchdog restarted it."
     )
@@ -266,6 +275,8 @@ async def _tell_stuck_runs(config: AppConfig, now: float, state: WatchdogState, 
     for run in _unreported_stuck(stuck, state.told):
         log.warning("watchdog_run_stuck", run_id=run.run_id, quiet_s=run.quiet_s)
         try:
+            from dotagent.server.guard import read_token
+
             await tell_stuck(base_url(config.server.host, config.server.port), read_token(token_path()), run)
         except DotError:
             # The runs told before this one stay told (the pre-push review of item 925): kept, then the error goes

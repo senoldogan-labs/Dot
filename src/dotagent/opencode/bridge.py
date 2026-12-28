@@ -77,12 +77,23 @@ INSTRUCTIONS: str = (
     "theirs."
 )
 
-# The tools of Dot's that change nothing the owner or the run can see, their own bookkeeping aside, marked so to the
-# program (item 4097): Claude Code runs the calls of one reply side by side only for an MCP tool that says it is
-# read-only, and one after another else. A tool is here only when Dot's own loop runs it beside others too
-# (``parallel_safe``) and every use of it is a read: ``web_fetch`` is not, as its crawl writes files.
-READ_ONLY_TOOLS: frozenset[str] = frozenset(
-    {"read_file", "list_dir", "find_files", "search_files", "web_search", "memory_search", "search_chats", "skill"}
+# The tools of Dot's whose calls in one reply run side by side (item 4097): Claude Code does that only for an MCP tool
+# marked read-only, and runs the rest one after another. A tool is here only when Dot's own loop runs it beside others
+# too (``parallel_safe``). All but the last two only read. Those hand a part of the work to a run of its own (item
+# 4392): the program's mark opens nothing for them, as every call goes through Dot's own gate.
+SIDE_BY_SIDE_TOOLS: frozenset[str] = frozenset(
+    {
+        "read_file",
+        "list_dir",
+        "find_files",
+        "search_files",
+        "web_search",
+        "memory_search",
+        "search_chats",
+        "skill",
+        "message_agent",
+        "delegate",
+    }
 )
 
 type CallRunner = Callable[[ToolCall], Awaitable[ToolResult]]
@@ -153,7 +164,7 @@ def mcp_tool(spec: ToolSpec) -> Tool:
         name=spec.name,
         description=spec.description,
         input_schema=dict(spec.parameters),
-        annotations=ToolAnnotations(read_only_hint=True) if spec.name in READ_ONLY_TOOLS else None,
+        annotations=ToolAnnotations(read_only_hint=True) if spec.name in SIDE_BY_SIDE_TOOLS else None,
     )
 
 

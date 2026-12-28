@@ -1001,9 +1001,9 @@ embed_model = "bge-m3"
 embed_enabled = true
 # How long a run's start waits for its notes, and then for its skills, to be found by meaning, in seconds each (item
 # 2004): past it, the run starts with them found by their words, as when the embedding service fails, and says so. The
-# local server answers in well under a second, and loads its model in about 13 s after keep_alive; a local chat model it
-# serves at the same time held a start for 304 s.
-start_recall_s = 15.0
+# local server answers in well under a second, and loads its model in 1 to 4 s after keep_alive (54 of 56 loads within
+# 5 s, item 4392); a local chat model it serves at the same time held a start for 304 s.
+start_recall_s = 5.0
 # Beside each message you send in the app, one small question of the main model listens to what it tells of you (item
 # 4367): your message alone, never a page or a mail. A taste, your health, someone close to you is kept as a note, which
 # every later chat starts with; a plan with a day, or something still open, Dot comes back to in the chat by itself.

@@ -535,7 +535,7 @@ class MemoryArgs(ToolArgs):
             "older. Omit for facts that add up."
         ),
     )
-    kind: NoteKind | None = None
+    kind: NoteKind | None = Field(default=None, description="save: what the note is.")
     memory_id: str | None = Field(
         default=None,
         min_length=4,

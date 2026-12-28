@@ -199,7 +199,7 @@ from dotagent.claude_code.stream import (
     tool_prefix,
     user_line,
 )
-from dotagent.claude_code.versions import thinking_display
+from dotagent.claude_code.versions import Version, thinking_display
 from dotagent.config import AgentConfig, ClaudeCodeConfig
 from dotagent.core.cancel import uncancelled
 from dotagent.core.errors import (
@@ -244,7 +244,7 @@ from dotagent.process_groups import forget_group, record_group
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.secrets import known_secrets
-from dotagent.server import CLI_SOURCE, REVIEW_SOURCE
+from dotagent.server import APP_MESSAGE_SOURCES, CLI_SOURCE, REVIEW_SOURCE
 from dotagent.skills.types import Skill
 from dotagent.store.db import Store
 from dotagent.store.endings import PREFIX_CUT_SHORT, PREFIX_MODEL_REFUSED
@@ -308,7 +308,7 @@ _SECRET_FILE: int = 0o600
 _HARNESS: str = (
     "# This run's harness\n"
     "This run works in Claude Code on the owner's Claude plan. Your tools are Dot's tools above, those of the MCP "
-    "server {door} (mcp__{door}__<tool>): {tools}. "
+    "server {door} (mcp__{door}__<tool>). "
     # Item 1201: with only the names in the prompt (item 1053), runs called browser_find and search_files with a
     # `query` they had guessed, which neither takes.
     "The definitions of the ones you need most are in your prompt; look any other up with "
@@ -560,6 +560,19 @@ def _write_private(path: Path, text: str) -> Path:
     return path
 
 
+def _thinking(source: str, version: Version | None) -> tuple[str, ...]:
+    """The arguments that pass on the model's thinking, for a message of the owner's alone (item 4392): the program
+    holds a step's words or call back until the thinking is summed up, half a second or so, and only the owner reads
+    it."""
+    return thinking_display(version) if source in APP_MESSAGE_SOURCES else ()
+
+
+def _finish_nudges(source: str, last_text: str, configured: int) -> int:
+    """How often a turn that ended in words is sent back for its ``finish``. A review's words are its verdict: sent
+    back, all 498 of two weeks said them a second time (item 4392)."""
+    return 0 if source == REVIEW_SOURCE and last_text else configured
+
+
 def claude_argv(
     program: str,
     model: str,
@@ -622,7 +635,7 @@ def system_prompt(dot_prompt: str, door: str, tools: Sequence[str], workspace: P
     loop gives a run with the door's ``tools`` (its character, how to work, the owner, the skills, the team, what Dot
     learned), then what this harness changes of it (:data:`_HARNESS`)."""
     ending: str = _ENDS_WITH_FINISH if FINISH_TOOL in tools else _ENDS_WITH_REPLY
-    harness: str = _HARNESS.format(door=door, tools=", ".join(tools), workspace=workspace, ending=ending)
+    harness: str = _HARNESS.format(door=door, workspace=workspace, ending=ending)
     return f"{dot_prompt}\n\n{harness}"
 
 
@@ -1180,7 +1193,11 @@ class _Follow:
             record.noted = []
             record.beside = None
         uncalled: RunOutcome | SendBack | None = uncalled_finish(
-            finished, record.used_tools, record.nudges, config.finish_nudges, self.last_text
+            finished,
+            record.used_tools,
+            record.nudges,
+            _finish_nudges(self.agent.run.source, self.last_text, config.finish_nudges),
+            self.last_text,
         )
         if isinstance(uncalled, SendBack):
             record.nudges += 1
@@ -2840,7 +2857,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
                 queue=queue,
                 quiet=quiet,
                 silence_s=provider.config.silence_s,
-                thinking=thinking_display((await provider.version_of(program)).version),
+                thinking=_thinking(run.source, (await provider.version_of(program)).version),
             )
             pictures: tuple[ImageData, ...] = await asyncio.to_thread(_images, agent.opening.files, info.vision)
             current: _Program = await launch.start(None if resumed is None else resumed.session_id, continuing=False)

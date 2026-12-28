@@ -72,6 +72,9 @@ _MOST_EVERY_S: int = 600
 _PAUSE_SHARE: float = 0.1
 _SOONEST_S: float = 1.0
 _SOONEST_ADDRESS_S: float = 5.0
+# The longest pause between two checks of a file or a command, whatever ``every_s`` says (item 4392): such a check takes
+# some milliseconds, and models ask for 15 to 30 s, which a run then stood still for after what it waited for was true.
+_LONGEST_LOCAL_S: float = 5.0
 _CONTAINS_CHARS: int = 200
 # What a check of an address may take: a page that does not answer within it is a check that failed. A command may take
 # what is left of the wait (item 2420): models wait a set time with ``sleep 120``, and on the owner's Mac four runs saw
@@ -104,7 +107,7 @@ class WaitArgs(ToolArgs):
     command: str | None = Field(
         default=None,
         validation_alias=AliasChoices("command", "condition"),
-        description="A check that only reads on this Mac (test -f out.zip, grep -q done build.log).",
+        description="A check that only reads on this Mac, true if the job failed too (grep -qE 'done|Error' a.log).",
     )
     url: str | None = Field(default=None, description="A public address that must answer 2xx or 3xx.")
     file: str | None = Field(default=None, description="A file that must be there (relative to the workspace).")
@@ -115,7 +118,7 @@ class WaitArgs(ToolArgs):
         default=10,
         ge=_LEAST_EVERY_S,
         le=_MOST_EVERY_S,
-        description="Most seconds between checks; the first come sooner.",
+        description="url: most seconds between checks; the first come sooner.",
     )
     within_minutes: float = Field(default=10.0, gt=0, le=MOST_MINUTES, description="Most minutes to wait.")
 
@@ -424,7 +427,9 @@ def _poll_s(args: WaitArgs, waited_s: float) -> float:
     """The pause before the next check. Its own seam, so a test can poll faster than the soonest check without the
     product's own moving (item 3985)."""
     address: bool = args.url is not None and args.url.strip() != ""
-    return next_check_s(float(args.every_s), _SOONEST_ADDRESS_S if address else _SOONEST_S, waited_s)
+    if address:
+        return next_check_s(float(args.every_s), _SOONEST_ADDRESS_S, waited_s)
+    return next_check_s(min(float(args.every_s), _LONGEST_LOCAL_S), _SOONEST_S, waited_s)
 
 
 async def _pause(seconds: float, owner: OwnerWords | None) -> None:

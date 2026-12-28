@@ -2,6 +2,7 @@
 and what a look does about the daemon and about a stuck run, with launchd, the health check, the restart and the
 daemon's answer stood in for: no test loads a job, restarts a daemon or shows a notification."""
 
+import asyncio
 import sqlite3
 import time
 from contextlib import closing
@@ -96,20 +97,20 @@ def seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Seen:
 
     monkeypatch.setattr(watchdog, "inspect_job", job)
     monkeypatch.setattr(watchdog, "inspect_restart_job", no_restart)
-    monkeypatch.setattr(watchdog, "restart_service", restart)
+    monkeypatch.setattr("dotagent.cli_daemon.restart_service", restart)
     monkeypatch.setattr(watchdog, "show_notification", notify)
     monkeypatch.setattr(watchdog, "tell_stuck", tell)
-    monkeypatch.setattr(watchdog, "read_token", lambda path: "token")
+    monkeypatch.setattr("dotagent.server.guard.read_token", lambda path: "token")
     return record
 
 
 async def test_a_daemon_that_does_not_answer_three_looks_in_a_row_is_restarted_once(
     seen: _Seen, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def hangs(url: str) -> HealthView | None:
-        raise ServiceError("the health check of the daemon failed on the way", {"url": url})
+    async def hangs(url: str) -> bool:
+        return False
 
-    monkeypatch.setattr(watchdog, "probe_daemon", hangs)
+    monkeypatch.setattr(watchdog, "_answers", hangs)
     for look in range(1, MISSES_BEFORE_RESTART):
         assert await watchdog.run(501) == 0
         assert read_state(tmp_path / "watchdog.json").misses == look and seen.restarts == 0
@@ -121,13 +122,13 @@ async def test_a_daemon_that_does_not_answer_three_looks_in_a_row_is_restarted_o
 async def test_a_stuck_run_is_told_once_and_a_daemon_that_answers_is_left_alone(
     seen: _Seen, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def answers(url: str) -> HealthView:
-        return HealthView(ok=True, version="0.0.0-test")
+    async def answers(url: str) -> bool:
+        return True
 
     def stuck(database: Path, now: float, quiet_s: float) -> list[StuckRun]:
         return [StuckRun(run_id="run_mvz1a2b3_0a1b2c", goal="Build the site", quiet_s=2400.0)]
 
-    monkeypatch.setattr(watchdog, "probe_daemon", answers)
+    monkeypatch.setattr(watchdog, "_answers", answers)
     monkeypatch.setattr(watchdog, "stuck_runs", stuck)
     assert await watchdog.run(501) == 0
     assert await watchdog.run(501) == 0
@@ -166,8 +167,8 @@ async def test_a_run_inside_a_call_is_stuck_only_past_that_calls_own_limit(tmp_p
 async def test_a_tell_that_fails_keeps_the_runs_told_before_it(
     seen: _Seen, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def answers(url: str) -> HealthView:
-        return HealthView(ok=True, version="0.0.0-test")
+    async def answers(url: str) -> bool:
+        return True
 
     def stuck(database: Path, now: float, quiet_s: float) -> list[StuckRun]:
         return [
@@ -180,7 +181,7 @@ async def test_a_tell_that_fails_keeps_the_runs_told_before_it(
             raise ServiceError("the daemon did not take the stuck run", {"run_id": run.run_id, "status": 500})
         seen.told.append(run.run_id)
 
-    monkeypatch.setattr(watchdog, "probe_daemon", answers)
+    monkeypatch.setattr(watchdog, "_answers", answers)
     monkeypatch.setattr(watchdog, "stuck_runs", stuck)
     monkeypatch.setattr(watchdog, "tell_stuck", tells_one)
     assert await watchdog.run(501) == 2
@@ -192,15 +193,15 @@ async def test_a_tell_that_fails_keeps_the_runs_told_before_it(
 async def test_a_restart_that_fails_is_told_and_tried_again_three_looks_on(
     seen: _Seen, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def hangs(url: str) -> HealthView | None:
-        raise ServiceError("the health check of the daemon failed on the way", {"url": url})
+    async def hangs(url: str) -> bool:
+        return False
 
     async def fails(plist: Path, uid: int, url: str) -> HealthView:
         seen.restarts += 1
         raise ServiceError("launchctl kickstart failed", {"status": 5})
 
-    monkeypatch.setattr(watchdog, "probe_daemon", hangs)
-    monkeypatch.setattr(watchdog, "restart_service", fails)
+    monkeypatch.setattr(watchdog, "_answers", hangs)
+    monkeypatch.setattr("dotagent.cli_daemon.restart_service", fails)
     for _ in range(MISSES_BEFORE_RESTART - 1):
         assert await watchdog.run(501) == 0
     assert await watchdog.run(501) == 2
@@ -218,11 +219,11 @@ async def test_settings_the_daemon_cannot_read_are_told_once_and_again_after_the
     def unread() -> AppConfig:
         raise ConfigError("[agent] max_concurrent_runs: the settings do not validate", {})
 
-    async def answers(url: str) -> HealthView:
-        return HealthView(ok=True, version="0.0.0-test")
+    async def answers(url: str) -> bool:
+        return True
 
     state_file: Path = tmp_path / "watchdog.json"
-    monkeypatch.setattr(watchdog, "probe_daemon", answers)
+    monkeypatch.setattr(watchdog, "_answers", answers)
     monkeypatch.setattr(watchdog, "stuck_runs", lambda database, now, quiet_s: [])
     monkeypatch.setattr(watchdog, "load_user_config", unread)
     assert await watchdog.run(501) == 0
@@ -250,3 +251,21 @@ async def test_watchdog_told_marks_and_unreported_stuck_helpers() -> None:
         StuckRun(run_id="run_c", goal="C", quiet_s=2300.0),
     ]
     assert [run.run_id for run in watchdog._unreported_stuck(stuck, ("run_a",))] == ["run_b", "run_c"]
+
+
+@pytest.mark.parametrize(
+    ("body", "answers"),
+    [(HealthView(ok=True, version="1").model_dump_json(), True), ("<html>another program</html>", False)],
+)
+async def test_only_dots_own_health_answer_counts(body: str, answers: bool) -> None:
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}".encode())
+        await writer.drain()
+        writer.close()
+
+    server: asyncio.Server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port: int = server.sockets[0].getsockname()[1]
+    async with server:
+        assert await watchdog._answers(f"http://127.0.0.1:{port}/api/health") is answers
+    assert await watchdog._answers(f"http://127.0.0.1:{port}/api/health") is False

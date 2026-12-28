@@ -49,9 +49,9 @@ for name in heavy:
 """
 
 
-def _heavy_chains(target: str) -> list[str]:
+def _heavy_chains(target: str, heavy: tuple[str, ...]) -> list[str]:
     run = subprocess.run(
-        [sys.executable, "-c", _PROBE, target, ",".join(_HEAVY)],
+        [sys.executable, "-c", _PROBE, target, ",".join(heavy)],
         capture_output=True,
         text=True,
         timeout=120,
@@ -62,11 +62,20 @@ def _heavy_chains(target: str) -> list[str]:
 
 
 def test_importing_the_store_pulls_in_no_provider_mcp_browser_or_web_library() -> None:
-    assert _heavy_chains("dotagent.store.db") == []
+    assert _heavy_chains("dotagent.store.db", _HEAVY) == []
 
 
 def test_importing_the_cli_parser_pulls_in_no_provider_mcp_browser_or_web_library() -> None:
-    assert _heavy_chains("dotagent.cli") == []
+    assert _heavy_chains("dotagent.cli", _HEAVY) == []
+
+
+def test_a_look_of_the_watchdog_loads_none_of_the_daemon() -> None:
+    daemon: tuple[str, ...] = (
+        *(name for name in _HEAVY if name != "httpx"),
+        "dotagent.runtime",
+        "dotagent.server.guard",
+    )
+    assert _heavy_chains("dotagent.watchdog", daemon) == []
 
 
 def test_the_parsers_written_out_choices_are_their_sources() -> None:
