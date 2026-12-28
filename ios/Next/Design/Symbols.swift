@@ -130,11 +130,17 @@ extension Image {
     init(pen name: String) {
         self = AppSymbol.of(name)?.image ?? Image(systemName: name)
     }
+
+    /// The same drawing beside a menu row's words (`DotIcon.menuImage`): every row of a `Menu` or a `.contextMenu` takes this
+    /// one, as `init(pen:)` there leaves the row with no name for VoiceOver.
+    init(menuPen name: String) {
+        self = AppSymbol.of(name)?.menuImage ?? Image(systemName: name)
+    }
 }
 
 extension Label where Title == Text, Icon == Image {
     init(_ title: String, pen: String) {
-        self.init { Text(title) } icon: { Image(pen: pen) }
+        self.init { Text(title) } icon: { Image(menuPen: pen) }
     }
 }
 
@@ -181,7 +187,7 @@ struct AppMenuLabel: View {
     }
 
     var body: some View {
-        Label { Text(title) } icon: { Image(pen: systemImage) }
+        Label { Text(title) } icon: { Image(menuPen: systemImage) }
     }
 }
 
@@ -200,7 +206,7 @@ struct AppMenuDetailLabel: View {
     var body: some View {
         Text(title)
         Text(detail)
-        Image(pen: systemImage)
+        Image(menuPen: systemImage)
     }
 }
 
