@@ -389,6 +389,19 @@ async def enable_schedule(
     return await store.get_schedule(schedule_id)
 
 
+async def pause_schedule(store: Store, record: ScheduleRecord, until: float) -> ScheduleRecord:
+    """Have the schedule wait for its firing at ``until`` (item 4384), as ``record`` was read: one changed or switched
+    off since keeps what the owner made of it, and the pause is refused."""
+    async with _EDITING:
+        now_is: ScheduleRecord = await store.get_schedule(record.id)
+        if not now_is.enabled or schedule_revision(now_is) != schedule_revision(record):
+            raise RunConflict(
+                "this schedule was changed meanwhile; read it again before you change it", {"schedule_id": record.id}
+            )
+        await store.set_schedule_enabled(record.id, True, until)
+    return await store.get_schedule(record.id)
+
+
 def schedule_timing(record: ScheduleRecord, zone: ZoneInfo) -> str:
     """When a schedule fires: its cron expression, or the one time it runs."""
     if record.cron is not None:

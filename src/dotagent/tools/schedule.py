@@ -19,7 +19,7 @@ from dotagent.config import SchedulerConfig, ShellConfig
 from dotagent.core.errors import InvalidValueError, ToolInputError
 from dotagent.core.types import JsonObject
 from dotagent.policy.paths import expand_path
-from dotagent.policy.types import ActionInfo, Flag, Risk
+from dotagent.policy.types import APPROVALS_STRICTEST_FIRST, ActionInfo, ApprovalMode, Flag, Risk
 from dotagent.scheduler import DAEMON_NOTE
 from dotagent.scheduler.command import command_goal
 from dotagent.scheduler.plans import (
@@ -30,11 +30,13 @@ from dotagent.scheduler.plans import (
     disable_schedule,
     edit_schedule,
     enable_schedule,
+    pause_schedule,
     remove_schedule,
     render_schedule,
     render_schedule_entry,
     render_schedule_header,
     schedule_order,
+    schedule_revision,
     schedule_timing,
     schedule_zone,
 )
@@ -519,9 +521,13 @@ class ChangeArgs(ToolArgs):
     at: str | None = Field(default=None, description="A new single time, as schedule_create's.")
     # What a repeating schedule runs first (items 2138 and 2657): the sources it watches or the check it runs.
     watch: list[str] | None = Field(
-        default=None, max_length=MOST_SOURCES, description="As schedule_create's; an empty list removes them."
+        default=None,
+        max_length=MOST_SOURCES,
+        description="As schedule_create's, alone in a call; an empty list removes them.",
     )
-    precheck: CheckName | None = Field(default=None, description="As schedule_create's; null removes it.")
+    precheck: CheckName | None = Field(
+        default=None, description="As schedule_create's, alone in a call; null removes it."
+    )
 
     @model_validator(mode="after")
     def _something_changes(self) -> Self:
@@ -593,6 +599,7 @@ def moved_plan(record: ScheduleRecord, args: ChangeArgs) -> ScheduleRequest:
         at=args.at,
         mode="research" if record.mode == "research" else "task",
         options=record.options,
+        written_over=schedule_revision(record),
     )
 
 
@@ -616,7 +623,7 @@ def _skipped_to(record: ScheduleRecord, args: ChangeArgs, until: str, zone: Zone
 def _check_first(args: ChangeArgs, record: ScheduleRecord) -> None:
     """Refuse a check or watched sources ``record`` cannot have, before anyone is asked."""
     watch, precheck = watch_edit(args, record)
-    if record.cron is None and args.cron is None:
+    if record.cron is None:
         raise ToolInputError(
             "a check or watched sources belong to a repeating schedule: a one-time schedule fires once, with "
             "nothing to hold it back",
@@ -641,6 +648,22 @@ def _turns_on(args: ChangeArgs, record: ScheduleRecord) -> bool:
     """Whether the schedule is on once the call is done: as asked, else on when it is or has a new single time to run
     at, as one that ran is off."""
     return args.enabled if args.enabled is not None else record.enabled or args.at is not None
+
+
+def _refuse_looser(args: ChangeArgs, record: ScheduleRecord, ctx: ToolContext) -> None:
+    """Refuse to have a schedule run, at a new time or again, whose runs ask the owner less than this run does: it would
+    get done unasked what this run asks first, as a note to such a run would (item 957). Switching it off, or a pause,
+    takes away and is let through."""
+    if args.cron is None and args.at is None and args.enabled is not True:
+        return
+    asks: ApprovalMode = "yolo" if ctx.runtime.approvals.free else ctx.approvals
+    theirs: ApprovalMode = record.options.approvals or ctx.runtime.config.policy.approvals
+    if APPROVALS_STRICTEST_FIRST.index(theirs) > APPROVALS_STRICTEST_FIRST.index(asks):
+        raise ToolInputError(
+            f"the runs of this schedule work in {theirs}, which asks the user less than this run's {asks}: they "
+            "move it or switch it on themselves on their phone (Scheduled), or in a chat that works in the same mode",
+            {"schedule_id": record.id, "approvals": theirs},
+        )
 
 
 def _change_words(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInfo, ctx: ToolContext) -> str:
@@ -676,8 +699,12 @@ async def _classify_change(args: ChangeArgs, ctx: ToolContext) -> ActionInfo:
         if args.precheck is not None:
             await asyncio.to_thread(ready_check, args.precheck)
         return _action(SCHEDULE_WATCH_GRANT, _first_words(args, record), "low")
+    _refuse_looser(args, record, ctx)
     zone: ZoneInfo = await schedule_zone(record.options, ctx.runtime.schedule_zone)
-    return _action(SCHEDULE_CHANGE_TOOL, _change_words(args, record, zone, ctx), "low")
+    # Of this schedule alone: an "Always allow" given here is none for another one.
+    return _action(SCHEDULE_CHANGE_TOOL, _change_words(args, record, zone, ctx), "low").model_copy(
+        update={"target": f"schedule {record.id}"}
+    )
 
 
 async def _run_change(args: ChangeArgs, ctx: ToolContext) -> ToolResult:
@@ -692,9 +719,13 @@ async def _run_change(args: ChangeArgs, ctx: ToolContext) -> ToolResult:
         None if args.skip_until is None else _skipped_to(record, args, args.skip_until, zone, now)
     )
     on: bool = _turns_on(args, record)
+    if not args.sets_first:
+        _refuse_looser(args, record, ctx)
     if args.sets_first:
         watch, precheck = watch_edit(args, record)
-        plan: ScheduleRequest = edited_plan(record, watch, precheck, await read_outside(ctx))
+        plan: ScheduleRequest = edited_plan(record, watch, precheck, await read_outside(ctx)).model_copy(
+            update={"written_over": schedule_revision(record)}
+        )
         record = await edit_schedule(store, config, fallback, record.id, plan, on, now)
     elif args.cron is not None or args.at is not None:
         record = await edit_schedule(store, config, fallback, record.id, moved_plan(record, args), on, now)
@@ -703,8 +734,7 @@ async def _run_change(args: ChangeArgs, ctx: ToolContext) -> ToolResult:
     else:
         record = await disable_schedule(store, record.id)
     if skipped_to is not None:
-        await store.set_schedule_enabled(record.id, True, skipped_to)
-        record = await store.get_schedule(record.id)
+        record = await pause_schedule(store, record, skipped_to)
     await tell_schedules_changed(ctx.runtime.bus)
     return ok(f"Changed: {render_schedule(record, zone)}")
 

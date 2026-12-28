@@ -43,6 +43,7 @@ from dotagent.llm.types import Effort, Speed
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.plugins import scout_service
 from dotagent.plugins.scout_types import ScoutState
+from dotagent.policy.chat_permits import key_of_action
 from dotagent.policy.types import ActionInfo, ApprovalMode
 from dotagent.pr_review.job import PassReport
 from dotagent.proactive.watchers import WatcherRecord, WatcherRequest, add_watcher, remove_watcher, update_state
@@ -509,6 +510,26 @@ async def test_a_run_moves_pauses_and_resumes_a_schedule_in_place(runtime: Runti
     for beside in ({"skip_until": ""}, {"enabled": True}, {"cron": "0 7 * * *"}):
         with pytest.raises(ToolInputError, match="a call of their own"):
             await _prepare(runtime, run, "schedule_change", {"schedule_id": schedule_id, "watch": ["mail"], **beside})
+
+
+async def test_a_run_has_no_schedule_run_that_asks_the_owner_less(runtime: Runtime) -> None:
+    """The security review of item 4384: a run that asks could have a yolo schedule's work done again unasked, and one
+    "Always allow" held for every schedule."""
+    yolo: RunRecord = await _chat_run(runtime)
+    made = [
+        await _call(runtime, yolo, "schedule_create", {"name": name, "goal": "Send the invoice", "cron": "0 9 1 * *"})
+        for name in ("Invoice", "Other")
+    ]
+    first, second = (str(re.findall(r"sch_\w+", reply.text)[0]) for reply, _ in made)
+    careful: RunRecord = yolo.model_copy(update={"approvals": "ask"})
+    change: JsonObject
+    for change in ({"at": "2099-01-01T09:00"}, {"cron": "*/5 * * * *"}, {"enabled": True}):
+        with pytest.raises(ToolInputError, match="asks the user less"):
+            await _prepare(runtime, careful, "schedule_change", {"schedule_id": first, **change})
+    off, action = await _call(runtime, careful, "schedule_change", {"schedule_id": first, "enabled": False})
+    assert not off.is_error and not (await runtime.store.get_schedule(first)).enabled
+    other, _ = await _prepare(runtime, careful, "schedule_change", {"schedule_id": second, "enabled": False})
+    assert key_of_action(action) != key_of_action(other.action)
 
 
 async def test_a_pause_switches_on_only_what_it_says_it_does(runtime: Runtime, monkeypatch: pytest.MonkeyPatch) -> None:

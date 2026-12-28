@@ -2545,7 +2545,7 @@
           "type": "boolean"
         },
         "precheck": {
-          "description": "As schedule_create's; null removes it.",
+          "description": "As schedule_create's, alone in a call; null removes it.",
           "type": "string"
         },
         "schedule_id": {
@@ -2558,7 +2558,7 @@
           "type": "string"
         },
         "watch": {
-          "description": "As schedule_create's; an empty list removes them.",
+          "description": "As schedule_create's, alone in a call; an empty list removes them.",
           "items": {
             "type": "string"
           },

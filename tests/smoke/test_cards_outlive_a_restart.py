@@ -184,3 +184,19 @@ async def test_the_owners_stop_still_closes_the_card(login_env: dict[str, str]) 
             manager.cancel(run.id)
             assert (await _ended(manager, run.id)).status == "cancelled"
             assert (await runtime.store.get_approval(card.id)).status == "expired"
+
+
+async def test_a_stop_of_the_run_that_went_on_closes_the_card_it_went_on_from(login_env: dict[str, str]) -> None:
+    with scratch_home() as home, eval_environment(home, {}):
+        async with _daemon(login_env, [_turn(ASK)]) as (runtime, manager):
+            _, card = await _asked(runtime, manager)
+        async with _daemon(login_env, [_finish("The plan waits on the card.", False)]) as (runtime, manager):
+            await manager.recover()
+            (resumed,) = await manager.resume_safe()
+            async with asyncio.timeout(_LIMIT_S):
+                while (await runtime.store.get_run(resumed.id)).status != "blocked":  # noqa: ASYNC110 - no event tells it
+                    await asyncio.sleep(0.02)
+            manager.cancel(resumed.id)
+            assert (await _ended(manager, resumed.id)).status == "cancelled"
+            closed: ApprovalRecord = await runtime.store.get_approval(card.id)
+            assert (closed.status, closed.decided_by) == ("expired", "system")

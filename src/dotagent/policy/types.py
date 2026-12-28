@@ -132,6 +132,7 @@ DecisionSource = Literal[
 # that is no question stands: a research run's limit, and the secret that a run which read outside content would send
 # out (item 525).
 ApprovalMode = Literal["supervised", "ask", "auto", "yolo"]
+APPROVALS_STRICTEST_FIRST: tuple[ApprovalMode, ...] = ("supervised", "ask", "auto", "yolo")
 # What the agent's own question (``ask_user``) does in a run nobody can answer during it (``[agent] questions``,
 # ``agent.progress.can_ask_user``): ``wait`` for the answer, or ``leave`` it for the user and go on. A run the user can
 # answer chooses for each question (``tools.context.AskMode``, item 508).
