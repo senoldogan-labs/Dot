@@ -238,7 +238,7 @@ def test_schedule_delete_is_in_the_prompt_from_the_start() -> None:
     called it not looked up with ``id`` for its ``schedule_id`` (7 of 30 calls on the owner's Mac), each refused and
     sent again; its definition is in the prompt from the start."""
     assert "schedule_delete" in LOADED_TOOLS
-    assert loaded_tools(["schedule_delete", "schedule_create", "schedule_watch"], "ui") == {"schedule_delete"}
+    assert loaded_tools(["schedule_delete", "schedule_create", "schedule_change"], "ui") == {"schedule_delete"}
 
 
 def test_the_core_tools_are_in_the_prompt_whole_and_the_others_are_looked_up() -> None:

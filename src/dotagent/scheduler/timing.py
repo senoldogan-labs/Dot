@@ -134,6 +134,18 @@ def next_firing(cron: str, after: float, zone: ZoneInfo) -> float | None:
     return found[0] if found else None
 
 
+def moved_firing(cron: str, waits_for: float, now: float, before: str, zone: ZoneInfo) -> float | None:
+    """The firing of ``cron`` a schedule waits for once the Mac's zone is ``zone`` and no longer ``before`` (item 3689):
+    its next one there; for one whose owner asked for no run before a day (item 4384: ``waits_for`` is later than its
+    next firing was), the first from that same local time on. Reads the zone database: call it off the event loop."""
+    old: ZoneInfo = named_zone(before)
+    ordinary: float | None = next_firing(cron, now, old)
+    if ordinary is None or waits_for <= ordinary:
+        return next_firing(cron, now, zone)
+    wall: str = datetime.fromtimestamp(waits_for, old).replace(tzinfo=None).isoformat()
+    return next_firing(cron, max(now, local_moment(wall, zone) - 1), zone)
+
+
 # The time of day that turns a daily job off (``[scout] time``, ``[repair] time``, ``[health] report_time``, ...).
 DAILY_OFF: str = "off"
 

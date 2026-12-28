@@ -31,7 +31,7 @@ from dotagent.tools import schedule as schedule_module
 from dotagent.tools import work_orders as work_orders_module
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import ToolContext
-from dotagent.tools.schedule import CreateArgs, _run_create, _watch_tool
+from dotagent.tools.schedule import CreateArgs, _change_tool, _run_create
 from dotagent.tools.todos import TODO_TOOL, build_todo_tools
 from dotagent.tools.work_orders import build_work_order_tools
 
@@ -167,7 +167,7 @@ async def test_a_schedule_edit_sets_the_mark_and_never_clears_it(
         config=SimpleNamespace(scheduler=SimpleNamespace(min_interval_s=300)),
         bus=SimpleNamespace(),
     )
-    tool = _watch_tool()
+    tool = _change_tool()
     prepared = await tool.prepare({"schedule_id": record.id, "watch": ["mail"]}, ctx)
     result: ToolResult = await prepared.run(ctx)
     assert not result.is_error, result.text

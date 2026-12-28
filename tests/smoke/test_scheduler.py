@@ -86,7 +86,7 @@ from dotagent.scheduler.runner import (
     late_goal,
     missed_status,
 )
-from dotagent.scheduler.timing import format_local, named_zone, next_firing
+from dotagent.scheduler.timing import format_local, moved_firing, named_zone, next_firing
 from dotagent.scheduler.told import SCHEDULES_CHANGED_EVENT
 from dotagent.server.daemon import _dot_needs_awake
 from dotagent.store.daily import local_day, read_metrics
@@ -252,12 +252,12 @@ async def test_a_schedule_whose_time_cannot_be_read_holds_no_other_back_and_the_
     broken: ScheduleRecord = await _schedule(runtime, _cron("Broken", "7 9 * * *"))
     whole: ScheduleRecord = await _schedule(runtime, _cron("Whole", "0 9 * * *"))
 
-    def firing(cron: str, after: float, zone: ZoneInfo) -> float | None:
+    def firing(cron: str, waits_for: float, at: float, before: str, zone: ZoneInfo) -> float | None:
         if cron == broken.cron:
             raise ToolInputError("not a valid cron expression", {"cron": cron})
-        return next_firing(cron, after, zone)
+        return moved_firing(cron, waits_for, at, before, zone)
 
-    monkeypatch.setattr(scheduler_runner, "next_firing", firing)
+    monkeypatch.setattr(scheduler_runner, "moved_firing", firing)
     monkeypatch.setenv("TZ", "America/New_York")
     async with runtime.bus.subscribe_kinds(frozenset({SCHEDULES_CHANGED_EVENT})) as told:
         await scheduler.tick(now)
@@ -439,7 +439,7 @@ async def test_the_model_makes_a_schedule_that_watches_mail_and_changes_what_one
         )
 
     changed, action = await _call(
-        runtime, run, "schedule_watch", {"schedule_id": schedule_id, "watch": ["github", "mail"]}
+        runtime, run, "schedule_change", {"schedule_id": schedule_id, "watch": ["github", "mail"]}
     )
     assert not changed.is_error, changed.text
     assert (action.tool, action.risk) == ("schedule_watch", "low")
@@ -451,7 +451,7 @@ async def test_the_model_makes_a_schedule_that_watches_mail_and_changes_what_one
         "Look for replies to the launch mail",
         True,
     )
-    removed, _ = await _call(runtime, run, "schedule_watch", {"schedule_id": schedule_id, "watch": []})
+    removed, _ = await _call(runtime, run, "schedule_change", {"schedule_id": schedule_id, "watch": []})
     assert not removed.is_error, removed.text
     assert (await runtime.store.get_schedule(schedule_id)).options.watch == ()
 
@@ -461,7 +461,48 @@ async def test_the_model_makes_a_schedule_that_watches_mail_and_changes_what_one
     single: re.Match[str] | None = re.match(r"Scheduled: (sch_\w+) ", once.text)
     assert single is not None
     with pytest.raises(ToolInputError, match="repeating schedule"):
-        await _call(runtime, run, "schedule_watch", {"schedule_id": single.group(1), "watch": ["mail"]})
+        await _call(runtime, run, "schedule_change", {"schedule_id": single.group(1), "watch": ["mail"]})
+
+
+async def test_a_run_moves_pauses_and_resumes_a_schedule_in_place(runtime: Runtime) -> None:
+    """Item 4384: "make it eight" and "not this week" change the schedule there is. It was deleted and made again, which
+    lost its history; its goal, chat and approvals are not the run's to change."""
+    run: RunRecord = await _chat_run(runtime)
+    created, _ = await _call(
+        runtime, run, "schedule_create", {"name": "Brief", "goal": "Tell me what is new", "cron": "0 9 * * *"}
+    )
+    match: re.Match[str] | None = re.match(r"Scheduled: (sch_\w+) ", created.text)
+    assert match is not None
+    schedule_id: str = match.group(1)
+    before: ScheduleRecord = await runtime.store.get_schedule(schedule_id)
+
+    moved, action = await _call(runtime, run, "schedule_change", {"schedule_id": schedule_id, "cron": "0 8 * * *"})
+    assert not moved.is_error, moved.text
+    assert (action.tool, action.risk) == ("schedule_change", "low")
+    assert action.summary.startswith(f'Change schedule "Brief" ({schedule_id}): run it at cron 0 8 * * *, first run ')
+    now_at: ScheduleRecord = await runtime.store.get_schedule(schedule_id)
+    assert (now_at.cron, now_at.enabled) == ("0 8 * * *", True)
+    assert (now_at.goal, now_at.options, now_at.created_at) == (before.goal, before.options, before.created_at)
+
+    zone: ZoneInfo = runtime.schedule_zone
+    week: datetime = (datetime.now(zone) + timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
+    until: str = week.replace(tzinfo=None).isoformat()
+    paused, action = await _call(runtime, run, "schedule_change", {"schedule_id": schedule_id, "skip_until": until})
+    assert not paused.is_error, paused.text
+    assert "no run before" in action.summary
+    skipping: ScheduleRecord = await runtime.store.get_schedule(schedule_id)
+    assert skipping.enabled and skipping.next_run_at == week.replace(hour=8).timestamp()
+    # Setting what it runs first keeps the pause.
+    await _call(runtime, run, "schedule_change", {"schedule_id": schedule_id, "watch": ["mail"]})
+    assert (await runtime.store.get_schedule(schedule_id)).next_run_at == skipping.next_run_at
+
+    for enabled in (False, True):
+        await _call(runtime, run, "schedule_change", {"schedule_id": schedule_id, "enabled": enabled})
+        switched: ScheduleRecord = await runtime.store.get_schedule(schedule_id)
+        assert switched.enabled is enabled and (switched.next_run_at is not None) is enabled
+
+    with pytest.raises(ToolInputError, match="not in the future"):
+        await _prepare(runtime, run, "schedule_change", {"schedule_id": schedule_id, "skip_until": "2020-01-01T00:00"})
 
 
 async def test_the_model_makes_a_schedule_that_runs_a_check_first(runtime: Runtime) -> None:
@@ -492,7 +533,7 @@ async def test_the_model_makes_a_schedule_that_runs_a_check_first(runtime: Runti
 
     # A watch call sets, keeps and clears the check as the API's PATCH does, and leaves the rest of the schedule be.
     changed, action = await _call(
-        runtime, run, "schedule_watch", {"schedule_id": schedule_id, "precheck": "price-below-90.sh"}
+        runtime, run, "schedule_change", {"schedule_id": schedule_id, "precheck": "price-below-90.sh"}
     )
     assert not changed.is_error, changed.text
     assert action.summary == f'Run "Price" ({schedule_id}) only if its check price-below-90.sh says to wake'
@@ -503,7 +544,7 @@ async def test_the_model_makes_a_schedule_that_runs_a_check_first(runtime: Runti
         "Tell me when the price is below 90",
         True,
     )
-    cleared, action = await _call(runtime, run, "schedule_watch", {"schedule_id": schedule_id, "precheck": None})
+    cleared, action = await _call(runtime, run, "schedule_change", {"schedule_id": schedule_id, "precheck": None})
     assert not cleared.is_error, cleared.text
     assert action.summary == f'Run "Price" ({schedule_id}) every firing'
     assert (await runtime.store.get_schedule(schedule_id)).options.precheck is None
@@ -522,9 +563,9 @@ async def test_the_model_makes_a_schedule_that_runs_a_check_first(runtime: Runti
                 "precheck": "price-below-90.sh",
             },
         )
-    await _call(runtime, run, "schedule_watch", {"schedule_id": schedule_id, "precheck": "price-below-90.sh"})
+    await _call(runtime, run, "schedule_change", {"schedule_id": schedule_id, "precheck": "price-below-90.sh"})
     with pytest.raises(ToolInputError, match="not both"):
-        await _prepare(runtime, run, "schedule_watch", {"schedule_id": schedule_id, "watch": ["mail"]})
+        await _prepare(runtime, run, "schedule_change", {"schedule_id": schedule_id, "watch": ["mail"]})
 
     # The name is the file's, held to the checks folder as the API holds it.
     with pytest.raises(ToolInputError, match="file name"):

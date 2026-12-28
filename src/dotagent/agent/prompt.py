@@ -442,7 +442,7 @@ _SCHEDULES_SECTION: str = """# Schedules
 - schedule_create runs a goal later, once at a local time or repeatedly on a cron expression. The goal must be \
 complete on its own: its run goes on in this chat later, without anyone watching. A repeating one can run a check \
 first (precheck), so a run starts only when the check says so. schedule_list shows what exists (look before you \
-create a duplicate); schedule_delete removes one; schedule_watch sets an existing one's watch or check.
+create a duplicate); schedule_delete removes one; schedule_change moves, pauses or changes one in place.
 - Daily automation goes in Dot's schedules (a script on a rhythm: schedule_create with command, which runs it with no \
 model), never in launchd, cron or another scheduler outside Dot, which Dot cannot show, stop or record.
 - Schedules start their runs only while the Dot daemon is running. Say so when you create one."""
@@ -811,8 +811,8 @@ _UNLESS: tuple[tuple[tuple[str, ...], str, str], ...] = (
     # Schedule neighbours (item 4100).
     (("schedule_list",), "schedule_list shows what exists (look before you create a duplicate); ", ""),
     (("schedule_delete",), "schedule_delete removes one; ", ""),
-    (("schedule_watch",), "; schedule_watch sets an existing one's watch or check.", "."),
-    (("schedule_watch",), "schedule_watch sets an existing one's watch or check.", ""),
+    (("schedule_change",), "; schedule_change moves, pauses or changes one in place.", "."),
+    (("schedule_change",), "schedule_change moves, pauses or changes one in place.", ""),
     # Team neighbours (item 4100).
     (("create_team",), "then create_team.", "then keep them as the team."),
     (("create_team",), "; create_team makes a team of them", ""),

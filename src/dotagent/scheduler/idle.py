@@ -95,6 +95,7 @@ _INSIDE_TOOLS: frozenset[str] = frozenset(
         "schedule_list",
         "schedule_create",
         "schedule_delete",
+        "schedule_change",
         "schedule_watch",
         "show_cards",
         "show_page",

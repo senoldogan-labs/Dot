@@ -454,7 +454,7 @@ check too, for its output, and starts the task whatever it says; a check that fa
 one-time schedule takes no check, and the name must be a plain file
 name (letters, digits, `.`, `-`, `_`), checked to be an executable file when the schedule is saved. You set it in the
 schedule's edit sheet on the phone (**Check first**) or the API (`precheck`); a run sets one with `schedule_create`'s
-`precheck` and changes it with `schedule_watch` (item 2657), and it may only name a file that is already an executable
+`precheck` and changes it with `schedule_change` (item 2657), and it may only name a file that is already an executable
 in that folder, so it cannot make Dot run code that is not there already. The checks folder is among what Dot loads and
 runs, so a run changes a check only as it changes Dot's other code.
 The scheduler's tick waits for a check, so a slow one holds the next firings back by up to its 30 seconds, and
@@ -471,7 +471,7 @@ if [ "$price" -lt 90 ]; then echo '{"wake": true}'; else echo '{"wake": false}';
 
 **Run only when something changed** (item 2138). A repeating schedule may name up to five sources to watch, one per line
 in its edit sheet on the phone (**Run only when something changed**, or `watch` in the API; a
-run gives it with `schedule_create`'s `watch` and sets an existing one's with `schedule_watch`, item 2361): a
+run gives it with `schedule_create`'s `watch` and sets an existing one's with `schedule_change`, item 2361): a
 page's `http`/`https` address (a job board, a price page, a feed, an API's answer), `mail` (the newest Gmail Primary or Outlook Focused inbox
 messages of every account signed in under Settings › Connect apps) or `github` (your unread GitHub notifications). Each
 firing reads them first, with no model, and keeps a fingerprint of each: the SHA-256 of a page's visible text (an HTML
@@ -498,7 +498,7 @@ goes ahead: one whose schedule was deleted, switched off, edited or already fire
 nothing of what is kept, and neither is anything kept for sources the schedule no longer watches. Run now ignores the
 sources. A schedule
 either runs a check first or watches sources, not both, and a one-time schedule watches none: a run that gives both
-is refused. The model sets either with `schedule_create` and changes it with `schedule_watch`, which leaves what it
+is refused. The model sets either with `schedule_create` and changes it with `schedule_change`, which leaves what it
 does not name as it is and removes watched sources with an empty list and a check with `null` (items 2361 and 2657).
 The fingerprints and the times of the quiet firings of the last month are kept in
 the store's key/value table (`scheduler.watch.<id>`) and go with the schedule. A state that cannot be read (written

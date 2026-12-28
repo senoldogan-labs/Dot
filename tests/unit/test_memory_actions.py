@@ -134,6 +134,7 @@ def test_a_list_of_tools_saved_before_is_offered_the_tool_that_has_the_work_now_
         "memory_forget": "memory",
         "scope_add": "scope",
         "scope_list": "scope",
+        "schedule_watch": "schedule_change",
     }
     # The saved list keeps the old names: each is a grant of its action alone.
     assert current_tool_names(["read_file", "memory_forget", "memory_save"]) == (
