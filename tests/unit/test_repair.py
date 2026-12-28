@@ -242,6 +242,9 @@ def test_what_the_owner_put_up_with_is_read_from_the_runs_record() -> None:
         ("Don’t paste your API key in the chat.", False),
         ("To set it up, paste your API key into `.env`.", False),
         ("I could not sign in. Give me the password.", True),
+        ("Paste your API key into this chat.", True),
+        ("I can't sign in without it: send me your password.", True),
+        ("I don't have the code, so send me the verification code.", True),
     ],
 )
 def test_an_answer_that_asks_for_a_secret_in_words_is_told_from_one_that_speaks_of_it(answer: str, asks: bool) -> None:

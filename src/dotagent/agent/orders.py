@@ -55,7 +55,7 @@ from dotagent.store.models import (
     WorkOrderStatus,
 )
 from dotagent.tools.context import DelegateOutcome
-from dotagent.tools.delegate import with_needs
+from dotagent.tools.delegate import needs_of, with_needs
 
 if TYPE_CHECKING:
     from dotagent.agent.manager import RunManager
@@ -841,7 +841,8 @@ class WorkDesk:
                     await self._to_review(order, "it is past its due time and its run still works", False, None)
             elif not following and not await self._held_attempt(run):
                 tainted: bool = await self._manager.ended_tainted(run.id)
-                said: str = "" if tainted else f": {one_line(run.result, _NOTE_CHARS)}"
+                told, _ = with_needs(run.result, await needs_of(self._runtime.store, run.id))
+                said: str = "" if tainted else f": {one_line(told, _NOTE_CHARS)}"
                 await self._to_review(order, f"its run {ended_as(run)}{said}", tainted, None)
 
     async def _to_review(self, order: WorkOrderRecord, why: str, tainted: bool, attempt: str | None) -> None:
