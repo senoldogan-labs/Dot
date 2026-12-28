@@ -258,7 +258,7 @@ from dotagent.opencode.run import run_in_opencode
 from dotagent.payments.keys import is_payment
 from dotagent.payments.proof import PaymentProof
 from dotagent.policy.chat_permits import EVERY_CHAT
-from dotagent.policy.types import ApprovalMode
+from dotagent.policy.types import APPROVALS_STRICTEST_FIRST, ApprovalMode
 from dotagent.proactive import INITIATIVE_SOURCE, NOTICE_SOURCE, REPLY_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
 from dotagent.proactive.text import one_line
 from dotagent.process_groups import TERM_GRACE_S, GroupRecord, stop_orphans
@@ -450,11 +450,6 @@ def _owners_message(parent: "RunHandle | None", source: str, opening: RunOpening
         and source not in _NOT_THE_OWNERS_WORDS
         and source not in _NOBODY_WATCHES
     )
-
-
-# The approval modes from the strictest to the loosest: the user answers before every change, the user answers, the
-# main model answers, no one is asked.
-_APPROVALS_STRICTEST_FIRST: tuple[ApprovalMode, ...] = ("supervised", "ask", "auto", "yolo")
 
 
 @dataclass(frozen=True)
@@ -854,7 +849,7 @@ def _queue_status(status: RunStatus, cancelled: bool) -> RunStatus:
 
 def stricter_approvals(first: ApprovalMode, second: ApprovalMode) -> ApprovalMode:
     """The stricter of two approval modes."""
-    return min(first, second, key=_APPROVALS_STRICTEST_FIRST.index)
+    return min(first, second, key=APPROVALS_STRICTEST_FIRST.index)
 
 
 class AgentBounds(FrozenModel):
@@ -3433,7 +3428,7 @@ class RunManager:
         in every mode, until the owner writes in its chat. The chat's page draws it as a line (:data:`CHAT_NOTE_EVENT`).
 
         Only a run at work in this process sends one, and none to a run whose approval mode asks less than its own
-        (:data:`_APPROVALS_STRICTEST_FIRST`). A run that asks the owner before a message, a post or a release in every
+        (:data:`APPROVALS_STRICTEST_FIRST`). A run that asks the owner before a message, a post or a release in every
         mode (a run of Dot's own initiative, item 850) sends none to a run that does not, but for one in a chat the
         owner opened (item 963). Raises :class:`RunConflict` and :class:`PolicyDenied` for those."""
         sender: RunHandle | None = self._handles.get(note.from_run_id)
@@ -3456,7 +3451,7 @@ class RunManager:
             return None
         asks: ApprovalMode = sender.gate.approval_mode_now()
         reader_asks: ApprovalMode = target.gate.approval_mode_now()
-        if _APPROVALS_STRICTEST_FIRST.index(reader_asks) > _APPROVALS_STRICTEST_FIRST.index(asks):
+        if APPROVALS_STRICTEST_FIRST.index(reader_asks) > APPROVALS_STRICTEST_FIRST.index(asks):
             raise PolicyDenied(
                 f"the run at work in that chat works in {reader_asks}, which asks you less than this run's {asks}: a "
                 "note would have it do unasked what this run asks first. Say it in this chat instead",
@@ -6742,17 +6737,25 @@ class RunManager:
         )
 
     async def _open_cards(self, old: RunRecord) -> tuple[OpenCard, ...]:
-        """The questions and secret cards that wait on the chat of ``old`` for its task (item 4382): its own, and those
-        of the runs it goes on from, as when it was itself resumed after a restart."""
+        """The questions and secret cards that wait on the chat of ``old`` for its task (:meth:`_cards_of_task`)."""
+        return tuple(
+            [
+                OpenCard(tool=card.tool, title=card.summary, sign_in=sign_in_card(card.args) is not None)
+                for card in await self._cards_of_task(old)
+            ]
+        )
+
+    async def _cards_of_task(self, old: RunRecord) -> list[ApprovalRecord]:
+        """The open questions and secret cards of the task of ``old`` (item 4382): its own, and those of the runs it
+        goes on from, as when it was itself resumed after a restart."""
         store: Store = self._runtime.store
-        cards: list[OpenCard] = [
-            OpenCard(tool=card.tool, title=card.summary, sign_in=sign_in_card(card.args) is not None)
+        return [
+            card
             for card in await store.left_questions(old.thread_id)
             if card.severity in QUESTION_SEVERITIES
             and card.args.get(HOP_CARD_KEY) is None  # the daemon's own question, never the run's
             and goes_on_from(old, await store.get_run(card.run_id))
         ]
-        return tuple(cards)
 
     async def _continuation(self, thread_id: str) -> tuple[str, Resumption | None, str] | None:
         """The note for the next run of ``thread_id`` when its newest run was blocked, failed, cut off or stopped by
@@ -8217,16 +8220,19 @@ class RunManager:
         except Exception:
             log.exception("work_orders_not_stopped", run_id=run.id, thread_id=run.thread_id)
 
-    async def _expire_stopped_asks(self, run_id: str, status: str) -> None:
+    async def _expire_stopped_asks(self, run: RunRecord, status: str) -> None:
         """A stopped run waits for nobody (item 3580): when ``status`` is ``cancelled`` its open question cards
         expire and their pages are told. A failure is logged with its cause and does not keep the run's end from
-        being recorded. The daemon's own stop is none of the owner's: the cards stay (item 4382)."""
+        being recorded. So do those of the runs it goes on from, whose task was stopped with it. The daemon's own stop
+        is none of the owner's: the cards stay (item 4382)."""
         if status != "cancelled" or self._stopping:
             return
         try:
-            await self._runtime.approvals.expire_left(run_id)
+            await self._runtime.approvals.expire_left(run.id)
+            for card in [] if run.parent_run_id is not None else await self._cards_of_task(run):
+                await self._runtime.approvals.expire_card(card, f"run {run.id}, which went on with it, was stopped")
         except Exception:
-            log.exception("run_left_asks_not_expired", run_id=run_id)
+            log.exception("run_left_asks_not_expired", run_id=run.id)
 
     async def _record_end(
         self,
@@ -8251,7 +8257,7 @@ class RunManager:
         is kept to be stored later (:meth:`store_left_ends`)."""
         runtime: Runtime = self._runtime
         runtime.approvals.release_run(run.id)
-        await self._expire_stopped_asks(run.id, status)
+        await self._expire_stopped_asks(run, status)
         # The secrets Dot holds are masked in the answer, in what it needs and in the error as in each step (item 690);
         # a secrets file that cannot be read withholds them and still lets the end be stored (item 3723).
         words: _EndWords = _end_words(result, needs, error, await _held_at_end(run.id))

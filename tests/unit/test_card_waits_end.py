@@ -80,6 +80,31 @@ async def test_a_waiter_beside_the_run_goes_on_when_the_owner_writes(room: tuple
     assert (outcome.decided_by, stored, run) == (OWNER_WROTE_DECIDER, "left", "running")
 
 
+async def test_an_answer_that_comes_as_the_wait_ends_is_the_runs(room: tuple[Store, EventBus, RunRecord]) -> None:
+    # The security review of item 4382: it was stored on a card just left, and told to nobody.
+    store, bus, run = room
+    broker: ApprovalBroker = ApprovalBroker(store, bus, 30.0)
+    written: asyncio.Event = asyncio.Event()
+
+    async def wrote() -> None:
+        await written.wait()
+
+    async with bus.subscribe(run.id) as feed:
+        asking: asyncio.Task[ApprovalOutcome] = asyncio.create_task(
+            broker.request(run.id, "ask_secret", "The token", "secret", {}, wrote)
+        )
+        while (event := await feed.queue.get()).kind != "approval_requested":
+            pass
+    async with broker.answering:
+        written.set()
+        await asyncio.sleep(0.05)
+        await broker.resolve(str(event.data["approval_id"]), False, "ui", "Not now", None)
+    async with asyncio.timeout(10):
+        outcome: ApprovalOutcome = await asking
+    assert (outcome.status, outcome.note) == ("denied", "Not now")
+    assert (await store.get_approval(outcome.approval_id)).status == "denied"
+
+
 async def test_the_lock_screen_goes_on_working_beside_a_card_that_stays(
     room: tuple[Store, EventBus, RunRecord],
 ) -> None:

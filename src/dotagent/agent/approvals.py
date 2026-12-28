@@ -304,7 +304,10 @@ class ApprovalBroker:
         left: bool = False
         try:
             if await self._stays(record, outcome):
-                left = (await self._store.leave_pending(record.id)).status == "left"
+                # Under the lock an answer holds: one that comes as the wait ends is stored first, and is this run's, or
+                # finds the card left on the chat and carries the work on. None is stored and told to nobody.
+                async with self._answering:
+                    left = (await self._store.leave_pending(record.id)).status == "left"
             if left:
                 return outcome
             # A decision made through ``resolve`` is stored already and stays as it is; the other endings are stored
@@ -467,6 +470,12 @@ class ApprovalBroker:
             True,
         )
         return Kept(record=record, created=True)
+
+    async def expire_card(self, card: ApprovalRecord, note: str) -> None:
+        """Expire the open card ``card`` of a run that another went on from (item 4382), which the owner stopped."""
+        async with self._answering:
+            if is_open(current := await self._store.get_approval(card.id)):
+                await self.end_card(current, CardEnd(status="expired", decided_by="system", note=note))
 
     async def end_card(self, record: ApprovalRecord, end: CardEnd) -> bool:
         """End the open question card ``record`` as ``end`` says (item 2683: answered in the chat, asked again, closed
