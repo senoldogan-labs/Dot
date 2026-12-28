@@ -1,9 +1,9 @@
 """The owner's two controls of the scopes a run registers (items 2215 and 2219), through the API of a real in-process
 server over a runtime in a throw-away home:
 
-- ``PUT /api/recon/runs-add-scopes`` switches whether runs are offered ``scope_add``, from the next run on and without a
-  restart: off, a run's tools leave it out and the config file keeps ``[recon] runs_add_scopes = false``;
-- ``POST /api/recon/scopes/remove-hosts`` (Remove on the chat's line of a ``scope_add``) takes the hosts it added back
+- ``PUT /api/recon/runs-add-scopes`` switches whether runs may add a scope, at once and without a restart: off, the
+  ``scope`` tool refuses its ``add`` action and the config file keeps ``[recon] runs_add_scopes = false``;
+- ``POST /api/recon/scopes/remove-hosts`` (Remove on the chat's line of an added scope) takes the hosts it added back
   out of the program's scope, keeps the owner's own hosts, and drops a scope left with no host; a second Remove names
   nothing removed.
 
@@ -23,14 +23,14 @@ import pytest
 import pytest_asyncio
 
 from dotagent import scopes
-from dotagent.agent.loop import withheld_tools
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
+from dotagent.core.errors import ToolInputError
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
-from dotagent.store.models import RunRecord
-from dotagent.tools.scope import SCOPE_ADD_TOOL, SCOPE_LIST_TOOL
+from dotagent.tools.context import ToolContext
+from dotagent.tools.scope import build_scope_tool
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -81,22 +81,27 @@ async def world(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[_Worl
         patch.undo()
 
 
-async def _withheld(runtime: Runtime) -> frozenset[str]:
-    run: RunRecord = cast(RunRecord, SimpleNamespace(agent_id=None, source="ui"))
-    offered: frozenset[str] = frozenset({SCOPE_ADD_TOOL, SCOPE_LIST_TOOL})
-    return await withheld_tools(runtime, run, (), offered, True, True, ("helper",))
+async def _may_add(runtime: Runtime) -> bool:
+    """Whether a run's ``scope`` tool takes an ``add`` now."""
+    ctx: ToolContext = cast(ToolContext, SimpleNamespace(runtime=runtime, mode="task", agent_id=None))
+    try:
+        await build_scope_tool().prepare({"action": "add", "program": "Mine", "hosts": ["acme.com"]}, ctx)
+    except ToolInputError as error:
+        assert "switched off" in error.message
+        return False
+    return True
 
 
-async def test_the_switch_takes_scope_add_from_the_next_run_and_the_config_keeps_it(world: _World) -> None:
+async def test_the_switch_holds_scope_add_back_at_once_and_the_config_keeps_it(world: _World) -> None:
     assert (await world.client.get("/api/recon/runs-add-scopes")).json() == {"on": True}
-    assert SCOPE_ADD_TOOL not in await _withheld(world.runtime)
+    assert await _may_add(world.runtime)
     off: httpx.Response = await world.client.put("/api/recon/runs-add-scopes", json={"on": False})
     assert off.status_code == 200 and off.json() == {"on": False}
-    assert await _withheld(world.runtime) == frozenset({SCOPE_ADD_TOOL})
+    assert not await _may_add(world.runtime)
     assert load_config(world.home / "config.toml").recon.runs_add_scopes is False
     on: httpx.Response = await world.client.put("/api/recon/runs-add-scopes", json={"on": True})
     assert on.json() == {"on": True}
-    assert SCOPE_ADD_TOOL not in await _withheld(world.runtime)
+    assert await _may_add(world.runtime)
 
 
 async def test_remove_takes_back_what_a_run_added_and_keeps_the_owners_hosts(world: _World) -> None:

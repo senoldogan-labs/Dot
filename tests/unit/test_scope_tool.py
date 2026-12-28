@@ -10,13 +10,14 @@ import pytest
 
 from dotagent import scopes
 from dotagent.config import AppConfig, ReconScope, load_default_config
+from dotagent.core.errors import ToolInputError
 from dotagent.core.types import JsonObject
 from dotagent.policy.engine import decide
 from dotagent.scope_grounds import grounded_in, is_public_suffix, page_speaks_for, refusal_of
 from dotagent.tools import scope as scope_tool
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import ToolContext
-from dotagent.tools.scope import SCOPE_ADDED_EVENT, build_scope_add_tool, build_scope_list_tool
+from dotagent.tools.scope import SCOPE_ADDED_EVENT, build_scope_tool
 from dotagent.web.documents import ReadableText, ReadDocument, ReadDocuments
 from dotagent.web.types import FetchedDocument
 
@@ -51,8 +52,12 @@ def _context(bus: _Bus, owner_words: str, pages: tuple[tuple[str, str], ...], co
     return cast(
         ToolContext,
         SimpleNamespace(
-            runtime=SimpleNamespace(config=config or load_default_config(), bus=bus),
+            runtime=SimpleNamespace(
+                config=config or load_default_config(), bus=bus, runs_add_scopes=SimpleNamespace(on=True)
+            ),
             run_id="run_scope",
+            mode="task",
+            agent_id=None,
             user_text=lambda: owner_words,
             read_documents=read,
             output_chars=8000,
@@ -65,8 +70,8 @@ def _context(bus: _Bus, owner_words: str, pages: tuple[tuple[str, str], ...], co
 
 
 async def _call(name: str, args: JsonObject, ctx: ToolContext) -> ToolResult:
-    tool = build_scope_add_tool() if name == "scope_add" else build_scope_list_tool()
-    prepared = await tool.prepare(args, ctx)
+    """A call of ``scope`` whose action is the one that was the tool ``name``."""
+    prepared = await build_scope_tool().prepare({"action": name.removeprefix("scope_"), **args}, ctx)
     return await prepared.run(ctx)
 
 
@@ -267,14 +272,41 @@ async def test_a_join_to_a_scope_another_run_wrote_is_fenced_and_marks_the_calle
 
 async def test_the_add_shapes_later_runs_so_a_tainted_task_run_is_asked(store: Path) -> None:
     ctx = _context(_Bus(), "go", ((_PAGE, _PAGE_TEXT),), None)
-    prepared = await build_scope_add_tool().prepare(
-        {"program": "HackerOne · Acme", "hosts": ["acme.com"], "source_url": _PAGE}, ctx
+    prepared = await build_scope_tool().prepare(
+        {"action": "add", "program": "HackerOne · Acme", "hosts": ["acme.com"], "source_url": _PAGE}, ctx
     )
+    assert prepared.action.tool == "scope_add"
     assert prepared.action.kind == "meta" and prepared.action.flags == ("persistence",)
     assert decide(prepared.action, "task", False, "aggressive", [], None).verdict == "allow"
     assert decide(prepared.action, "task", True, "aggressive", [], None).verdict == "ask"
     assert decide(prepared.action, "research", False, "aggressive", [], None).verdict == "allow"
-    assert "research" not in build_scope_add_tool().modes
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"mode": "research"}, "not available in research mode"),
+        ({"switch": False}, "switched off"),
+        ({"agent_tools": ["scope_list"]}, "use the action list only"),
+    ],
+)
+async def test_an_add_a_run_is_not_given_is_refused_and_the_list_still_answers(
+    store: Path, change: JsonObject, said: str
+) -> None:
+    ctx: SimpleNamespace = cast(SimpleNamespace, _context(_Bus(), "add acme.com", (), None))
+    ctx.mode = change.get("mode", "task")
+    ctx.runtime.runs_add_scopes.on = change.get("switch", True)
+    if "agent_tools" in change:
+        ctx.agent_id = "agt_1"
+
+        async def get_agent(agent_id: str) -> SimpleNamespace:
+            return SimpleNamespace(tools=change["agent_tools"])
+
+        ctx.runtime.store = SimpleNamespace(get_agent=get_agent)
+    with pytest.raises(ToolInputError, match=said):
+        await _call("scope_add", {"program": "Mine", "hosts": ["acme.com"]}, cast(ToolContext, ctx))
+    listed = await _call("scope_list", {}, cast(ToolContext, ctx))
+    assert not listed.is_error and "Owned hosts" in listed.text
 
 
 async def test_scope_list_shows_the_owned_hosts_and_the_scopes(store: Path) -> None:

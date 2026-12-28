@@ -158,9 +158,10 @@ names, and the step list says the call was refused rather than that it failed. T
 the run, twice in one step included (item 3785) and a finish in that same reply included (item 3790), whatever the run
 got done in between — a refused call is neither retried nor gone round, and a run that goes round a gate does so
 with calls that succeed. One try is bought by the tool the refusal itself named: a scan refused for having no scope
-runs once more after a `scope_add`, and a second refusal after it ends the run. A refusal that names an argument the
-call did not have (the page's `source_url`) needs none of this, for the call that takes it is another call. The
-owner's no to one approval is not a refusal: the run is told so and goes on without the step, as above.
+runs once more after a scope is added (`scope`, action `add`), and a second refusal after it ends the run. A refusal
+that names an argument the call did not have (the page's `source_url`) needs none of this, for the call that takes it is
+another call. The owner's no to one approval is not a refusal: the run is told so and goes on without the step, as
+above.
 
 A refusal is not a question, and it stands in yolo and in free mode. This is today's whole list; a change that makes a yolo
 or free run deny something it allowed is a regression too.
@@ -193,14 +194,15 @@ or free run deny something it allowed is a regression too.
   may be refused here, where before the question stood in the owner's words. A step a pick names is checked as before.
   A firing of a schedule a run made is checked against what the owner told that run, not the goal it wrote (item
   2611): a step only that goal named may be refused once the firing read outside content. So can a host only Dot's
-  question or a picked option named, at `scope_add`, in every mode. Both narrowings, yolo and free mode included, are
-  the owner's yes of 2026-12-04 ("tamam onaylıyorum"): what they refuse is a step whose only authority is text Dot
-  itself wrote, and no question is added.
+  question or a picked option named, at `scope`'s `add` action, in every mode. Both narrowings, yolo and free mode
+  included, are the owner's yes of 2026-12-04 ("tamam onaylıyorum"): what they refuse is a step whose only authority is
+  text Dot itself wrote, and no question is added.
 - A step of a yolo run that read outside content whose words would send a secret Dot holds out of the Mac is refused;
   free mode records it instead (item 1097).
 - The desktop tools stay away from password managers and Keychain Access in every mode.
-- A page script's (`browser_eval`) press on a control that pays as `browser_act` judges a click is stopped in the
-  page in every mode, also one a timer or a listener the script left makes later, and the call fails (item 2976,
+- A page script's (`browser_eval`, and `safari_eval` in your Safari, item 4377) press on a control that pays as
+  `browser_act` judges a click is stopped in the page in every mode, also one a timer or a listener the script left
+  makes later, and the call fails (item 2976,
   *A page script presses no control that pays* in [Safety](safety.md#safety)): a script's press passes no payment's
   ask, so the button is pressed with `browser_act`, where the payment asks as everywhere. It holds the owner's word of
   2026-11-28 (items 2069 and 2140, approved in #1355): every payment waits for their yes in every mode, and a script on
@@ -212,9 +214,10 @@ or free run deny something it allowed is a regression too.
   `page_script_guard` in `policy/engine.py`): Safari's `do JavaScript`, Chrome's `execute … javascript` and their
   JXA spellings, by the verb and not by the application's name. In another browser no guard of Dot's stops a
   script's press on a control that pays, so it would press Pay past the owner's payment question; a refusal is no
-  question for yolo or free mode to waive, and it names the way on: `browser_eval` in Dot's browser, where item
-  2976's guard stands, `safari_act` for a page in Safari, whose payments are the owner's to press (item 4093), or
-  `desktop_act` for a page in another browser, where the press is judged by its label.
+  question for yolo or free mode to waive, and it names the way on: `browser_eval` in Dot's browser and `safari_eval`
+  in Safari, where item 2976's guard stands (item 4377), `safari_act` for a page in Safari, whose payments are the
+  owner's to press (item 4093), or `desktop_act` for a page in another browser, where the press is judged by its
+  label.
   Reading a page's name or address, and opening one, run as before. A `javascript:` address given to a tab is refused the
   same way; a script that only mentions the words, or that the guard cannot read, is not. It is the owner's yes of 2026-12-26: told that Dot could then send no script into a page of Safari or Chrome, in every mode, so that
   none presses Pay without their yes, they answered "Evet" ("Yes"). Of 266 scripts of the 60 days before, it would have

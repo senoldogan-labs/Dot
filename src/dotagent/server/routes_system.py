@@ -884,7 +884,7 @@ def _register_recon_sandbox_skill_routes(router: APIRouter, ctx: ServerContext, 
 
     @router.put("/recon/runs-add-scopes")
     async def switch_runs_add_scopes(request: RunsAddScopesRequest) -> RunsAddScopesView:
-        """Offer runs ``scope_add`` or not, from the next run on (item 2219): on, a run registers a bug bounty program's
+        """Let runs add a scope or not, from now on (item 2219): on, a run registers a bug bounty program's
         scope itself from the page it read; off, it hands the owner a command using Dot's full Python path. The config
         file keeps it as ``[recon] runs_add_scopes``; one that cannot be changed leaves the switch as it was. It is the
         owner's own switch, so a paired phone switches it both ways."""

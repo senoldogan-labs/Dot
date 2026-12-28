@@ -799,12 +799,13 @@ Both modes share what follows.
 **Experimental (Deneysel).** See [Maturity](maturity.md).
 
 Dot's Chrome is a profile of its own. When the work needs your own Safari, where you are signed in and Safari's AutoFill
-holds your passwords, three tools drive its pages the way the browser tools drive Chrome's (item 1959): `safari_open`
+holds your passwords, four tools drive its pages the way the browser tools drive Chrome's (item 1959): `safari_open`
 (an address in a window of Dot's own: a new window the first time, then that one again; a tab of yours is never loaded
 over), `safari_read` (the page's controls, each with a ref `s12`, and its visible text; a `query` keeps only what
-mentions it) and `safari_act` (a batch of `click`, `fill`, `select`, `check`, `uncheck`, `press` and `scroll_into_view`
-steps on those refs, with `expect_text` on the step whose result matters). They are a
-tool group of their own, `safari`, apart from `desktop` (item 2841): a task in Safari turns on only these three and
+mentions it), `safari_act` (a batch of `click`, `fill`, `select`, `check`, `uncheck`, `press` and `scroll_into_view`
+steps on those refs, with `expect_text` on the step whose result matters) and `safari_eval` (a script of the run's in
+the page, below). They are a
+tool group of their own, `safari`, apart from `desktop` (item 2841): a task in Safari turns on only these four and
 carries none of the Mac's schemas, and a task on the Mac carries none of Safari's. They exist where the desktop tools
 do: switching those off (`[desktop] enabled`) takes them away, and switching Dot's own Chrome off (`[browser] enabled`)
 does not.
@@ -812,8 +813,7 @@ does not.
 - They run inside the page, through Safari's `do JavaScript`: no pointer and no keyboard. A read brings no window
   forward and goes at once while you work at the Mac; the first open brings Dot's window to the front of Safari's and a
   step focuses and presses in the page, so those two wait while your own hand has the Mac from the phone, as
-  `browser_act` waits (item 4093). There is no `safari_eval`, ever: a page script of the run's own would press what no
-  step judged.
+  `browser_act` waits (item 4093); a script waits as a step does.
 - **Which tab.** A chat keeps the tab it started in: the one `safari_open` opened, or, for a chat that starts with
   `safari_read`, the front tab of Safari's front window, unless another chat worked in it within a quarter of an hour. Safari gives a tab no id, only
   its place in the window, which shifts when you close a tab beside it. So Dot leaves a mark in the tab: in the page's
@@ -844,6 +844,15 @@ does not.
   host with your session; what comes back is never read nor acted on, and a tab of yours that shows such a page is not
   kept as the chat's. The address a step is judged by, your card shows and the run reads is the one Safari gives for
   the tab, never the page's own word.
+- `safari_eval` runs JavaScript in the page of the chat's tab, with your session, and gives its value as JSON, as
+  `browser_eval` does (item 4377). It takes an expression or a function; Safari waits for no promise, so Dot starts a
+  script that gives one and asks after it, 30 s unless told otherwise and 60 s at most, and `await` and `fetch` work
+  inside an `async` function. Statements and a top-level `await` go in a function, and Safari says nothing of why a
+  script did not parse. It runs behind Dot's payment guard (*A page script presses no control that pays* in
+  [Safety](safety.md#safety)), and is judged as `browser_eval` is: medium risk, your rules see the whole script, a
+  rule that holds `browser_eval` holds it too, its value is untrusted, and outside `yolo` it is refused on a page that
+  holds a password, code or card field. It is refused too in a tab another page opened: open the page with
+  `safari_open`. It takes no refs; it finds its own elements.
 - What they reach: the page and the frames of its own site, and open shadow roots. A frame of another site, Safari's
   own windows (its AutoFill list, the sheet that asks for your Mac's password, a download prompt) and a check that
   wants a real key or click stay with `desktop_act` on Safari's window, whose results then say so.

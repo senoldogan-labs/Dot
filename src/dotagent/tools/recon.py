@@ -142,8 +142,7 @@ class ReconArgs(ToolArgs):
         description=(
             "`passive` reads the addresses, the TLS certificate, the HTTP answer and its headers, as a browser's visit "
             "does. `ports` also asks which common ports answer, and reads their banners: only on a host you own or "
-            "that a registered scope allows — scope_add registers a program's scope from its page, and "
-            "scope_list says what is registered."
+            "that a registered scope allows — scope registers a program's scope from its page and lists them."
         ),
     )
 
@@ -233,11 +232,12 @@ def _refusal(host: str) -> str:
     terminal."""
     return (
         f"{host} is in neither [recon] owned_hosts nor a scope of any bug bounty program, and the active audit runs "
-        "only on a host you own or one a scope allows. If a program you are in lists it and scope_add is available, "
-        "read its scope page with web_fetch and register the program with scope_add (source_url = that page, "
+        "only on a host you own or one a scope allows. If a program you are in lists it and you have the scope tool, "
+        "read its scope page with web_fetch and register the program with scope (action add, source_url = that page, "
         f"hosts = {host}, note = its "
-        "rules), then run it again; when the owner's own words name it, no page is needed; scope_list says what is "
-        "registered. When scope_add is unavailable, give the owner this command to type in their own terminal, with "
+        "rules), then run it again; when the owner's own words name it, no page is needed; scope (action list) says "
+        "what is registered. When adding is unavailable, give the owner this command to type in their own "
+        "terminal, with "
         f"the program's name, page and rules filled in: `{scopes.owner_command(host)}`; do not run it from this run. "
         "The passive audit reads any public site."
     )
@@ -784,7 +784,7 @@ def build_recon_tool() -> RegisteredTool:
         description=(
             "Look at a site or a host the way a security engineer starts: its addresses, its TLS certificate, its HTTP "
             "answer and headers, and the technology it names, with what its owner should fix. With depth `ports` on a "
-            "host you own or a registered scope allows (see scope_list), which ports answer and what their "
+            "host you own or a registered scope allows (scope, action list), which ports answer and what their "
             "services say. It only reads: it sends no payload and tries no exploit."
         ),
         args_model=ReconArgs,

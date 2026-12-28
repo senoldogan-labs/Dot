@@ -115,7 +115,7 @@ class SecurityArgs(ToolArgs):
         min_length=3,
         max_length=300,
         description=(
-            "The page with the forms, on a host you own or a registered scope allows (scope_list): a URL "
+            "The page with the forms, on a host you own or a registered scope allows (scope, action list): a URL "
             "(`https://example.com/login`) or a bare domain."
         ),
     )
@@ -630,11 +630,12 @@ async def _run(args: SecurityArgs, ctx: ToolContext) -> ToolResult:
         listed: str = ", ".join(ctx.runtime.config.recon.owned_hosts)
         return refuse(
             f"{target.host} is in neither [recon] owned_hosts nor a scope of any bug bounty program, so its forms are "
-            "not tested. If a program you are in lists it and scope_add is available, read its scope page with "
+            "not tested. If a program you are in lists it and you have the scope tool, read its scope page with "
             "web_fetch and register the "
-            f"program with scope_add (source_url = that page, hosts = {target.host}), then run it again; when the "
-            "owner's own words name it, no page is needed; scope_list says what is registered. When scope_add is "
-            "unavailable, give the owner this command to type in their own terminal, with the program's name, page "
+            f"program with scope (action add, source_url = that page, hosts = {target.host}), then run it again; when "
+            "the owner's own words name it, no page is needed; scope (action list) says what is registered. When "
+            "adding is unavailable, give the owner this command to type in their own terminal, with the program's "
+            "name, page "
             f"and rules filled in: `{scopes.owner_command(target.host)}`; do not run it from this run."
             + (f" The owner listed {listed} instead." if listed else ""),
             clears_on="scope_add",
@@ -716,7 +717,7 @@ def build_security_tool() -> RegisteredTool:
         name=SECURITY_TOOL,
         description=(
             "Test the forms of a page you may test for SQL injection, reflected XSS, a login bypass and default "
-            "credentials. Only a host you own or that a registered bug bounty scope allows is touched — scope_add "
+            "credentials. Only a host you own or that a registered bug bounty scope allows is touched — scope "
             "registers a program's scope from its page — and every form action must stay on that host. The payloads "
             "submit the forms, so a form that keeps what it is sent keeps them, and a research run may only list "
             'them: `depth = "forms"` lists the forms without sending anything.'

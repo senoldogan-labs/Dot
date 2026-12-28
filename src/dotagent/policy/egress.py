@@ -82,7 +82,7 @@ _SENDING_FLAGS: frozenset[Flag] = frozenset(
 # classified as a click of medium risk, since no pattern tells what its text does (item 263). Its kind is not added to
 # the list above: a plain click's summary and target (a label, the page's address) would raise false refusals (item
 # 561).
-_SENDING_TOOLS: frozenset[str] = frozenset({"browser_eval"})
+_SENDING_TOOLS: frozenset[str] = frozenset({"browser_eval", "safari_eval"})
 
 
 def sends_out(info: ActionInfo) -> bool:

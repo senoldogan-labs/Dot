@@ -128,7 +128,13 @@ async def test_a_research_run_may_save_and_search() -> None:
 
 
 def test_a_list_of_tools_saved_before_is_offered_the_tool_that_has_the_work_now_and_keeps_its_grants() -> None:
-    assert ACTION_GRANTS == {"memory_save": "memory", "memory_update": "memory", "memory_forget": "memory"}
+    assert ACTION_GRANTS == {
+        "memory_save": "memory",
+        "memory_update": "memory",
+        "memory_forget": "memory",
+        "scope_add": "scope",
+        "scope_list": "scope",
+    }
     # The saved list keeps the old names: each is a grant of its action alone.
     assert current_tool_names(["read_file", "memory_forget", "memory_save"]) == (
         "read_file",

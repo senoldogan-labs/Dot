@@ -1352,7 +1352,7 @@ class ReconConfig(FrozenModel):
 
     owned_hosts: tuple[str, ...] = ()
     scopes: tuple[ReconScope, ...] = ()
-    # Whether runs are offered ``scope_add`` (item 2219): the owner's switch in Settings, on by default. Off, a run
+    # Whether runs may add a scope with ``scope`` (item 2219): the owner's switch in Settings, on by default. Off, a run
     # hands the owner a command using Dot's full Python path instead.
     runs_add_scopes: bool = True
     # The bug bounty platforms whose pages may name a program's hosts for ``scope_add`` (item 2215): a page of one, or

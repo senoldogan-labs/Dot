@@ -92,8 +92,8 @@ _CUT_MARK: re.Pattern[str] = re.compile(r"\n\.\.\.\[\d+ chars omitted\]\.\.\.\n"
 # The step of the calls Dot's loop makes before the model's first reply (``loop._read_same_goal_skills``: the skills of
 # runs with the same goal, read for it): no reply asked for them, and the run's facts do not fold them.
 DOTS_OWN_STEP: int = 0
-# The tool whose action keeps the script it runs whole (``ActionInfo.body``) while its event keeps only the arguments.
-_SCRIPT_TOOL: str = "browser_eval"
+# The tools whose action keeps the script it runs whole (``ActionInfo.body``) while its event keeps only the arguments.
+_SCRIPT_TOOLS: frozenset[str] = frozenset({"browser_eval", "safari_eval"})
 
 _SPAN_OF_KIND: dict[str, tuple[SpanKind, SpanReason]] = {
     "steer": ("steer", "owner_input"),
@@ -297,7 +297,7 @@ def _action(call: _Call, data: JsonObject) -> ActionInfo | None:
             "summary": _text(data, "summary"),
             "target": _text(data, "target"),
             "flags": [flag for flag in flags if isinstance(flag, str)] if isinstance(flags, list) else [],
-            "body": script if call.tool == _SCRIPT_TOOL and isinstance(script, str) else "",
+            "body": script if call.tool in _SCRIPT_TOOLS and isinstance(script, str) else "",
         }
     )
 

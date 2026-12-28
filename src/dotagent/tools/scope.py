@@ -1,4 +1,7 @@
-"""``scope_add`` and ``scope_list`` (item 2215, docs/recon.md): a run registers a bug bounty program's scope itself.
+"""``scope`` (items 2215 and 4377, docs/recon.md): a run registers a bug bounty program's scope itself (action
+``add``) and reads the owner's hosts and the scopes held (action ``list``). Each action is the tool it was,
+``scope_add`` and ``scope_list``, which checks its own arguments and judges its own action under that name, for the
+owner's rules and the record.
 
 ``dotx scope add`` writes ``scopes.toml`` in Dot's home, which the sandbox closes to a run's commands; the tool writes
 it from Dot's own process, through the same store (:mod:`dotagent.scopes`), so a run under the sandbox registers the
@@ -12,6 +15,8 @@ asked once, in every mode but yolo and free mode.
 import asyncio
 import secrets
 import socket
+from collections.abc import Sequence
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, JsonValue, ValidationError
@@ -22,6 +27,7 @@ from dotagent.config import ReconScope
 from dotagent.core.errors import ToolInputError
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import JsonObject
+from dotagent.llm.types import ToolSpec
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.scope_grounds import (
     grounded_in,
@@ -34,6 +40,8 @@ from dotagent.scope_grounds import (
 from dotagent.tools.base import (
     ACTING_MODES,
     ALL_MODES,
+    CallTraits,
+    PreparedCall,
     RegisteredTool,
     ToolArgs,
     ToolResult,
@@ -45,8 +53,11 @@ from dotagent.tools.base import (
 )
 from dotagent.tools.browser import checked_url
 from dotagent.tools.context import ToolContext
+from dotagent.tools.schema import tool_parameters_schema
 from dotagent.web.documents import ReadDocument
 
+SCOPE_TOOL: str = "scope"
+# The name each action is judged and recorded under, the tool it was until item 4377.
 SCOPE_ADD_TOOL: str = "scope_add"
 SCOPE_LIST_TOOL: str = "scope_list"
 # The event of hosts a run added to a scope (item 2215), which the chat draws as a line with Remove (item 2215).
@@ -85,6 +96,35 @@ class ScopeListArgs(ToolArgs):
     pass
 
 
+class ScopeArgs(ToolArgs):
+    # The arguments ``scope`` lists to the model: those of ``add``; ``list`` takes none. A call is checked by the model
+    # of its action. (No docstring: it would be the schema's description, which the model reads.)
+
+    action: Literal["add", "list"]
+    program: str | None = Field(
+        default=None,
+        min_length=2,
+        max_length=120,
+        description="add: the program and its platform, e.g. 'HackerOne · Acme'.",
+    )
+    hosts: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=_MAX_HOSTS,
+        description="add: in-scope hosts as the page lists them (`*.acme.com` is kept as acme.com, with subdomains).",
+    )
+    source_url: str | None = Field(
+        default=None,
+        max_length=300,
+        description="add: the program's scope page you read with web_fetch; none when the owner named the hosts.",
+    )
+    note: str | None = Field(
+        default=None,
+        max_length=600,
+        description="add: its rules in a line: rate limit, exclusions, bans.",
+    )
+
+
 def mac_names() -> tuple[str, ...]:
     """The names this Mac answers to on its network: its host name, with and without ``.local``."""
     name: str = socket.gethostname().strip().lower().rstrip(".")
@@ -105,8 +145,8 @@ def _source(args: ScopeAddArgs, ctx: ToolContext) -> ReadDocument | str | None:
     if read is None:
         return (
             f"This run has not read {url} with web_fetch (or read it too many pages ago). Read the program's scope "
-            "page with web_fetch first, then call scope_add again: the hosts are checked against that page. In a run "
-            "with no web_fetch, leave source_url out: only the hosts the owner wrote in their own words can be added."
+            "page with web_fetch first, then add again: the hosts are checked against that page. In a run with no "
+            "web_fetch, leave source_url out: only the hosts the owner wrote in their own words can be added."
         )
     return read
 
@@ -315,7 +355,7 @@ def _added_result(change: scopes.Merged, owner_words: str, run_id: str) -> ToolR
     if not change.earlier_run or change.earlier_run == run_id:
         return ok(text)
     # The held program, page and rules are another run's words (perhaps copied from a page it read): fenced, as in
-    # scope_list, and this run is marked as having read outside content.
+    # the list, and this run is marked as having read outside content.
     return mark_untrusted(ok(fenced("scope_add", text, secrets.token_hex(8))))
 
 
@@ -339,13 +379,10 @@ async def _run_scope_add(args: ScopeAddArgs, ctx: ToolContext) -> ToolResult:
     return _added_result(change, ctx.user_text(), ctx.run_id)
 
 
-def build_scope_add_tool() -> RegisteredTool:
+def _add_tool() -> RegisteredTool:
     return make_tool(
         name=SCOPE_ADD_TOOL,
-        description=(
-            "Register a bug bounty program's scope so recon's port scan and security_scan may test its hosts. Read "
-            "its scope page with web_fetch first; each host must be written there or in the owner's words."
-        ),
+        description="Register a bug bounty program's scope.",
         args_model=ScopeAddArgs,
         modes=ACTING_MODES,
         parallel_safe=False,
@@ -355,7 +392,7 @@ def build_scope_add_tool() -> RegisteredTool:
     )
 
 
-def build_scope_list_tool() -> RegisteredTool:
+def _list_tool() -> RegisteredTool:
     def classify(args: ScopeListArgs, ctx: ToolContext) -> ActionInfo:
         return ActionInfo(
             tool=SCOPE_LIST_TOOL, kind="meta", risk="safe", summary="List the scopes", target="scopes", flags=()
@@ -370,22 +407,101 @@ def build_scope_list_tool() -> RegisteredTool:
         owned: str = ", ".join(recon.owned_hosts) if recon.owned_hosts else "(none)"
         lines: list[str] = [f"Owned hosts: {owned}"]
         if not held:
-            lines.append("No scope yet: register a program with scope_add after reading its scope page.")
+            lines.append("No scope yet: register a program with the add action after reading its scope page.")
         lines.extend(f"- {_shown(scope)}" for scope in held)
         text: str = truncate_middle("\n".join(lines), ctx.output_chars)
         if not any(scope.source_run for scope in held):
             return ok(text)
-        # A run wrote a scope's program, page and rules (scope_add, perhaps from a page it had just read): they are
-        # fenced as outside words, and the run that reads them is marked as having read outside content.
+        # A run wrote a scope's program, page and rules (the add action, perhaps from a page it had just read): they
+        # are fenced as outside words, and the run that reads them is marked as having read outside content.
         return mark_untrusted(ok(fenced("scopes", text, secrets.token_hex(8))))
 
     return make_tool(
         name=SCOPE_LIST_TOOL,
-        description=("The owner's own hosts and the registered bug bounty scopes, with their rules."),
+        description="List the scopes.",
         args_model=ScopeListArgs,
         modes=ALL_MODES,
         parallel_safe=True,
         timeout_s=_TIMEOUT_S,
         classify=classify,
         run=run,
+    )
+
+
+# What a call of each action is held to: listing reads, so it may run beside others; a scope is written alone.
+_ACTION_TRAITS: dict[str, CallTraits] = {
+    "add": CallTraits(parallel_safe=False, timeout_s=_TIMEOUT_S, retry=False),
+    "list": CallTraits(parallel_safe=True, timeout_s=_TIMEOUT_S, retry=False),
+}
+# The tool each action was: an agent's saved list that names one of them allows that action only.
+_OLD_TOOL_OF_ACTION: dict[str, str] = {"add": SCOPE_ADD_TOOL, "list": SCOPE_LIST_TOOL}
+
+
+def allowed_scope_actions(tools: Sequence[str]) -> frozenset[str] | None:
+    """The actions of ``scope`` an agent whose saved list is ``tools`` may call: every one for a list that names
+    ``scope`` itself or names no tools (``None``), else those whose old tool it names."""
+    if not tools or SCOPE_TOOL in tools:
+        return None
+    return frozenset(action for action, old in _OLD_TOOL_OF_ACTION.items() if old in tools)
+
+
+def _action_of(arguments: JsonObject) -> str:
+    """The action a call asks for; ``add``, the one held most tightly, for a call that names none that exists."""
+    action: object = arguments.get("action")
+    return action if isinstance(action, str) and action in _ACTION_TRAITS else "add"
+
+
+async def _refuse_action(action: str, arguments: JsonObject, ctx: ToolContext) -> None:
+    """Refuse an action this run is not given: by its mode, the agent's saved list, or the owner's switch."""
+    if action == "add" and ctx.mode not in ACTING_MODES:
+        raise ToolInputError(
+            f"scope action add is not available in {ctx.mode} mode: it lists only.",
+            {"tool": SCOPE_TOOL, "mode": ctx.mode},
+        )
+    if ctx.agent_id is not None:
+        allowed: frozenset[str] | None = allowed_scope_actions((await ctx.runtime.store.get_agent(ctx.agent_id)).tools)
+        if allowed is not None and action not in allowed:
+            raise ToolInputError(
+                f"scope action {action} is not among this agent's tools: it may "
+                + (f"use the action {', '.join(sorted(allowed))} only." if allowed else "not use scope."),
+                {"tool": SCOPE_TOOL, "agent_id": ctx.agent_id, "allowed": ", ".join(sorted(allowed))},
+            )
+    # The owner's switch (item 2219): off, a run registers no scope itself.
+    if action == "add" and not ctx.runtime.runs_add_scopes.on:
+        raise ToolInputError(
+            "scope action add is switched off: the owner keeps runs from registering scopes. Give them the command a "
+            "scan's refusal prints, to type in their own terminal; do not run it from this run.",
+            {"tool": SCOPE_TOOL, "arguments": arguments},
+        )
+
+
+def build_scope_tool() -> RegisteredTool:
+    kinds: dict[str, RegisteredTool] = {"add": _add_tool(), "list": _list_tool()}
+
+    async def prepare(arguments: JsonObject, ctx: ToolContext) -> PreparedCall:
+        asked: object = arguments.get("action")
+        if not isinstance(asked, str) or asked not in kinds:
+            raise ToolInputError(
+                f"Invalid arguments for scope: action must be one of {', '.join(kinds)}, not {asked!r}. Nothing was "
+                "run: send the whole call again, corrected.",
+                {"tool": SCOPE_TOOL, "received": arguments},
+            )
+        await _refuse_action(asked, arguments, ctx)
+        return await kinds[asked].prepare({key: value for key, value in arguments.items() if key != "action"}, ctx)
+
+    return RegisteredTool(
+        spec=ToolSpec(
+            name=SCOPE_TOOL,
+            description=(
+                "Bug bounty scopes. list: the owner's hosts and each scope with its rules. add: register a program "
+                "so recon's port scan and security_scan may test its hosts; each must be on its scope page (web_fetch "
+                "it first) or in the owner's words."
+            ),
+            parameters=tool_parameters_schema(ScopeArgs),
+        ),
+        modes=ALL_MODES,
+        parallel_safe=False,
+        timeout_s=_TIMEOUT_S,
+        prepare=prepare,
+        traits=lambda arguments: _ACTION_TRAITS[_action_of(arguments)],
     )

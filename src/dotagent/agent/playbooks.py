@@ -177,7 +177,9 @@ _ANSWER_LEFT_OUT: str = "(Left out: the run read content other people wrote.)"
 _WITHHELD: tuple[re.Pattern[str], ...] = (
     # A dotted word and a slash: read from the start of the word, once, so that a long run of labels costs a pass.
     re.compile(r"(?<![a-z0-9-])(?<![a-z0-9-]\.)(?:[a-z0-9-]++\.)++[a-z]{2,}+/", re.IGNORECASE),
-    re.compile(r"`|\b(?:shell|terminal|apple_?script|osascript|browser_eval|command[ -]line)", re.IGNORECASE),
+    re.compile(
+        r"`|\b(?:shell|terminal|apple_?script|osascript|(?:browser|safari)_eval|command[ -]line)", re.IGNORECASE
+    ),
     re.compile(r"\$\(|\$\{|\$[A-Z_]{2,}\b|\|\s*\S|&&|(?:^|\s)--?[A-Za-z]"),
     re.compile(
         r"\b(?:sudo|curl|wget|bash|zsh|sh|rm|rmdir|mv|cp|chmod|chown|ssh|scp|rsync|nc|dd|eval|exec|launchctl|pkill"

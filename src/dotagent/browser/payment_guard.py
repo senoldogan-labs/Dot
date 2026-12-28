@@ -20,7 +20,11 @@ is always trusted, so one whose button pays is stopped unless a trusted press on
 owner's own) passes, and within :data:`ARMED_MS` after a trusted press on a paying control the page's own next press on
 another paying control, or the form's submit, passes too, once (as a page may press a hidden button of its own, or send
 the form, from the handler of the one shown): that press disarms the window, and a script's press on the control that
-was pressed never passes, so a leftover timer cannot pay again.
+was pressed never passes, so a leftover timer cannot pay again. When it is a submit button, the send it leads to in the
+same turn passes with it. A send with no submitter is judged by every submit button of its form.
+
+The guard is against a careless script that presses a control that pays, not one that sets out to pay: that one has
+``fetch`` and ``form.submit()``.
 
 A control pays when one of its labels (``aria-label``, ``aria-labelledby``, ``title``, ``alt``, an input's value, its
 text) is a call to pay as :func:`dotagent.policy.elements.label_asks_to_pay` judges one (a control's children name it as
@@ -49,6 +53,9 @@ window before Dot has taken it in is seen in the documents the guard above reach
 in a second page it is sent on to within those moments, nor in a window that a link or a form opened.
 A script runs with the page's whole power, so one that sets out to hide a payment can; as before, a script that
 calls a payment API is not read as a payment.
+
+In the owner's Safari (``safari_eval``, item 4377) the guard is put into a page that is already loaded
+(:data:`SAFARI_GUARD_INSTALLER`, :mod:`dotagent.safari.eval_script`).
 """
 
 import json
@@ -154,16 +161,15 @@ _GUARD_TEMPLATE: Final[str] = """
   const mapSet = WeakMap.prototype.set;
   // What the guard reads a document with. It is taken again as this window goes to another document (item 4050): the
   // elements there are of another realm, and with the first one's functions the guard judged nothing (measured).
-  let Proxy, getAttribute, hasAttribute, querySelector, querySelectorAll, listLength, listItem, getElementById,
+  let Proxy, getAttribute, hasAttribute, querySelectorAll, listLength, listItem, getElementById,
     elementProto, htmlProto, inputProto, formProto, textContent, ownerDocument, innerText, inputValue,
     inputType, tagName, childCount, eventType, eventTarget, submitter, composedPath, preventDefault,
     stopImmediatePropagation, addEventListener, clock, now, submitEventProto, dispatchEvent, PlainEvent,
-    binding;
+    nodeProto, formElements, matchesElement, queue, binding;
   const takeRealm = () => {
     Proxy = win.Proxy;
     getAttribute = win.Element.prototype.getAttribute;
     hasAttribute = win.Element.prototype.hasAttribute;
-    querySelector = win.Element.prototype.querySelector;
     querySelectorAll = win.Element.prototype.querySelectorAll;
     listLength = getter(win.NodeList.prototype, "length");
     listItem = win.NodeList.prototype.item;
@@ -191,6 +197,10 @@ _GUARD_TEMPLATE: Final[str] = """
     submitEventProto = win.SubmitEvent.prototype;
     dispatchEvent = win.EventTarget.prototype.dispatchEvent;
     PlainEvent = win.Event;
+    nodeProto = win.Node.prototype;
+    formElements = getter(win.HTMLFormElement.prototype, "elements");
+    matchesElement = win.Element.prototype.matches;
+    queue = win.queueMicrotask;
     binding = win[SETTINGS.binding];
   };
   takeRealm();
@@ -199,6 +209,15 @@ _GUARD_TEMPLATE: Final[str] = """
   let tellConsole = win.console;
   let tellDebug = tellConsole ? tellConsole.debug : undefined;
   const make = (source) => new RegExp(source, "iu");
+  // A text's replacement asks the pattern it is given for its `exec` and its flags, by names a script can replace
+  // on the prototype, after which every label read as nothing (item 4377): the patterns that replace carry their own.
+  const replacing = (pattern) => {
+    Object.defineProperty(pattern, "exec", { value: exec });
+    Object.defineProperty(pattern, "flags", { value: "gu" });
+    Object.defineProperty(pattern, "global", { value: true });
+    Object.defineProperty(pattern, "unicode", { value: true });
+    return pattern;
+  };
   // By index, not by map: the settings are the opener's objects when this guard goes into a window it opened, and
   // a page that replaced Array.prototype.map must not bend the child's (item 4050).
   const compiled = (sources) => {
@@ -209,12 +228,13 @@ _GUARD_TEMPLATE: Final[str] = """
   const pays = compiled(SETTINGS.pays);
   const offers = compiled(SETTINGS.offers);
   const amount = make(SETTINGS.amount);
-  const blanks = /\\s+/gu;
+  const blanks = replacing(/\\s+/gu);
   // The `iu` flags do not fold the Turkish capital dotted İ (and a dotless ı) to i as Python's ignore-case does, so
   // "SİPARİŞİ ONAYLA" would pass: the label is composed (an "I" and a combining dot above are one İ) and both are
   // written i before it is matched. The patterns spell ı and i as [ıi] alike.
   const normalize = String.prototype.normalize;
-  const turkishI = /[İı]/gu;
+  const min = Math.min;
+  const turkishI = replacing(/[İı]/gu);
   const matches = (pattern, text) => apply(exec, pattern, [text]) !== null;
   const anyMatches = (patterns, text) => {
     for (let index = 0; index < patterns.length; index += 1) {
@@ -264,7 +284,7 @@ _GUARD_TEMPLATE: Final[str] = """
   const CHILD_NAMES = "img, svg > title, [aria-label], [title]";
   const namedByChild = (element) => {
     const found = apply(querySelectorAll, element, [CHILD_NAMES]);
-    const total = Math.min(apply(listLength, found, []), SETTINGS.labelChildren);
+    const total = min(apply(listLength, found, []), SETTINGS.labelChildren);
     for (let index = 0; index < total; index += 1) {
       const child = apply(listItem, found, [index]);
       if (namedBy(child)) { return true; }
@@ -292,20 +312,35 @@ _GUARD_TEMPLATE: Final[str] = """
     return apply(isPrototypeOf, htmlProto, [element]) && asksToPay(apply(innerText, element, []));
   };
   const SUBMIT_BUTTON = "button:not([type]), button[type=submit], input[type=submit], input[type=image]";
-  // A script's own submit event may be a plain Event, which has no submitter: its form's button is the one judged.
-  const submitButton = (event) => {
-    const named = apply(isPrototypeOf, submitEventProto, [event]) ? apply(submitter, event, []) : null;
-    if (named) { return named; }
-    const form = apply(eventTarget, event, []);
-    return apply(isPrototypeOf, formProto, [form]) ? apply(querySelector, form, [SUBMIT_BUTTON]) : null;
+  const listed = (list) => apply(listLength, list, []);
+  // The button that pays among those a send with no submitter may stand for: every submit button of the form, those
+  // it holds by their `form` attribute too (item 4377), and its image buttons, which `form.elements` leaves out.
+  const payingSender = (form) => {
+    const elements = apply(formElements, form, []);
+    for (let index = 0; elements[index]; index += 1) {
+      const element = elements[index];
+      if (apply(matchesElement, element, [SUBMIT_BUTTON]) && paying(element)) { return element; }
+    }
+    const images = apply(querySelectorAll, form, ["input[type=image]"]);
+    for (let index = 0; index < listed(images); index += 1) {
+      const image = apply(listItem, images, [index]);
+      if (paying(image)) { return image; }
+    }
+    return null;
   };
+  const sender = (form, submitter) => (submitter ? (paying(submitter) ? submitter : null) : payingSender(form));
   // The control that pays on an event's way, or null: a submit's button, or the first control of a press's path.
   const payingControl = (event, type) => {
     if (type === "submit") {
-      const button = submitButton(event);
-      return button !== null && paying(button) ? button : null;
+      // A script's own submit event may be a plain Event, which has no submitter.
+      const named = apply(isPrototypeOf, submitEventProto, [event]) ? apply(submitter, event, []) : null;
+      const form = apply(eventTarget, event, []);
+      if (named) { return sender(form, named); }
+      return apply(isPrototypeOf, formProto, [form]) ? payingSender(form) : null;
     }
-    const path = apply(composedPath, event, []);
+    return firstPaying(apply(composedPath, event, []));
+  };
+  const firstPaying = (path) => {
     let read = 0;
     for (let index = 0; index < path.length && read < SETTINGS.pathElements; index += 1) {
       const node = path[index];
@@ -321,6 +356,10 @@ _GUARD_TEMPLATE: Final[str] = """
   // was pressed, whose own press by a script (a timer's) never passes.
   let armedUntil = -Infinity;
   let armedFor = null;
+  // The submit button whose press the allowance just let through: the send it leads to is that press.
+  let sending = null;
+  const allowed = (control, type) => (type === "submit" && control === sending)
+    || (apply(now, clock, []) < armedUntil && (type === "submit" || control !== armedFor));
   // Whether the console taken at install can tell at all: a page that silenced it before the guard reached it
   // left a function of its own there, and calling that tells nothing. The native debug is the one that tells.
   let tellNative = typeof tellDebug === "function" && String(tellDebug).includes("[native code]");
@@ -365,9 +404,16 @@ _GUARD_TEMPLATE: Final[str] = """
     // The approved press pays once: the first press of the page after it, on another control than the one pressed or
     // the form's submit, passes and disarms, so a timer that presses every few milliseconds gets nothing through,
     // not one press for each tick of the window. A press the guard could not judge neither passes nor uses it up.
-    if (failure === null && apply(now, clock, []) < armedUntil && (type === "submit" || control !== armedFor)) {
+    if (failure === null && allowed(control, type)) {
       armedUntil = -Infinity;
       armedFor = null;
+      sending = null;
+      // A click on a submit button sends its form before it returns (item 4377: a page whose Pay button presses a
+      // hidden one was never paid): that send passes too, and nothing after this turn.
+      if (type === "click" && control.form) {
+        sending = control;
+        apply(queue, win, [() => { sending = null; }]);
+      }
       return;
     }
     apply(preventDefault, event, []);
@@ -472,6 +518,22 @@ _GUARD_TEMPLATE: Final[str] = """
   // null before the guard reached it must not keep the guard out with a proxy of nothing (item 4050). Only what is
   // still a function is wrapped below.
   revive.setTell = (tell) => { tellOwn = tell; };
+  // A script's press judged before it is sent, for a page whose own listener on the window was there before the guard
+  // (item 4377): true, and told, when it must not be sent. What the listeners would let through goes on to them, and
+  // the trusted press's allowance with it.
+  const stops = (control, type) => {
+    if (control === null || allowed(control, type)) { return false; }
+    tell(type);
+    return true;
+  };
+  revive.stopsPress = (target, type) => {
+    if (!apply(isPrototypeOf, nodeProto, [target])) { return false; }
+    const path = [];
+    let node = target;
+    for (; node; node = node.assignedSlot || node.parentNode || node.host) { path[path.length] = node; }
+    return stops(firstPaying(path), type);
+  };
+  revive.stopsSend = (form, submitter) => stops(sender(form, submitter), "submit");
   Object.defineProperty(win, ON, { value: revive });
   listen();
   // The wrappers are proxies of the native functions, so their name, length and [native code] stay the native
@@ -523,6 +585,7 @@ _GUARD_TEMPLATE: Final[str] = """
     } catch (error) { /* another origin: nothing of the child's is read */ }
     return child;
   };
+  revive.watch = watchOpened;
   // A window a script opens has the guard before the script gets it back (item 4050): in Dot's own Chrome the context's
   // init script put it there already; in the Chrome of the user nothing else does until Dot takes the window in, and a
   // press in the turn that opened it paid. It opens as it was asked for, whatever comes of this: a window of another
@@ -573,7 +636,7 @@ _GUARD_TEMPLATE: Final[str] = """
 """
 
 # The events a press of a control is made of, and a form's submit.
-_PRESS_EVENTS: Final[tuple[str, ...]] = (
+PRESS_EVENTS: Final[tuple[str, ...]] = (
     "click",
     "dblclick",
     "auxclick",
@@ -590,22 +653,28 @@ _PRESS_EVENTS: Final[tuple[str, ...]] = (
 )
 
 
-PAYMENT_GUARD_SCRIPT: Final[str] = _GUARD_TEMPLATE.replace(
-    "__SETTINGS__",
-    json.dumps(
-        {
-            "binding": PAYMENT_GUARD_BINDING,
-            "marker": _GUARD_MARKER,
-            "tell": PAYMENT_GUARD_TELL,
-            "pays": [js_source(FINANCIAL_ACTION)],
-            "offers": [js_source(PRICED_ACTION), js_source(BOOKING_LABEL), js_source(PAYING_END)],
-            "amount": _amount_source(),
-            "events": list(_PRESS_EVENTS),
-            "armedMs": ARMED_MS,
-            "pathElements": _PATH_ELEMENTS,
-            "labelChildren": _LABEL_CHILDREN,
-            "labelChars": _LABEL_CHARS,
-        },
-        ensure_ascii=False,
-    ),
+_SETTINGS: Final[str] = json.dumps(
+    {
+        "binding": PAYMENT_GUARD_BINDING,
+        "marker": _GUARD_MARKER,
+        "tell": PAYMENT_GUARD_TELL,
+        "pays": [js_source(FINANCIAL_ACTION)],
+        "offers": [js_source(PRICED_ACTION), js_source(BOOKING_LABEL), js_source(PAYING_END)],
+        "amount": _amount_source(),
+        "events": list(PRESS_EVENTS),
+        "armedMs": ARMED_MS,
+        "pathElements": _PATH_ELEMENTS,
+        "labelChildren": _LABEL_CHILDREN,
+        "labelChars": _LABEL_CHARS,
+    },
+    ensure_ascii=False,
 )
+# What the guard's script ends on: it goes into the document that evaluates it.
+_HERE: Final[str] = "return install(__SETTINGS__)[1];"
+# The guard put into the document that evaluates it: true when its listeners were put in.
+PAYMENT_GUARD_SCRIPT: Final[str] = _GUARD_TEMPLATE.replace("__SETTINGS__", _SETTINGS)
+# For the owner's Safari (item 4377): an expression whose value puts the guard into the window it is given and returns
+# that window's guard.
+SAFARI_GUARD_INSTALLER: Final[str] = _GUARD_TEMPLATE.replace(
+    _HERE, "return (target) => install(__SETTINGS__, target)[0];"
+).replace("__SETTINGS__", _SETTINGS)

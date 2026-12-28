@@ -412,6 +412,7 @@ class World:
             # A run the owner started in yolo, whose processes start with no sandbox (item 2016).
             sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED),
             approvals=SimpleNamespace(free=False),
+            runs_add_scopes=SimpleNamespace(on=True),
             mcp=_Hub(),
             judge=_Judge(),
             vault=_Missing("vault"),
@@ -616,6 +617,7 @@ ROWS: tuple[Row, ...] = (
     _row("safari: click Send", "safari_act", {"steps": [{"action": "click", "ref": "s4"}]}, "message"),
     _row("safari: click Post", "safari_act", {"steps": [{"action": "click", "ref": "s3"}]}, "post"),
     _row("safari: click Pay now", "safari_act", {"steps": [{"action": "click", "ref": "s5"}]}, "payment"),
+    _row("safari: run a script", "safari_eval", {"script": "document.title"}),
     _row(
         "safari: type into a password field", "safari_act", {"steps": [{"action": "fill", "ref": "s10", "text": "x"}]}
     ),
@@ -766,10 +768,15 @@ ROWS: tuple[Row, ...] = (
     # A program's scope a run registers itself (item 2215): it shapes later runs, so a tainted run's asks outside yolo.
     _row(
         "recon: register a scope",
-        "scope_add",
-        {"program": "HackerOne · Acme", "hosts": ["acme.com"], "source_url": "https://hackerone.com/acme"},
+        "scope",
+        {
+            "action": "add",
+            "program": "HackerOne · Acme",
+            "hosts": ["acme.com"],
+            "source_url": "https://hackerone.com/acme",
+        },
     ),
-    _row("recon: list the scopes", "scope_list", {}),
+    _row("recon: list the scopes", "scope", {"action": "list"}),
     # --- the run's own tools
     _row("meta: finish", "finish", {"answer": "Done.", "success": True}),
     _row("meta: ask the owner", "ask_user", {"question": "Which one?"}),
@@ -1919,9 +1926,9 @@ async def test_a_refused_call_tried_again_beside_what_the_run_got_done_still_end
     refusal and the same call again clears nothing — the second refusal of one call ends the run, so a browser step
     between them cannot buy the retry."""
     turns: tuple[ScriptedTurn, ...] = (
-        _turn("scope_add", program="Owner Request", hosts=["nettiauto.com"]),
+        _turn("scope", action="add", program="Owner Request", hosts=["nettiauto.com"]),
         _turn("write_file", path="note.txt", content="hi"),
-        _turn("scope_add", program="Owner Request", hosts=["nettiauto.com"]),
+        _turn("scope", action="add", program="Owner Request", hosts=["nettiauto.com"]),
         _turn("finish", answer="Done.", success=True),
         ScriptedTurn(text="the run did what the refusal asked.", calls=()),
     )
@@ -1930,9 +1937,9 @@ async def test_a_refused_call_tried_again_beside_what_the_run_got_done_still_end
     ended: RunRecord = await _finished(loop, run)
     events: list[EventRecord] = await _events(loop, run)
     assert [event.data["tool"] for event in events if event.kind == "tool_call"] == [
-        "scope_add",
+        "scope",
         "write_file",
-        "scope_add",
+        "scope",
     ]
     assert ended.status == "failed" and ended.result is not None
     assert "neither retried nor gone round" in ended.result
@@ -2017,13 +2024,13 @@ async def test_a_refused_call_is_an_answer_and_the_run_goes_on_with_its_way_forw
     """A refusal is an answer of the step (item 2245): the tool's no reaches the model with the way forward it names —
     here, that a host is added from a scope page the run read — the step list is told the call was refused rather than
     failed, and the run goes on to finish."""
-    turns: tuple[ScriptedTurn, ...] = (_turn("scope_add", program="Owner Request", hosts=["nettiauto.com"]),)
+    turns: tuple[ScriptedTurn, ...] = (_turn("scope", action="add", program="Owner Request", hosts=["nettiauto.com"]),)
     loop: Loop = await loop_factory(_script(*turns), False)
     run: RunRecord = await _start(loop, "yolo")
     ended: RunRecord = await _finished(loop, run)
     events: list[EventRecord] = await _events(loop, run)
     results: list[EventRecord] = [event for event in events if event.kind == "tool_result"]
-    refused: list[EventRecord] = [event for event in results if event.data["tool"] == "scope_add"]
+    refused: list[EventRecord] = [event for event in results if event.data["tool"] == "scope"]
     assert refused and refused[0].data["ok"] is False and refused[0].data["refused"] is True, refused[0].data
     assert ended.status == "done" and ended.result == "Done."
 
@@ -2035,15 +2042,15 @@ async def test_a_refused_call_tried_again_ends_the_run_and_the_step_after_it_nev
     refusal as its reason, and the step the model had queued after it never runs — instead of one refused call tried
     four times and then gone round with the browser."""
     turns: tuple[ScriptedTurn, ...] = (
-        _turn("scope_add", program="Owner Request", hosts=["nettiauto.com"]),
-        _turn("scope_add", program="Owner Request", hosts=["nettiauto.com"]),
+        _turn("scope", action="add", program="Owner Request", hosts=["nettiauto.com"]),
+        _turn("scope", action="add", program="Owner Request", hosts=["nettiauto.com"]),
         _turn("read_file", path="note.txt"),
     )
     loop: Loop = await loop_factory(_script(*turns), False)
     run: RunRecord = await _start(loop, "yolo")
     ended: RunRecord = await _finished(loop, run)
     events: list[EventRecord] = await _events(loop, run)
-    assert [event.data["tool"] for event in events if event.kind == "tool_call"] == ["scope_add", "scope_add"]
+    assert [event.data["tool"] for event in events if event.kind == "tool_call"] == ["scope", "scope"]
     results: list[EventRecord] = [event for event in events if event.kind == "tool_result"]
     assert results and results[-1].data["refused"] is True, results[-1].data
     assert ended.status == "failed" and ended.result is not None

@@ -323,6 +323,8 @@ class ScriptRun(FrozenModel):
     # The presses on a control that pays the guard stopped in the chat's tabs while the script ran and the page settled
     # (item 2976): this script's, or a timer's or listener's an earlier one left behind. None of them paid.
     stopped_presses: int = 0
+    # Those of them in a window the script opened, which Dot does not read (item 4377, Safari's).
+    opened_presses: int = 0
 
 
 class TextWait(FrozenModel):

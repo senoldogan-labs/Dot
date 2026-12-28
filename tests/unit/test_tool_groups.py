@@ -68,6 +68,7 @@ AUTO: AgentConfig = DEFAULTS.model_copy(update={"tool_surface": "auto"})
         ("safari_open", "safari"),
         ("safari_read", "safari"),
         ("safari_act", "safari"),
+        ("safari_eval", "safari"),
         ("schedule_list", "schedule"),
         ("terminal_send", "terminal"),
         ("create_agent", "team"),
@@ -222,7 +223,7 @@ def test_a_task_in_safari_does_not_carry_the_macs_schemas_and_a_task_on_the_mac_
         spec.name for spec in offered_specs(TASK_SPECS, frozenset({CORE_GROUP, "safari"}))
     )
     mac: frozenset[str] = frozenset(spec.name for spec in offered_specs(TASK_SPECS, frozenset({CORE_GROUP, "desktop"})))
-    assert {"safari_open", "safari_read", "safari_act"} <= safari
+    assert {"safari_open", "safari_read", "safari_act", "safari_eval"} <= safari
     assert not {name for name in safari if name.startswith("desktop_")} and "apple_script" not in safari
     assert {"desktop_act", "desktop_snapshot", "apple_script"} <= mac
     assert not {name for name in mac if name.startswith("safari_")}
@@ -291,7 +292,7 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "- replies: handing a reply to a mail Dot sent to the chat that sent it, where that work goes on (pass_reply)",
         "- recon: a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, "
         "technology, open ports and a form's payload check, and registering a program's scope from its page (recon, "
-        "security_scan, scope_add, scope_list)",
+        "security_scan, scope)",
         "- pages: showing structured cards or HTML in the conversation (show_page, show_cards)",
         "- images: making a picture as a PNG: drawn from an SVG or HTML you write, or a photo from Google's picture "
         "model (generate_image)",
@@ -313,7 +314,7 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "desktop_snapshot, desktop_screenshot, desktop_act, desktop_read, desktop_clipboard_read, "
         "desktop_clipboard_write, apple_script)",
         "- safari: the owner's own Safari, where they are signed in: open a page, read it and act on it "
-        "(safari_open, safari_read, safari_act)",
+        "(safari_open, safari_read, safari_act, safari_eval)",
     ]
 
 
