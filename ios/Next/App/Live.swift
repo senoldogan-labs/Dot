@@ -375,7 +375,7 @@ struct ChatRowActions: DynamicProperty {
         }
     }
 
-    @ViewBuilder func menu(_ row: ThreadRow, select: @escaping () -> Void) -> some View {
+    @ViewBuilder func menu(_ row: ThreadRow, hiddenNotice: String, select: @escaping () -> Void) -> some View {
         readMark(row).disabled(marking.contains(row.summary.id))
         Button {
             newTitle = row.summary.title
@@ -386,7 +386,7 @@ struct ChatRowActions: DynamicProperty {
             model.perform(.pin(thread: row.summary.id, pinned: row.summary.pinnedAt == nil))
         } label: { AppMenuLabel(row.summary.pinnedAt != nil ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: row.summary.pinnedAt != nil ? "pin.slash" : "pin") }
         Button { select() } label: { AppMenuLabel(String(localized: "Select", comment: "Chat list toolbar: checks chats to act on several"), systemImage: "checkmark.circle") }
-        Button { hide(row) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
+        Button { hide(row, notice: hiddenNotice) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
         Button(role: .destructive) { askOrDelete(row) } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
     }
 
@@ -396,10 +396,10 @@ struct ChatRowActions: DynamicProperty {
     }
 
     /// Hides the chat (item 2465): a flag on the Mac, nothing of it goes; the toast's Undo brings it back.
-    func hide(_ row: ThreadRow) {
+    func hide(_ row: ThreadRow, notice: String) {
         model.perform(.hide(thread: row.summary.id, hidden: true))
         let message: ToastMessage = ToastMessage(
-            id: UUID(), text: String(localized: "Chat hidden. It is under Hidden at the end of the list.", comment: "Toast: a chat was hidden from the list"),
+            id: UUID(), text: notice,
             systemImage: "eye.slash", actionTitle: String(localized: "Undo", comment: "Toast action: takes back what was just done"))
         undoHides = [message.id: row.summary.id]
         toast = message
@@ -465,6 +465,7 @@ struct ChatListView: View {
     @Environment(\.clearNestedPushes) private var clearPushes: Bool
     @State private var query: String = ""
     var actions = ChatRowActions()
+    private var hiddenNotice: String { String(localized: "Chat hidden. It is under Hidden at the end of the list.", comment: "Toast: a chat was hidden from the list") }
     var initiallyPicked: String?
     @State private var startedSelection: Bool = false
     /// Select mode (Select in the bar, or Select on a row's menu): rows take a check, the bottom bar acts on them.
@@ -751,13 +752,13 @@ struct ChatListView: View {
                         // A swipe hides the chat (item 2465): Delete stays in the menu, with its confirmation.
                         .swipeActions(edge: .trailing) {
                             if !selecting {
-                                Button { actions.hide(row) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
+                                Button { actions.hide(row, notice: hiddenNotice) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
                                     .tint(Tone.glyph)
                             }
                         }
                         .contextMenu {
                             if !selecting {
-                                actions.menu(row) { beginSelecting(with: row) }
+                                actions.menu(row, hiddenNotice: hiddenNotice) { beginSelecting(with: row) }
                             }
                         }
                 }
@@ -813,8 +814,8 @@ struct UnhideButton: View {
 }
 
 /// A chats list's last row (item 3583): Show more chats while the Mac may hold older ones (item 2983), else, at the
-/// most it answers, a quiet note that only the latest stand here. The chats list and Hidden share it; `prefix`
-/// names its identifiers (`chats.showMore`, `hidden.showMore`, and the cap note's).
+/// most it answers, a quiet note that only the latest stand here. Home, Chats and Hidden share it. The prefix
+/// identifies the list for the button and the cap note.
 struct ChatListEnd: View {
     let footer: ChatListFooter
     let prefix: String

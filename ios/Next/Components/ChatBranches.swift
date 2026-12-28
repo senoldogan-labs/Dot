@@ -92,7 +92,7 @@ struct ChatBranches<MenuContent: View>: View {
                     branch(last: true) {
                         Text(expanded
                             ? String(localized: "Show less", comment: "Chats list and Home: folds a section's rows behind Show more again")
-                            : String(localized: "\(others.count) more chats", comment: "Home: the last branch under a bot, which opens its chats; the argument is how many others it has"))
+                            : String(localized: "\(others.count) more chats", comment: "Home: unfolds the other chats under a bot or group in place. The argument is the number of folded chats"))
                             .textRole(.footnote).foregroundStyle(Tone.secondary)
                         Spacer(minLength: Space.xs)
                         Symbol(name: expanded ? "chevron.up" : "chevron.down", context: .chevron)

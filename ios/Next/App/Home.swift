@@ -1142,7 +1142,7 @@ struct HomeList: View {
     @ViewBuilder private var everyRow: some View {
         if let dot = bots.first(where: { $0.isDot }) {
             dotRow(dot)
-            branches(dot.branches(muted: model.mutedBots.contains(dot.id)), owner: dot.id)
+            branches(dot.branches(muted: model.mutedBots.contains(dot.id)), owner: dot.id, name: dot.record.name)
         }
         // Below Dot's row: the first steps of a fresh Dot (item 3595).
         if model.homeFilter == .all, !searching {
@@ -1198,13 +1198,13 @@ struct HomeList: View {
             // A hidden group chat stays in the foot section unless one of its chats waits on the owner (item 2882).
             if !standsHidden(group) {
                 groupRow(group)
-                branches(group.branches(muted: model.mutedBots.contains(group.id)), owner: group.id)
+                branches(group.branches(muted: model.mutedBots.contains(group.id)), owner: group.id, name: group.team.record.name)
             }
         case .bot(let bot):
             // A hidden bot stays in the foot section unless it waits on the owner.
             if !bot.isDot, !standsHidden(bot) {
                 botRow(bot)
-                branches(bot.branches(muted: model.mutedBots.contains(bot.id)), owner: bot.id)
+                branches(bot.branches(muted: model.mutedBots.contains(bot.id)), owner: bot.id, name: bot.record.name)
             }
         }
     }
@@ -1218,7 +1218,7 @@ struct HomeList: View {
         }
     }
 
-    @ViewBuilder private func branches(_ branches: HomeBranches, owner: String) -> some View {
+    @ViewBuilder private func branches(_ branches: HomeBranches, owner: String, name: String) -> some View {
         let pending: [String: Bool] = model.hidesOnTheirWay
         let live: [ThreadRow] = branches.shown.filter { !standsHidden($0, pending: pending) }
         let others: [ThreadRow] = branches.remaining.filter { !standsHidden($0, pending: pending) }
@@ -1230,7 +1230,10 @@ struct HomeList: View {
                     ChatRowModel(row: row, now: .now, bots: bots, owner: owner, groups: model.groups, draft: model.draftMark(of: row.summary.id))
                 },
                 menu: { row in
-                    branchActions.menu(row) { chatsOf = ChatsOf(owner: owner, picked: row.summary.id) }
+                    let notice: String = String(
+                        localized: "Chat hidden. Find it in \(name) › Chats › Hidden.",
+                        comment: "Home: where to find a hidden chat in its bot or group. The argument is the name of the bot or group")
+                    branchActions.menu(row, hiddenNotice: notice) { chatsOf = ChatsOf(owner: owner, picked: row.summary.id) }
                 })
                 .id(owner)
         }

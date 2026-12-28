@@ -48,6 +48,19 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(picked.isSelected)
     }
 
+    func testHidingABranchNamesTheOwnersHiddenChats() {
+        continueAfterFailure = false
+        let app: XCUIApplication = launch("n2-home-at-work")
+        let all: XCUIElement = app.buttons["home.filter.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15))
+        all.tap()
+        app.buttons["home.moreChats"].firstMatch.tap()
+        app.buttons["home.branch.thr_today_recent"].firstMatch.press(forDuration: 0.8)
+        app.buttons["Hide"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Chat hidden. Find it in Dot › Chats › Hidden."].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["Undo"].firstMatch.tap()
+    }
+
     /// Item 3781: the profile has the Gallery its chat menu offers; the row opens the same sheet, and an item's Show in
     /// chat goes back to the chat at the message that carries it.
     func testTheProfileGalleryRowOpensTheChatsGalleryAndShowsAnItemInItsChat() {
