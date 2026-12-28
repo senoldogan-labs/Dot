@@ -143,6 +143,10 @@ struct AskDock: View {
     private var foldedLine: some View {
         Button { folded = false } label: {
             HStack(spacing: Space.s) {
+                // The mark of the service the step is on, as on the open card (item 4369).
+                if entries.indices.contains(index), let service = entries[index].ask.service {
+                    ServiceMark(service: service)
+                }
                 Text(entries.indices.contains(index) ? askWords(entries[index].ask, actor: actor) : "")
                     .textRole(.body).foregroundStyle(Tone.text).lineLimit(1)
                 Spacer(minLength: 0)

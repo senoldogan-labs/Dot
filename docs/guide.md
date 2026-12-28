@@ -177,7 +177,8 @@ Face ID or your passcode.
 
 A task you start with **Talk to Dot** waits for your tap on the screen before it sends a message or mail, posts,
 publishes or deletes, in every mode, Free mode too. The microphone hears the whole room, so that last step stays
-yours. A yes is never given by voice.
+yours. A yes is never given by voice. **Always allow** on the card lets the steps of that kind go in that chat, also
+those of its later voice tasks: replies on LinkedIn, say, but not a post there, nor a message on another site.
 
 ## Scheduled tasks
 

@@ -938,7 +938,9 @@ The asks dock of Dot Next offers a waiting step's three choices in the open (ite
 **Deny**, which refuses the step, and **Always allow** — in Turkish **Bir kez izin ver**, **Reddet** and **Her zaman
 izin ver**. Always allow stands on the card only where policy lets the step hold (never for a payment, a credential,
 a vault fill, a self-change, a typed shell command or a kept step), and its spoken label keeps the scope: steps of
-this kind go without asking in this chat. **Allow all** stays in the arrow menu beside Allow once when other steps of
+this kind go without asking in this chat, those of a task started by voice too (item 4368). Folded, the dock keeps the
+mark of the service the step is on before its words (item 4369).
+**Allow all** stays in the arrow menu beside Allow once when other steps of
 the run wait. An open card has one heading, in the card
 and never again in the dock's head: an approval, secret or hand-off names itself, and a question is its own heading.
 While the card is open the waiting words stay back in the header and the chat's live line;
