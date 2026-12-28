@@ -87,8 +87,8 @@ main = "ollama:glm-5.3-flash:cloud"
 # [web] search_backend, when ANTHROPIC_API_KEY is set). Haiku: the search costs one cent plus a few hundred tokens.
 search = "anthropic:claude-haiku-5-5"
 effort = "medium"
-# Models of other providers that a run may ask for advice (the consult tool) or run a delegated part of the work on, in
-# order of preference, for example ["anthropic:claude-opus-5-5", "openai:gpt-5.5"].
+# Models of other providers that a run may hand a part of the work to, in order of preference, for example
+# ["anthropic:claude-opus-5-5", "openai:gpt-5.5"].
 helpers = []
 # The models a run moves to, in order and each once at most, when its own model cannot answer: a quota, credit,
 # rate-limit or key error, a refused access (HTTP 403, or OpenRouter's 404 for a model its privacy settings leave no
@@ -308,8 +308,6 @@ goal_patience = 4
 # room for a long one: two hours and ten million tokens; set either to 0 for no bound.
 run_max_minutes = 120
 run_max_tokens = 10_000_000
-# The most questions a run may ask the helper models ([models] helpers) with the consult tool; 0 offers no consult.
-consult_max_per_run = 5
 # The most hand-offs between agents in a row (a run another run delegated or messaged, a work order, the lead's run
 # woken by its answer, a thing a run put on Dot's list) before a run that asks has the next one not made and the owner
 # gets a card; a yolo run, and every run while free mode is on, refuse nothing and the owner is told once (item 1741).

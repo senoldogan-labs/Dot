@@ -34,7 +34,6 @@ final class LiveCardTests: XCTestCase {
         XCTAssertEqual(liveWords(row("a", "waiting", kind: "waiting", line: "Waiting for you")), String(localized: "Waiting for you"))
         XCTAssertEqual(liveWords(row("a", "failed", kind: "failed", line: "Stopped")), String(localized: "Stopped"))
         XCTAssertEqual(liveWords(row("a", "failed", kind: "failed", line: "Ended")), String(localized: "Ended"))
-        XCTAssertEqual(liveWords(row("a", "working", kind: "helpers", line: "Asking another model")), String(localized: "Asking another model"))
         XCTAssertEqual(liveWords(row("a", "working", kind: "helpers", line: "Working with helpers")), String(localized: "Working with helpers"))
     }
 }

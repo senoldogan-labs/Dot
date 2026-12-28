@@ -1399,7 +1399,6 @@ TR: dict[str, str] = {
     "Turn on more actions": "Daha fazla eylemi aç",
     "Work orders": "İş emirleri",
     "Message agent": "Bota mesaj",
-    "Ask a helper": "Yardımcıya sor",
     "Make agent": "Bot oluştur",
     "Make team": "Ekip oluştur",
     "Agents at work": "Çalışan botlar",

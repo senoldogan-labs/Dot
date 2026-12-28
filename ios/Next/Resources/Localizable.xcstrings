@@ -4211,17 +4211,6 @@
         }
       }
     },
-    "Ask a helper": {
-      "comment": "Tool row of Dot's own tool: a question to a helper",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yardımcıya sor"
-          }
-        }
-      }
-    },
     "Ask a side question the task at work does not see": {
       "comment": "Composer command: what /btw does",
       "localizations": {
@@ -4372,18 +4361,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ soruluyor…"
-          }
-        }
-      }
-    },
-    "Asking another model": {
-      "comment": "Live Activity: the task asks another AI model for its view",
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Başka bir modele soruyor"
           }
         }
       }

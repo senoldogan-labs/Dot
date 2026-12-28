@@ -1152,7 +1152,6 @@ READS: tuple[Read, ...] = (
         "registers a scope Dot's scans keep to; flagged persistence, and refused when only text Dot wrote names it",
     ),
     _r("scope", {"action": "list"}, _OBSERVES),
-    _r("track_coding_work", {"worktree": ".", "base": "a" * 40}, _OWN_STATE),
     _r("skill", {"name": "mail"}, _OBSERVES),
     _r("find_help", {"need": "send a mail"}, _OBSERVES),
     _r("vault_contacts", {}, "reads the owner's own contact details for a form; the values never reach a model"),
@@ -1188,7 +1187,6 @@ READS: tuple[Read, ...] = (
         "starts a run in the chat that wrote to this sender, as untrusted as the run that found it; its steps are "
         "decided by the gate",
     ),
-    _r("consult", {"question": "Which is better?"}, "asks a helper model, which has no tools"),
     _r(
         "judge_items",
         {"question": "Which are jobs?", "items": [{"id": "1", "text": "Developer"}]},

@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 
 from dotagent.agent.executor import call_traits
-from dotagent.core.errors import ToolInputError
+from dotagent.core.errors import InvalidValueError, ToolInputError
 from dotagent.server.routes_agents import _checked
 from dotagent.server.views import AgentRequest
 from dotagent.tools.base import RegisteredTool
@@ -162,6 +162,21 @@ def test_a_saved_agent_keeps_its_grant_of_one_action() -> None:
     checked = _checked(request, frozenset({"read_file", "memory", "memory_search"}))
     assert checked.tools == ["read_file", "memory_save"]
     assert allowed_memory_actions(tuple(checked.tools or ())) == {"save"}
+
+
+def test_a_saved_agent_that_names_a_tool_that_is_gone_can_still_be_changed() -> None:
+    # Item 4399: the phone sends the saved list with every change of a bot, and `consult` was in most ready-made ones.
+    request = AgentRequest(
+        name="Scout",
+        role="Looks up.",
+        instructions="",
+        effort=None,
+        approvals=None,
+        tools=["read_file", "browser_action_run", "browser_action_save", "consult", "track_coding_work"],
+    )
+    assert _checked(request, frozenset({"read_file"})).tools == request.tools
+    with pytest.raises(InvalidValueError, match="no_such_tool"):
+        _checked(request.model_copy(update={"tools": ["no_such_tool"]}), frozenset({"read_file"}))
 
 
 def test_a_maker_allowed_to_save_a_note_hands_on_no_other_write() -> None:

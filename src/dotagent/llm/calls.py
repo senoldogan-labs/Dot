@@ -15,7 +15,7 @@ log = get_logger(__name__)
 # What a model call is for: a step of a run, the summary of a compaction, a judgement of the main model (an approval
 # in auto mode, the goal check, the progress consultant's second opinion, a rule drafted from the owner's
 # words), a description of images for a model that cannot see (of a tool's result or of an attachment), a side
-# question (/btw), or a question of the run to one of its helper models (the consult tool).
+# question (/btw).
 type CallPurpose = Literal[
     "step",
     "compaction",
@@ -30,6 +30,8 @@ type CallPurpose = Literal[
     "aside",
     # The recap of a run for its page (item 536), written by the main model from the run's record.
     "recap",
+    # A question of a run to a helper model, which no run asks any more (item 4399); kept so that the calls recorded
+    # before read.
     "consult",
     "memory",
     # What the calls recorded before item 2726 were for, which no call is any more: the lessons, the owner's lines

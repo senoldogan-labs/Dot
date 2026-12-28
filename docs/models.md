@@ -1,7 +1,7 @@
 # Models and providers
 
 A model is written `provider:model`. A task runs on one model: the one chosen for the message, the chat's or the bot's
-own where one is chosen, else `main`. A helper (a delegated part, a consult) runs on its parent's model, and Dot's own
+own where one is chosen, else `main`. A helper (a delegated part) runs on its parent's model, and Dot's own
 background work that needs a model (below) runs on the main model too, so there is no page of models by role or by kind
 of task. The `[models]` table of the configuration sets these keys:
 
@@ -10,7 +10,7 @@ of task. The `[models]` table of the configuration sets these keys:
 | `main`              | the model of a run with no chosen model, and of every question of Dot's own work; the model picker of the chat's settings and `POST /api/models/main` make another the default; no bot profile shows a model row (item 3505) | `ollama:glm-5.3-flash:cloud` |
 | `search`            | relaying a web search through the Anthropic API's own search tool (see [Tools](runs.md#tools))   | `anthropic:claude-haiku-5-5` |
 | `effort`            | default reasoning level of a run on `main` (see below)                                    | `medium`                    |
-| `helpers`           | models a run may ask for advice or hand a part of its work to (see below)                 | `[]`                        |
+| `helpers`           | models a run may hand a part of its work to (see below)                                   | `[]`                        |
 | `standby`           | models a run moves to when its own model cannot answer (see below), `claude_code:` ones included; set in the file only | `[]`                        |
 | `helper_cooldown_s` | how long a model that could not answer is left out of `helpers` and `standby`             | `600`                       |
 
@@ -142,12 +142,8 @@ Claude plan's safeguards flagged (item 1761) ends the same way, and is never tri
 plan or OpenCode run's own answer is not read for a refusal: they take no step of Dot's loop. A yolo or free-mode run
 asks nothing new: the restart is an offer, not a question.
 
-**Helpers and standby.** `helpers` lists models, best first, that a run may turn to. The `consult` tool asks one of them
-a question and returns its answer, fenced as advice; `delegate` can run a part of the work on one of them. A helper has
-no tools and sees only what the question sends: the run's goal, its plan, the conversation (secrets masked, the start
-and the end of a long one) and the newest screenshot, which only a helper that can see images gets. A run may ask
-`[agent] consult_max_per_run` questions (5); `0` offers no `consult`. A delegated run asks none (its parent does), and
-the run's own model is never its helper.
+**Helpers and standby.** `helpers` lists models, best first, that a run may turn to: `delegate` can run a part of
+the work on one of them. The run's own model is never its helper.
 
 `standby` (the fallbacks, set in `config.toml` only: there is no page for them) lists the models a run moves to when its own model's credits, usage window, quota or rate are spent (item
 1225), or when a technical block stops it: its service's content filter stopped a reply after some words (on Antigravity any reply; before the first word, one of a task with no grounds), or its replies stayed empty
@@ -462,7 +458,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   the cache where the others read 92 %. A run on your Claude plan and a part handed to a plain helper, whose chat no second run follows, get the
   instructions of the moment and keep nothing; such a run says once that a note of kept instructions still standing
   in the chat holds no more. A
-  question Dot asks once (a check, a summary, a recap, a consult) is not cached (item 1010): writing the
+  question Dot asks once (a check, a summary, a recap) is not cached (item 1010): writing the
   cache costs a quarter more than reading the prompt, and nothing would read it back. A step's request also marks the
   end of the instructions (item 2636): the tools and the instructions stand before the conversation and are the same
   bytes from one step and one run of a chat to the next, so a step whose conversation changed further back than a mark
@@ -631,7 +627,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   `anthropic/alwaysLoad` in the door's list, as the model called them by their names alone, with no arguments or
   guessed ones, item 1341; so is `schedule_delete`, which the prompt's schedules section names, as the model called
   it with `id` for its `schedule_id` in 7 of 30 calls, item 2693; so is every tool of Dot's core group but
-  six that almost no run calls (`LOOKED_UP_CORE`, item 3957; `ask_secret` is in the prompt again, item 4376), as Dot's own loop gives a run whose tools come in
+  five that almost no run calls (`LOOKED_UP_CORE`, item 3957; `ask_secret` is in the prompt again, item 4376), as Dot's own loop gives a run whose tools come in
   groups the core ones whole, item 1692: "Invalid arguments" came in 19 % of the plan's runs against 6 % of the loop's,
   most of them core tools called before they were looked up; about 25,000 characters more in the prompt; a pre-push
   code review starts with `finish` and the four tools that read files alone, about 4,000 characters, item 3957), no

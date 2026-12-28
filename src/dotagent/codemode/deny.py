@@ -30,7 +30,6 @@ NOT_CALLABLE: dict[str, str] = {
     "mark_plan_step": _OWN_LOOP,
     "react": _OWN_LOOP,
     "delegate": _STARTS_RUNS,
-    "consult": "it asks another model and waits for it: do it yourself, outside the code",
     "message_agent": _STARTS_RUNS,
     "assign_work": _STARTS_RUNS,
     "work_orders": _STARTS_RUNS,

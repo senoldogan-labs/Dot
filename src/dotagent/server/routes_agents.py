@@ -88,7 +88,7 @@ from dotagent.store.models import (
 )
 from dotagent.store.provenance import MAIN_CHAT_RUNS
 from dotagent.store.stats import local_day_start
-from dotagent.tools.registry import ACTION_GRANTS, current_tool_names
+from dotagent.tools.registry import ACTION_GRANTS, REMOVED_TOOLS, current_tool_names
 from dotagent.tools.team import MESSAGE_AGENT_TOOL, find_agent
 from dotagent.web.text import decode_body
 from dotagent.web.types import FetchedDocument
@@ -118,11 +118,12 @@ _NOTHING_LEARNED: AgentLearning = AgentLearning(skills=())
 
 def _checked(request: AgentRequest, known: frozenset[str]) -> AgentRequest:
     """A request whose tools are among the ``known`` ones, a renamed tool (item 2773) read as the tool it is now; a
-    grant of one action (item 2775, ``memory_save``) is kept as it is, so that saving the agent again grants no more."""
+    grant of one action (item 2775, ``memory_save``) is kept as it is, so that saving the agent again grants no more,
+    and so is the name of a tool that is gone (item 4399), which offers nothing."""
     if request.tools is None:
         return request
     named: tuple[str, ...] = current_tool_names(request.tools)
-    unknown: list[str] = sorted(set(named) - known - set(ACTION_GRANTS))
+    unknown: list[str] = sorted(set(named) - known - set(ACTION_GRANTS) - REMOVED_TOOLS)
     if unknown:
         raise InvalidValueError(
             f"a bot names actions that do not exist here: {', '.join(unknown)}", {"tools": ", ".join(unknown)}
@@ -262,7 +263,7 @@ def _known(ctx: ServerContext) -> frozenset[str]:
 async def _known_for(ctx: ServerContext, named: Sequence[str]) -> frozenset[str]:
     """What a save of a bot that names ``named`` is judged by: the apps of the daemon's start are waited for (item
     4260) only when a name is not here yet, so that such a save is not refused."""
-    if set(current_tool_names(named)) - _known(ctx) - set(ACTION_GRANTS):
+    if set(current_tool_names(named)) - _known(ctx) - set(ACTION_GRANTS) - REMOVED_TOOLS:
         await ctx.runtime.mcp.ready()
     return _known(ctx)
 

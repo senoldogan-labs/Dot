@@ -67,7 +67,7 @@ struct BotActionsPage: View {
 
     /// Under a saved name the Mac no longer offers, as the daemon will read it on save: unticked, only that it is
     /// no longer offered, as nothing is refused then; every action leaves the name behind, grant or not, as no
-    /// names are sent; a grant of one action (`memory_save` and its kin) and a renamed tool it keeps; otherwise
+    /// names are sent; a grant of one action (`memory_save` and its kin), a renamed tool and one that is gone it keeps; otherwise
     /// its refusal and what to do.
     private func legacyWords(_ name: String, ticked: Bool, widens: Bool) -> String {
         if !ticked { return String(localized: "No longer offered", comment: "Bot actions: an action the Mac no longer offers") }
@@ -76,9 +76,13 @@ struct BotActionsPage: View {
                 localized: "No longer offered. All actions leaves it behind.",
                 comment: "Bot actions: a ticked action no longer offered, left behind by All actions")
         }
-        // The names the daemon keeps as they are: ACTION_GRANTS and RENAMED_TOOLS in
+        // The names the daemon keeps as they are: ACTION_GRANTS, RENAMED_TOOLS and REMOVED_TOOLS in
         // src/dotagent/tools/registry.py. A name added there must be added here too.
-        if ["memory_save", "memory_update", "memory_forget", "web_crawl", "web_extract"].contains(name) {
+        let kept: Set<String> = [
+            "memory_save", "memory_update", "memory_forget", "web_crawl", "web_extract",
+            "browser_action_run", "browser_action_save", "consult", "track_coding_work",
+        ]
+        if kept.contains(name) {
             return String(
                 localized: "No longer offered. Your Mac keeps it as it is.",
                 comment: "Bot actions: a ticked action the Mac no longer offers but keeps, a grant or a renamed tool")

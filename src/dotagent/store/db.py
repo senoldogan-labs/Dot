@@ -48,7 +48,7 @@ from dotagent.core.jsonutil import dumps_compact, parse_json_object, parse_json_
 from dotagent.core.logs import get_logger
 from dotagent.core.text import fold_search, plain_line, with_short_texts
 from dotagent.core.types import JsonArray, JsonObject
-from dotagent.llm.calls import CALL_EVENT, CallPurpose
+from dotagent.llm.calls import CALL_EVENT
 from dotagent.llm.images import recent_image_drops, with_omitted_note, without_omitted_note
 from dotagent.llm.pricing import TokenUse
 from dotagent.llm.types import INVALID_ARGUMENTS_KEY, Effort, ImageData, Message, OneMessage, Speed
@@ -6131,14 +6131,6 @@ class Store:
             (run_id, tool),
         )
         return None if row is None else _event(row)
-
-    async def count_model_calls(self, run_id: str, purpose: CallPurpose) -> int:
-        """How many model calls for ``purpose`` a run made, the ones that failed included."""
-        row: aiosqlite.Row | None = await self._one(
-            "SELECT COUNT(*) FROM events WHERE run_id = ? AND kind = ? AND json_extract(data, '$.purpose') = ?",
-            (run_id, CALL_EVENT, purpose),
-        )
-        return 0 if row is None else int(row[0])
 
     async def events_of_kind_after(self, run_id: str, kind: str, after: int) -> list[EventRecord]:
         """The events of ``kind`` of a run whose id is after ``after``, oldest first."""

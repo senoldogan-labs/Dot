@@ -1476,7 +1476,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
     earlier: list[Message] = await runtime.store.load_messages(run.thread_id, 0)
     # Those Dot's own loop withholds from the run as it starts are left out here too (items 1063 and 1068).
     tools: ToolRegistry = await withheld_out(
-        runtime, run, bridged_tools(runtime.registry, run, await agent_tools(runtime, run.agent_id)), ref.label
+        runtime, run, bridged_tools(runtime.registry, run, await agent_tools(runtime, run.agent_id))
     )
     tools = _without_browser(runtime, tools)
     finished: list[FinishArgs] = []

@@ -62,7 +62,7 @@ async def _withheld(source: str, offered: frozenset[str]) -> frozenset[str]:
         runs_add_scopes=SimpleNamespace(on=True),
     )
     run = SimpleNamespace(source=source)
-    return await withheld_tools(runtime, run, [], offered, True, True, ("helper",))  # type: ignore[arg-type]
+    return await withheld_tools(runtime, run, [], offered, True, True)  # type: ignore[arg-type]
 
 
 async def test_a_code_review_is_offered_no_way_to_ask(monkeypatch: pytest.MonkeyPatch) -> None:

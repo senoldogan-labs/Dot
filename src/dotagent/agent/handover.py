@@ -58,7 +58,6 @@ from dotagent.skills.types import Skill, SkillCatalog
 from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord, RunRecord
 from dotagent.tools.base import ToolResult
-from dotagent.tools.consult import CONSULT_TOOL
 from dotagent.tools.context import OwnerWords, ToolContext
 from dotagent.tools.delegate import DELEGATE_TOOL
 from dotagent.tools.meta import FINISH_TOOL, REACT_TOOL, USE_TOOLS_TOOL
@@ -84,16 +83,14 @@ def door_tool(name: str, delegated: bool) -> bool:
     return name not in LOOP_OWN and not (delegated and name in NOT_FOR_DELEGATED_RUNS)
 
 
-async def withheld_out(runtime: Runtime, run: RunRecord, tools: ToolRegistry, label: str) -> ToolRegistry:
+async def withheld_out(runtime: Runtime, run: RunRecord, tools: ToolRegistry) -> ToolRegistry:
     """``tools`` without those Dot's own loop withholds from ``run`` as it starts, by the same rules and what they read
-    (items 1063 and 1068: :func:`withheld_tools`, :func:`run_skills`, :func:`run_helpers`); ``label`` is the run's
-    model's, whose helpers are the run's."""
+    (items 1063 and 1068: :func:`withheld_tools`, :func:`run_skills`)."""
     team: list[AgentRecord] = [member for member in await runtime.store.list_agents() if member.id != run.agent_id]
     offered: frozenset[str] = frozenset(tools.tools)
     skills: SkillCatalog = await run_skills(runtime, run)
-    helpers: tuple[str, ...] = await run_helpers(runtime, label) if offered & {CONSULT_TOOL, DELEGATE_TOOL} else ()
     withheld: frozenset[str] = await withheld_tools(
-        runtime, run, team, offered, bool(await runtime.accounts.accounts()), bool(skills.skills), helpers
+        runtime, run, team, offered, bool(await runtime.accounts.accounts()), bool(skills.skills)
     )
     return ToolRegistry(tools={name: tool for name, tool in tools.tools.items() if name not in withheld})
 
@@ -377,7 +374,7 @@ async def prompt_facts(agent: AgentRun, ref: ModelRef, offered: frozenset[str]) 
         member for member in await runtime.store.list_agents() if member.id != run.agent_id
     )
     held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
-    helpers: tuple[str, ...] = await run_helpers(runtime, ref.label) if offered & {CONSULT_TOOL, DELEGATE_TOOL} else ()
+    helpers: tuple[str, ...] = await run_helpers(runtime, ref.label) if DELEGATE_TOOL in offered else ()
     return await gather_prompt_facts(
         agent,
         await goal_query(runtime, run),

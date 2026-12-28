@@ -30,6 +30,9 @@ ACTION_GRANTS: dict[str, str] = {
     # ``schedule_change`` (item 4384): the old tool set what a schedule runs first, and its name grants that alone.
     "schedule_watch": "schedule_change",
 }
+# Tools that are gone (items 4395 and 4399). A bot's saved list may still name one: it stays in the list and offers
+# nothing, so that a change to the bot is not refused for it.
+REMOVED_TOOLS: frozenset[str] = frozenset({"browser_action_run", "browser_action_save", "consult", "track_coding_work"})
 
 
 def current_tool_names(names: Iterable[str]) -> tuple[str, ...]:

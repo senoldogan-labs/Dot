@@ -957,46 +957,6 @@
     }
   },
   {
-    "description": "Ask one of your helper models, other models the user set up for you, for advice: when you are stuck, unsure which way to go, or about to take a step that is hard to undo. It answers in text from what you send it and cannot act. A run may ask only a few times, so ask one clear question with what you tried.",
-    "name": "consult",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "include": {
-          "default": [
-            "goal",
-            "plan",
-            "recent"
-          ],
-          "description": "What the helper is sent besides the question: goal (the user's task), plan (your plan), recent (this conversation; the middle of a long one is left out), screenshot (the newest screenshot, for a helper that can see images).",
-          "items": {
-            "enum": [
-              "goal",
-              "plan",
-              "recent",
-              "screenshot"
-            ],
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "model": {
-          "description": "One of the helper models named in your instructions; leave it out to ask the first that can answer.",
-          "type": "string"
-        },
-        "question": {
-          "description": "What you need advice on: the problem, what you tried and what happened, the choice you are unsure about. The helper sees nothing of this conversation but what include sends.",
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "question"
-      ],
-      "type": "object"
-    }
-  },
-  {
     "description": "Make a lasting teammate: an agent with a name, a role, instructions and tools, listed under Agents. One job each, for a role the work needs again or in parallel, never for one step; send it work with message_agent.",
     "name": "create_agent",
     "parameters": {
@@ -3353,31 +3313,6 @@
         "action",
         "title",
         "why"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "description": "Attach your linked Git worktree to this coding run. Give its root, the full base commit ID, and an optional GitHub pull request URL. Dot records the branch, committed change summary, and PR state when verified. Call it again after pushing or when asked for an updated snapshot.",
-    "name": "track_coding_work",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "base": {
-          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
-          "type": "string"
-        },
-        "pr_url": {
-          "pattern": "^https://github\\.com/([a-zA-Z0-9-]+)/([a-zA-Z0-9_.-]+)/pull/([1-9][0-9]{0,9})$",
-          "type": "string"
-        },
-        "worktree": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "worktree",
-        "base"
       ],
       "type": "object"
     }

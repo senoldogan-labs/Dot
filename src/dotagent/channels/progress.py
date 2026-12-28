@@ -77,7 +77,6 @@ _PLAIN: frozenset[str] = frozenset(
         "show_cards",
         "draft_message",
         "mail_draft",
-        "consult",
         "message_agent",
         "create_agent",
         "code_fetch",

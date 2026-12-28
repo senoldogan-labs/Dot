@@ -95,7 +95,6 @@ _BY_NAME: dict[str, LiveNow] = {
     "delegate": LiveNow(kind="helpers", line="Working with helpers"),
     "assign_work": LiveNow(kind="helpers", line="Working with helpers"),
     "message_agent": LiveNow(kind="helpers", line="Working with helpers"),
-    "consult": LiveNow(kind="helpers", line="Asking another model"),
     "create_agent": LiveNow(kind="helpers", line="Making an agent"),
 }
 # The tools named by what they start with, after the names above.

@@ -1105,7 +1105,7 @@ never adds one itself. When the embedding service fails, it says so and lists wh
 it says what to try next. It changes nothing.
 
 **Learned skills.** Dot keeps no skill by itself: one is written at your word. The API `POST /api/runs/{id}/skill` has the main model write the skill of a chat's last run, a task run of its own
-that ended done after at least one acting step (every tool call but the ones that plan, ask, remember, consult, read a
+that ended done after at least one acting step (every tool call but the ones that plan, ask, remember, read a
 skill, find help or finish). From the acting steps (each tool call with its arguments and the start of its result;
 failed calls marked, the newest of them when a run took many) the model names the kind of work in a few words, writes
 the steps that worked, one sentence each, with the values that change from goal to goal as parameters in angle brackets, and

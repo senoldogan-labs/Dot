@@ -419,7 +419,6 @@ from dotagent.store.perf import START_READS_EVENT
 from dotagent.store.stats import ACT_TOOLS, ModelProfile
 from dotagent.terminal.session import TerminalSession, ended_notices
 from dotagent.tools.browser import withheld_vault_tools
-from dotagent.tools.consult import CONSULT_TOOL
 from dotagent.tools.context import AskMode, Spawner, ToolContext
 from dotagent.tools.delegate import DELEGATE_SOURCE, DELEGATE_TOOL, closing_step, delegated_evidence
 from dotagent.tools.groups import (
@@ -484,7 +483,7 @@ FREE_MODE_PLAN_FIRST_LINE: str = (
 # The event of a run's start that found its notes or skills by their words alone (item 256).
 EMBEDDING_FAILED: str = "embedding_failed"
 
-# A delegated run reports to its parent: it neither delegates again nor asks the user, and its parent asks the helpers.
+# A delegated run reports to its parent: it neither delegates again nor asks the user.
 # A delegated run asks the owner nothing, a secret neither (item 857): its parent asks, in its own chat.
 NOT_FOR_DELEGATED_RUNS: frozenset[str] = frozenset(
     {
@@ -493,7 +492,6 @@ NOT_FOR_DELEGATED_RUNS: frozenset[str] = frozenset(
         ASK_SECRET_TOOL,
         # It asks nothing, so it has no question card to close (item 2683).
         CLOSE_QUESTION_TOOL,
-        CONSULT_TOOL,
         MESSAGE_AGENT_TOOL,
         # A run another handed a part to tells that run, which tells the other chats (item 957).
         SEND_TO_CHAT_TOOL,
@@ -1904,8 +1902,7 @@ def _only(registry: ToolRegistry, allowed: frozenset[str]) -> ToolRegistry:
 def _run_tools(registry: ToolRegistry, mode: RunMode, specs: Sequence[ToolSpec]) -> ToolRegistry:
     """The tools a run can call: the ones it offers, and the ones of other modes, whose calls are answered as not
     available in the run's mode. A tool of the run's mode that the run leaves out (use_tools when its tools are not
-    grouped, delegate, ask_user and consult in a delegated run, skill when no skill is installed, consult without a
-    helper) is answered as unknown."""
+    grouped, delegate and ask_user in a delegated run, skill when no skill is installed) is answered as unknown."""
     offered: frozenset[str] = frozenset(spec.name for spec in specs)
     return ToolRegistry(
         tools={name: tool for name, tool in registry.tools.items() if name in offered or mode not in tool.modes}
@@ -4344,7 +4341,6 @@ async def withheld_tools(
     offered: frozenset[str],
     signed_in: bool,
     has_skills: bool,
-    helpers: Sequence[str],
 ) -> frozenset[str]:
     """The tools of ``offered`` that ``run`` is not given now, by what Dot holds as it starts, the same for a run of
     Dot's own loop and one on the owner's Claude plan (items 1063 and 1068): the browser's while Settings › Access ›
@@ -4354,8 +4350,7 @@ async def withheld_tools(
     of 1Password (item 493) while it is not connected, and those of Dot's own vault (item 621) while it holds none;
     messaging and work orders with no teammate, unless the run may make one (item 99: then they stay, so a teammate
     made mid-run can be messaged at once); the skill
-    tool with no skill offered (``has_skills``); consulting a helper where the config allows none or none of the
-    ``helpers`` can answer."""
+    tool with no skill offered (``has_skills``)."""
     names: set[str] = set(
         withheld_vault_tools(await runtime.vault_items.items(), await asyncio.to_thread(kept_token) is not None)
     )
@@ -4364,8 +4359,6 @@ async def withheld_tools(
     if not has_skills:
         names.add(SKILL_TOOL)
     names |= _unasking(run.source)
-    if not helpers:
-        names.add(CONSULT_TOOL)
     if not signed_in:
         names |= {name for name in offered if group_of(name) == ACCOUNTS_GROUP}
     # Only a paired phone's request waits on the link, so a phone present is a paired one (item 2127): a run started
@@ -4375,8 +4368,6 @@ async def withheld_tools(
         names |= PHONE_APP_TOOLS - (WAKEABLE_TOOLS if runtime.phone_link.can_wake() else frozenset())
     if not team and CREATE_AGENT_TOOL not in offered:
         names |= {MESSAGE_AGENT_TOOL, *WORK_ORDER_TOOLS}
-    if runtime.config.agent.consult_max_per_run == 0:
-        names.add(CONSULT_TOOL)
     return frozenset(names & offered)
 
 
@@ -4567,7 +4558,7 @@ async def _resolve_run_specs(
         specs = tuple(spec for spec in specs if spec.name in agent_tools or group_of(spec.name) in owner_servers)
     if run.parent_run_id is not None or run.source in _UNASKED_SOURCES:
         specs = tuple(spec for spec in specs if spec.name != REACT_TOOL)
-    uses_helpers: bool = any(spec.name in (CONSULT_TOOL, DELEGATE_TOOL) for spec in specs)
+    uses_helpers: bool = any(spec.name == DELEGATE_TOOL for spec in specs)
     helpers: tuple[str, ...] = await run_helpers(runtime, ref.label) if uses_helpers else ()
     return await _offered_specs(
         runtime, run, team, specs, helpers, bool(reads.signed_in), bool(reads.skills.skills), surface, surface_reason
@@ -4592,7 +4583,6 @@ async def _offered_specs(
         frozenset(spec.name for spec in specs),
         signed_in,
         has_skills,
-        helpers,
     )
     specs = tuple(spec for spec in specs if spec.name not in withheld)
     known_agents: set[str] = {member.id for member in team} | ({run.agent_id} if run.agent_id is not None else set())
@@ -4628,7 +4618,7 @@ async def preview_prompt_inputs(runtime: Runtime, mode: RunMode) -> PromptInputs
     specs = specs_for_mode(runtime.registry, mode)
     # Preview the configured helpers, not their keys. A real run checks availability.
     helpers: tuple[str, ...] = ()
-    if any(spec.name in (CONSULT_TOOL, DELEGATE_TOOL) for spec in specs):
+    if any(spec.name == DELEGATE_TOOL for spec in specs):
         choices = config.models.helpers
         roster = roster_for(choices, {parse_model_ref(m).provider for m in choices}, runtime.router.paused(time.time()))
         helpers = tuple(m for m in roster.available if m != model)

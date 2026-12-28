@@ -498,9 +498,7 @@ LOADED_TOOLS: frozenset[str] = frozenset({"terminal_open", "wait_until", "schedu
 # two at most, and their definitions, a fifth of the core group's, were sent again with every step of every run. Not
 # ``ask_secret`` (item 4376): looked up, no run called it in the 14 days to 2026-12-28, though the prompt names it,
 # while 18 answers asked for a password or a key in words.
-LOOKED_UP_CORE: frozenset[str] = frozenset(
-    {"assign_work", "close_question", "consult", "find_help", "review_work", "work_orders"}
-)
+LOOKED_UP_CORE: frozenset[str] = frozenset({"assign_work", "close_question", "find_help", "review_work", "work_orders"})
 
 # What a code review's run (the pre-push review) starts with (item 3957): 99.5 % of the calls of 1,475 reviews in two
 # weeks were of these; it can look up every other tool it is given.
@@ -2834,7 +2832,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     if agent.opening.picks != NO_PICKS:
         await runtime.bus.emit(run.id, PICKS_EVENT, picks_event_data(agent.opening.picks), True)
     bounds: frozenset[str] | None = await _bounds_of(agent)
-    tools: ToolRegistry = await withheld_out(runtime, run, door_tools(runtime.registry, run, bounds), ref.label)
+    tools: ToolRegistry = await withheld_out(runtime, run, door_tools(runtime.registry, run, bounds))
     needed: tuple[str, ...] = tools_needed(
         (tool.spec.name for tool in tools_for_mode(runtime.registry, run.mode)), run.goal, run.source
     )

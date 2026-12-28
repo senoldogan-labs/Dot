@@ -1054,7 +1054,7 @@ async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequ
 
 
 def _register_run_reads(router: APIRouter, ctx: ServerContext) -> None:
-    """Register the routes that list runs and read a run's coding work."""
+    """Register the routes that list and read runs."""
 
     @router.get("/runs")
     async def list_runs(query: Annotated[RunsQuery, Query()]) -> list[RunRecord]:

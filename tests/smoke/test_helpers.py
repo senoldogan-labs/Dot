@@ -1,7 +1,6 @@
-"""Helper models in the real loop: a run asks a helper for advice and reads the answer fenced, up to its budget; a
-helper whose quota is spent is paused and the run is told; a delegated run starts on a helper; a run whose model cannot
-answer moves to its standby models, once each and in their order, with the tools of the step it was at, and finishes
-there; without one that can take it over it fails with the error.
+"""Helper models in the real loop: a delegated run starts on a helper; a run whose model cannot answer moves to its
+standby models, once each and in their order, with the tools of the step it was at, and finishes there; without one that
+can take it over it fails with the error.
 
 No network and no model service is used: scripted models play the run's own model (under ``ollama``) and the helper
 (under ``anthropic``, with a stand-in key in the environment so that the provider counts as keyed).
@@ -14,7 +13,7 @@ from contextlib import asynccontextmanager
 import pytest
 import pytest_asyncio
 
-from dotagent.agent.helpers import HELPER_UNAVAILABLE_EVENT, MODEL_SWITCHED_EVENT
+from dotagent.agent.helpers import MODEL_SWITCHED_EVENT
 from dotagent.agent.manager import RunManager
 from dotagent.agent.refusal import (
     MODEL_REFUSED_EVENT,
@@ -40,7 +39,6 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.store.endings import PREFIX_MODEL_REFUSED, RESULT_EMPTY_REPLIES
 from dotagent.store.models import ChatChoices, EventRecord, RunRecord
-from dotagent.tools.consult import CONSULT_TOOL
 from dotagent.tools.delegate import DELEGATE_TOOL
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
@@ -55,7 +53,6 @@ SPENT_MAIN: str = "anthropic:scripted-spent"
 SPENT_OTHER: str = "anthropic:scripted-spent-too"
 # A model of the spent provider that cannot call tools.
 BLIND: str = "anthropic:scripted-blind"
-QUESTION: str = "CSV or JSON for 40 contacts that a spreadsheet opens?"
 _STAND_IN_KEY: str = "stand-in-key-of-the-test"
 _TIME_LIMIT_S: float = 60.0
 _MAX_EVENTS: int = 10_000
@@ -225,16 +222,11 @@ async def login_env() -> dict[str, str]:
     return await read_login_env(load_default_config().shell.login_env_timeout_s, ())
 
 
-def _config(helpers: Sequence[str], standby: Sequence[str], consult_max_per_run: int) -> AppConfig:
+def _config(helpers: Sequence[str], standby: Sequence[str]) -> AppConfig:
     """An eval run's configuration with these helper and standby models."""
     config: AppConfig = eval_config(load_default_config())
     models: JsonObject = {"helpers": list(helpers), "standby": list(standby)}
-    return config.model_copy(
-        update={
-            "models": config.models.model_copy(update=models),
-            "agent": config.agent.model_copy(update={"consult_max_per_run": consult_max_per_run}),
-        }
-    )
+    return config.model_copy(update={"models": config.models.model_copy(update=models)})
 
 
 @asynccontextmanager
@@ -274,104 +266,12 @@ def _turn(*calls: ScriptedCall) -> ScriptedTurn:
     return ScriptedTurn(text="", calls=calls)
 
 
-def _consult(arguments: JsonObject) -> ScriptedTurn:
-    return _turn(ScriptedCall(tool=CONSULT_TOOL, arguments=arguments))
-
-
 def _finish(answer: str) -> ScriptedTurn:
     return _turn(ScriptedCall(tool=FINISH_TOOL, arguments={"answer": answer, "success": True}))
 
 
 def _says(text: str) -> ScriptedTurn:
     return ScriptedTurn(text=text, calls=())
-
-
-def _offered(request: ChatRequest) -> frozenset[str]:
-    return frozenset(spec.name for spec in request.tools)
-
-
-async def test_a_run_asks_its_helper_and_reads_the_answer_fenced_as_advice(login_env: dict[str, str]) -> None:
-    main: RecordingProvider = RecordingProvider(
-        ScriptedProvider("ollama", [_consult({"question": QUESTION}), _finish("CSV.")])
-    )
-    helper: RecordingProvider = RecordingProvider(
-        ScriptedProvider("anthropic", [_says("CSV: a spreadsheet opens it.")])
-    )
-    # The run's own model leads the helpers: it is neither named nor asked.
-    config: AppConfig = _config([SCRIPTED_MODEL, HELPER], [], 5)
-    async with _session(config, login_env, {"ollama": main, "anthropic": helper}) as (runtime, runs):
-        played: Played = await _play(runtime, runs, SCRIPTED_MODEL, None)
-    assert played.record.status == "done", played.record
-    assert CONSULT_TOOL in _offered(main.requests[0])
-    assert (
-        f"# Helpers\n- The user set up other models to help you: {HELPER}.\n- consult asks one of them"
-        in main.requests[0].messages[0].content
-    )
-    [result] = played.results(CONSULT_TOOL)
-    assert result["ok"] is True
-    text: str = str(result["text"])
-    assert text.startswith(f"Advice from {HELPER}: weigh it against what you see")
-    assert (
-        '<helper_advice nonce="' in text
-        and f'" model="{HELPER}">\nCSV: a spreadsheet opens it.\n</helper_advice' in text
-    )
-    [asked] = helper.requests
-    assert asked.tools == ()
-    system, prompt = (message.content for message in asked.messages)
-    assert system.startswith("You advise an AI agent that works on a task for its user")
-    assert "<<GOAL (the user's words) " in prompt and f"\n{GOAL}\n<<end GOAL (the user's words) " in prompt
-    assert "<<PLAN (the agent's) " in prompt and "The agent has not written a plan." in prompt
-    assert "<<RECORD OF THE RUN (oldest first) " in prompt
-    assert prompt.rstrip().endswith(">>") and f"\n{QUESTION}\n<<end QUESTION (the agent's) " in prompt
-    calls: list[JsonObject] = [data for data in played.data(CALL_EVENT) if data["purpose"] == "consult"]
-    assert [(call["model"], call["error"]) for call in calls] == [(HELPER, None)]
-
-
-async def test_a_run_asks_its_helpers_no_more_often_than_its_budget(login_env: dict[str, str]) -> None:
-    main: RecordingProvider = RecordingProvider(
-        ScriptedProvider(
-            "ollama",
-            [_consult({"question": QUESTION, "include": []}), _consult({"question": QUESTION}), _finish("CSV.")],
-        )
-    )
-    helper: RecordingProvider = RecordingProvider(ScriptedProvider("anthropic", [_says("CSV.")]))
-    async with _session(_config([HELPER], [], 1), login_env, {"ollama": main, "anthropic": helper}) as (runtime, runs):
-        played: Played = await _play(runtime, runs, SCRIPTED_MODEL, None)
-    assert played.record.status == "done", played.record
-    first, second = played.results(CONSULT_TOOL)
-    assert first["ok"] is True
-    assert (second["ok"], second["text"]) == (
-        False,
-        "This run has asked its helper models as many questions as it may (1). Go on yourself.",
-    )
-    assert len(helper.requests) == 1
-    # A question that includes nothing sends only the question.
-    assert "<<GOAL" not in helper.requests[0].messages[1].content
-
-
-async def test_a_helper_whose_quota_is_spent_is_paused_and_the_run_is_told(login_env: dict[str, str]) -> None:
-    main: RecordingProvider = RecordingProvider(
-        ScriptedProvider(
-            "ollama", [_consult({"question": QUESTION}), _consult({"question": QUESTION}), _finish("JSON, alone.")]
-        )
-    )
-    spent: SpendingProvider = _spent()
-    async with _session(_config([HELPER], [], 5), login_env, {"ollama": main, "anthropic": spent}) as (runtime, runs):
-        played: Played = await _play(runtime, runs, SCRIPTED_MODEL, None)
-    assert played.record.status == "done", played.record
-    [unavailable] = played.data(HELPER_UNAVAILABLE_EVENT)
-    assert (unavailable["model"], unavailable["reason"]) == (HELPER, "quota exhausted")
-    assert isinstance(unavailable["until"], float) and unavailable["until"] > played.record.created_at
-    first, second = played.results(CONSULT_TOOL)
-    assert first["ok"] is False
-    assert str(first["text"]).startswith(f"{HELPER} (quota exhausted until ")
-    assert str(first["text"]).endswith(") cannot answer; go on yourself.")
-    # The paused helper is not asked again: the second question gets the roster instead.
-    assert second["ok"] is False
-    assert str(second["text"]).startswith(
-        f"No helper model can answer now (available: none; cannot answer now: {HELPER}"
-    )
-    assert len(spent.requests) == 1
 
 
 async def test_a_delegated_run_starts_on_the_helper_the_call_names(login_env: dict[str, str]) -> None:
@@ -385,26 +285,25 @@ async def test_a_delegated_run_starts_on_the_helper_the_call_names(login_env: di
         )
     )
     helper: RecordingProvider = RecordingProvider(ScriptedProvider("anthropic", [_finish("CSV.")]))
-    config: AppConfig = _config([HELPER, SCRIPTED_MODEL], [], 5)
+    config: AppConfig = _config([HELPER, SCRIPTED_MODEL], [])
     async with _session(config, login_env, {"ollama": main, "anthropic": helper}) as (runtime, runs):
         played: Played = await _play(runtime, runs, SCRIPTED_MODEL, None)
         [child] = [run for run in await runtime.store.list_runs(20, None) if run.parent_run_id == played.record.id]
     assert played.record.status == "done", played.record
     assert (child.model, child.status, child.result) == (HELPER, "done", "CSV.")
-    # A delegated run asks no helper, although one besides its own model could answer: its parent does.
+    # A delegated run hands nothing on, so it is told of no helper, although one besides its own model could answer.
     [asked] = helper.requests
-    assert CONSULT_TOOL not in _offered(asked) and "# Helpers" not in asked.messages[0].content
+    assert "# Helpers" not in asked.messages[0].content
     [result] = played.results(DELEGATE_TOOL)
     assert result["ok"] is True and result["summary"] == f"Hand to a helper on {HELPER}: Say which format."
     assert str(result["text"]).startswith(f"Delegated run {child.id} on {HELPER} ended as done after 1 steps.")
 
 
-async def test_without_consult_the_instructions_name_the_helpers_for_delegate(login_env: dict[str, str]) -> None:
+async def test_the_instructions_name_the_helpers_for_delegate(login_env: dict[str, str]) -> None:
     main: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("CSV.")]))
-    async with _session(_config([HELPER], [], 0), login_env, {"ollama": main}) as (runtime, runs):
+    async with _session(_config([HELPER], []), login_env, {"ollama": main}) as (runtime, runs):
         played: Played = await _play(runtime, runs, SCRIPTED_MODEL, None)
     assert played.record.status == "done", played.record
-    assert CONSULT_TOOL not in _offered(main.requests[0])
     assert (
         f"# Helpers\n- The user set up other models to help you: {HELPER}.\n- delegate runs a part of the work on one "
         "of them when you name it with model.\n- A helper whose key is missing" in main.requests[0].messages[0].content
@@ -416,7 +315,7 @@ async def test_a_run_whose_provider_cannot_answer_moves_to_its_standby_model_and
 ) -> None:
     spent: SpendingProvider = _spent()
     standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
-    config: AppConfig = _config([], [SCRIPTED_MODEL], 5)
+    config: AppConfig = _config([], [SCRIPTED_MODEL])
     async with _session(config, login_env, {"anthropic": spent, "ollama": standby}) as (runtime, runs):
         played: Played = await _play(runtime, runs, SPENT_MAIN, None)
         chat: ChatChoices | None = await runtime.store.chat_choices(played.record.thread_id)
@@ -430,7 +329,6 @@ async def test_a_run_whose_provider_cannot_answer_moves_to_its_standby_model_and
     assert len(spent.requests) == 1
     [asked] = standby.requests
     assert asked.model == "scripted"
-    assert CONSULT_TOOL not in _offered(asked)
     note: str = (
         f"[system note] From this step on you run on {SCRIPTED_MODEL}: {SPENT_MAIN} cannot answer (quota exhausted). "
         "Go on with the task from where it stands."
@@ -448,7 +346,7 @@ async def test_a_run_goes_through_its_standby_models_once_in_order_passing_over_
 ) -> None:
     spent: SpendingProvider = _spent()
     standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
-    config: AppConfig = _config([], [BLIND, SPENT_OTHER, SPENT_MAIN, SCRIPTED_MODEL], 5)
+    config: AppConfig = _config([], [BLIND, SPENT_OTHER, SPENT_MAIN, SCRIPTED_MODEL])
     # Every pause ends at once: the models the run left are still not taken again.
     config = config.model_copy(update={"models": config.models.model_copy(update={"helper_cooldown_s": 0.001})})
     async with _session(config, login_env, {"anthropic": spent, "ollama": standby}) as (runtime, runs):
@@ -474,7 +372,7 @@ async def test_a_run_goes_through_its_standby_models_once_in_order_passing_over_
 
 async def test_a_run_that_no_standby_model_can_take_over_fails_saying_why(login_env: dict[str, str]) -> None:
     spent: SpendingProvider = _spent()
-    async with _session(_config([], [BLIND], 5), login_env, {"anthropic": spent}) as (runtime, runs):
+    async with _session(_config([], [BLIND]), login_env, {"anthropic": spent}) as (runtime, runs):
         played: Played = await _play(runtime, runs, SPENT_MAIN, None)
     assert played.record.status == "failed"
     assert played.record.result == (
@@ -492,7 +390,7 @@ async def test_a_scheduled_run_its_content_filter_stops_before_a_word_asks_its_s
     move: the run of a schedule goes on with its standby model, as one stopped after some words does."""
     filtering: WireFilteringProvider = WireFilteringProvider(ScriptedProvider("anthropic", []), 0)
     standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
-    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": filtering, "ollama": standby}) as (
+    async with _session(_config([], [SCRIPTED_MODEL]), login_env, {"anthropic": filtering, "ollama": standby}) as (
         runtime,
         runs,
     ):
@@ -518,7 +416,7 @@ async def test_the_owners_run_its_content_filter_stops_before_a_word_moves_to_an
     the main model too: no standby model is named."""
     filtering: WireFilteringProvider = WireFilteringProvider(ScriptedProvider("anthropic", []), 0)
     main: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the main model.")]))
-    config: AppConfig = _config([], [], 5)
+    config: AppConfig = _config([], [])
     config = config.model_copy(update={"models": config.models.model_copy(update={"main": SCRIPTED_MODEL})})
     async with _session(config, login_env, {"anthropic": filtering, "ollama": main}) as (runtime, runs):
         played: Played = await _play(runtime, runs, SPENT_MAIN, None)
@@ -534,7 +432,7 @@ async def test_a_filter_that_stops_a_second_reply_with_words_and_a_call_moves_th
     """The first such stop goes on with its words; the second in a row is a filter's stop as any other (item 4148)."""
     filtering: HalfFilteringProvider = HalfFilteringProvider(ScriptedProvider("anthropic", []), 0)
     standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
-    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": filtering, "ollama": standby}) as (
+    async with _session(_config([], [SCRIPTED_MODEL]), login_env, {"anthropic": filtering, "ollama": standby}) as (
         runtime,
         runs,
     ):
@@ -552,7 +450,7 @@ async def test_a_model_that_answers_with_nothing_again_and_again_moves_the_run_t
     the run moves there instead and finishes (item 1889)."""
     empty: RecordingProvider = RecordingProvider(ScriptedProvider("anthropic", [_says("")] * 5))
     standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
-    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": empty, "ollama": standby}) as (
+    async with _session(_config([], [SCRIPTED_MODEL]), login_env, {"anthropic": empty, "ollama": standby}) as (
         runtime,
         runs,
     ):
@@ -571,7 +469,7 @@ async def test_a_model_that_answers_with_nothing_again_and_again_ends_the_run_wh
     login_env: dict[str, str],
 ) -> None:
     empty: RecordingProvider = RecordingProvider(ScriptedProvider("anthropic", [_says("")] * 5))
-    async with _session(_config([], [], 5), login_env, {"anthropic": empty}) as (runtime, runs):
+    async with _session(_config([], []), login_env, {"anthropic": empty}) as (runtime, runs):
         played: Played = await _play(runtime, runs, SPENT_MAIN, None)
     assert (played.record.status, played.record.result) == ("failed", RESULT_EMPTY_REPLIES), played.record
     assert played.data(MODEL_SWITCHED_EVENT) == ()
@@ -579,7 +477,7 @@ async def test_a_model_that_answers_with_nothing_again_and_again_ends_the_run_wh
 
 def _no_other_family() -> AppConfig:
     """A configuration with no standby model and the declining model as the main model: no model of another family."""
-    config: AppConfig = _config([], [], 5)
+    config: AppConfig = _config([], [])
     return config.model_copy(update={"models": config.models.model_copy(update={"main": SPENT_MAIN})})
 
 
@@ -589,7 +487,7 @@ async def test_a_task_declined_with_no_words_is_asked_once_when_no_other_family_
     """Item 4048: the standby model of another family cannot call tools, so the run ends at once, as with none."""
     declining: WordlessProvider = WordlessProvider(ScriptedProvider("anthropic", []), 0)
     blind: BlindProvider = BlindProvider(ScriptedProvider("ollama", []))
-    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": declining, "ollama": blind}) as (
+    async with _session(_config([], [SCRIPTED_MODEL]), login_env, {"anthropic": declining, "ollama": blind}) as (
         runtime,
         runs,
     ):
@@ -636,7 +534,7 @@ async def test_a_reply_its_content_filter_stops_ends_the_run_saying_so_when_no_s
     login_env: dict[str, str],
 ) -> None:
     filtering: FilteringProvider = FilteringProvider(ScriptedProvider("anthropic", []), 0)
-    async with _session(_config([], [], 5), login_env, {"anthropic": filtering}) as (runtime, runs):
+    async with _session(_config([], []), login_env, {"anthropic": filtering}) as (runtime, runs):
         played: Played = await _play(runtime, runs, SPENT_MAIN, None)
     assert played.record.status == "failed"
     assert played.record.result.startswith(

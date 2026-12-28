@@ -66,7 +66,6 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "show_cards": "pages",
     # A picture drawn or generated and saved as a PNG (item 1969): rare, asked for, so out of core.
     "generate_image": "images",
-    "track_coding_work": "worktree",
     # The owner's saved contact details (item 621).
     "vault_contacts": "vault",
     # The Dot Next app on the owner's iPhone (item 2051): its calendars, location and contacts.
@@ -93,7 +92,6 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "code_fetch": "codes",
 }
 _PURPOSES: dict[str, str] = {
-    "worktree": "link the coding run to its Git worktree and pull request",
     "browser": "Chrome, for pages that need JavaScript, a log-in or clicking",
     PHONE_APP_GROUP: (
         "the owner's iPhone through the Dot Next app, open on it now: its calendars, with every account the phone "
