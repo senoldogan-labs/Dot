@@ -72,8 +72,100 @@ func routeNoticeWords(_ notice: RouteNotice) -> String {
 
 // MARK: A task in its chat
 
-/// The line under the owner's message that a task works on (item 4045): how the task stands, after its title where the
-/// message does not say the same; a tap opens the task's own screen.
+/// A live task borrows its own stream while its row is on screen. The parent stays the visible
+/// chat for replies and notifications. Only an explicit request for details opens the sheet.
+struct WorkingTaskRow: View {
+    let line: ChatTaskLine
+    let stopping: Bool
+    let stop: () -> Void
+    let details: () -> Void
+    @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
+    @State private var expanded: Bool = false
+    @State private var opening: Task<Supervisor, Never>?
+
+    private var progress: String {
+        if stopping { return String(localized: "Stopping", comment: "Work line: Stop was pressed and the run has not ended") }
+        guard let chat = model.chat(line.thread), chat.freshness == .live, let timeline = chat.runs[line.run],
+            let now = workNow(of: chat, run: line.run, stopping: false)
+        else { return taskPhaseWords(.working) }
+        if case .told(let words) = now { return words }
+        if summarySays(now), let summary = workSummary(of: chat, run: line.run) { return summary }
+        if now == .typing || now == .thinking,
+            let first = timeline.events.last(where: { $0.kind == "first_words" || $0.kind == "assistant" }),
+            first.kind == "first_words", let words = first.data["text"]?.string
+        {
+            return firstWordsText(words)
+        }
+        return workLineWords(now, wordsInSight: false) ?? taskPhaseWords(.waits)
+    }
+
+    var body: some View {
+        let words: String = progress
+        let bot: String = model.chat(line.thread)?.view?.thread.agentId ?? dotAgentId
+        VStack(alignment: .leading, spacing: 0) {
+            Button { expanded.toggle() } label: {
+                HStack(spacing: Space.xs) {
+                    LivingBotFace(id: bot, look: model.look(of: bot), size: Metric.slotFace, alive: !stopping).iconSlot()
+                    Text(words).textRole(.footnote).foregroundStyle(Tone.secondary)
+                        .lineLimit(expanded || typeSize.isAccessibilitySize ? nil : 2)
+                        .multilineTextAlignment(.leading)
+                    Symbol(name: "chevron.down", context: .chevron).foregroundStyle(Tone.glyph)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                }
+                .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel([line.title, words].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityValue(
+                expanded ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure")
+                    : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
+            .accessibilityIdentifier("task.line")
+            if expanded {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let title = line.title, title != words {
+                        Text(title).textRole(.footnote).foregroundStyle(Tone.secondary)
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Space.m) { actions }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 0) { actions }
+                    }
+                }
+                .iconSlotIndent()
+            }
+        }
+        .loneStepLine()
+        .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: expanded)
+        .onAppear {
+            guard opening == nil, let supervisor = model.engine?.supervisor else { return }
+            opening = Task {
+                await supervisor.openChat(line.thread)
+                return supervisor
+            }
+        }
+        .onDisappear {
+            // A fast scroll can remove the row before the stream has even opened.
+            guard let started = opening else { return }
+            opening = nil
+            Task { await started.value.closeChat(line.thread) }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button(String(localized: "Details", comment: "Waiting line: opens the run inspector"), action: details)
+            .buttonStyle(PlainRowButtonStyle())
+            .accessibilityIdentifier("task.details")
+        if !stopping {
+            Button(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), action: stop)
+                .buttonStyle(PlainRowButtonStyle())
+                .accessibilityIdentifier("task.stop")
+        }
+    }
+}
+
+/// A task that waits or has ended (item 4045). A tap opens its cards and history.
 struct TaskLineRow: View {
     let line: ChatTaskLine
     let open: () -> Void

@@ -772,15 +772,18 @@ under a queued message opens the queue too. That the run waits for you is said b
 live line. The run's Stop is the composer's send while its box is empty (item 2982). What Dot asks, and the Continue
 of a task that was cut off, are cards of their own directly over the box.
 
-A task stands in the chat it was asked in (items 4045 and 4046). Your message keeps its place, with its files; under it
-one line says how the task stands (**Working**, **Waits for you**, **Done**, **Stopped** or **Failed**), after its title
-where the message does not say the same, and its answer comes as an ordinary bubble at the time it came. Words sent on
-to a task, or waiting for it, are your bubbles too; those whose queue is held say so, and the queue sheet lists them
+A task stands in the chat it was asked in (items 4045, 4046 and 4389). Your message keeps its place, with its files.
+While the task works, its bot's face and current activity stand on the left below your message. The line says
+**Working** until the task's stream has more to tell. Tap to read the full line, see the task's title if different
+from your message, stop just that task or open **Details**. Tap again to fold the line. You can type throughout.
+A task that waits or has ended says **Waits for you**, **Done**, **Stopped** or **Failed** under your message,
+after its title where the message does not say the same. Its answer comes as an ordinary bubble at the time it came.
+Words sent on to a task, or waiting for it, are your bubbles too; those whose queue is held say so, and the queue sheet lists them
 after the chat's own, where **Resume queue** lets both go on and **Add to task** puts one into its task at work. There a
 task's title wraps whole at the accessibility text sizes, and VoiceOver says it in the row's name and in its buttons'
-(item 4204). A task's rows in the chat take no reaction, Edit from here, New chat from here or Retry. A tap on the line opens the
-task's own screen in a sheet: what it did and what it asks, its cards answered there, and no message box, since answers
-go into the chat, which sends them to the waiting task. **Stop the task** stands where the box would (the dock's
+(item 4204). A task's rows in the chat take no reaction, Edit from here, New chat from here or Retry. **Details**, or a tap
+on the line of a waiting or ended task, opens its sheet: what it did and what it asks, its cards answered there, and no
+message box, since answers go into the chat, which sends them to the waiting task. **Stop the task** stands where the box would (the dock's
 **Stop** while a question is open) and stops that task alone; ✕ closes the sheet. A quote taken there, and the words a
 page's or a post's card hands back, close the sheet and stand in the chat's box. While only a task works, the chat's own
 Stop is there, the composer's over an empty box and the ⋯ menu's, and stops everything. No toast says where a message

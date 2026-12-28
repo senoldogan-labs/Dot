@@ -34,6 +34,7 @@ _UITESTS: Path = _ROOT / "ios" / "Next" / "UITests"
 SHARDS: dict[str, tuple[str, ...]] = {
     "chat1": (
         "testArrivingAtABlockedTaskShowsItsQuestionWithoutAnotherTap",
+        "testWorkingTaskShowsProgressAndControlsInTheChat",
         "testACSVFileIsATable",
         "testAFailedRunIsOnePlainRowAndTheFoldSaysOnlyHowLong",
         "testAFailedRunShowsTheDaemonReason",

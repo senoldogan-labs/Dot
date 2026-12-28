@@ -358,8 +358,9 @@
                 if self == .preparing { chat = chat.preparing(step: 5, run: "run_b") }
                 if self == .liveWork { chat = chat.printing(Self.liveWorkPrinted, call: "c8", run: "run_b") }
                 snapshot.chats[Self.thread] = chat
-                // The waiting task's own screen, which its line opens (item 4046).
+                // The task streams behind the live line and the waiting card.
                 if drawsTasks {
+                    snapshot.chats["thr_work"] = workingTask(now: now, freshness: freshness)
                     snapshot.chats[Self.waitingTask.thread] = ChatProjection.drawn(
                         view: decode(waitingTaskViewJSON(now: now)), events: decode(waitingTaskEventsJSON(now: now)), freshness: freshness)
                 }
@@ -1024,6 +1025,22 @@
 
         private var drawsTasks: Bool { self == .taskLines || self == .taskSheet || self == .taskPendingSheet || self == .taskQueue }
 
+        private func workingTaskRunJSON(now: Double) -> String {
+            taskRunJSON("run_work", "thr_work", "Improve my x.com account", now: now, started: 600, ended: nil, status: "running")
+        }
+
+        private func workingTask(now: Double, freshness: Freshness) -> ChatProjection {
+            let view: String = """
+                {"revision":2,
+                 "thread":{"id":"thr_work","title":"Profile","source":"agent","created_at":1,"updated_at":2,"agent_id":null,"lane_of":"thr_fixture"},
+                 "summary":null,"runs":[\(workingTaskRunJSON(now: now))],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,
+                 "queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},
+                 "asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[],"schedules":[]}
+                """
+            let progress: String = #"[{"id":30,"run_id":"run_work","ts":\#(now - 50),"kind":"assistant","data":{"text":"Checking your recent posts.","tool_calls":["read_file"],"step":1}}]"#
+            return ChatProjection.drawn(view: decode(view), events: decode(progress), freshness: freshness)
+        }
+
         private func taskLinesViewJSON(now: Double) -> String {
             let held: Bool = self == .taskQueue
             let waiting: String =
@@ -1031,7 +1048,7 @@
             let own: String = taskRunJSON("run_q", Self.thread, "What's the weather tomorrow?", now: now, started: 700, ended: 690, status: "done")
             let lanes: String = [
                 taskRunJSON("run_table", "thr_table", "Can you get us a table for four on Friday evening?", now: now, started: 900, ended: 120, status: "done"),
-                taskRunJSON("run_work", "thr_work", "Improve my x.com account", now: now, started: 600, ended: nil, status: "running"),
+                workingTaskRunJSON(now: now),
                 taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: waitingTaskStatus),
                 taskRunJSON("run_garage", "thr_garage", "Book the garage for Monday", now: now, started: 400, ended: 350, status: "failed"),
             ].joined(separator: ",")
