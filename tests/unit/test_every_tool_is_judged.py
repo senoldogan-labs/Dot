@@ -376,7 +376,7 @@ class _Items:
 
 
 async def _schedule(schedule_id: str) -> Any:
-    return SimpleNamespace(id=schedule_id, name="Morning brief", cron="0 8 * * *", options=UNSET_OPTIONS)
+    return SimpleNamespace(id=schedule_id, name="Morning brief", cron="0 8 * * *", enabled=True, options=UNSET_OPTIONS)
 
 
 async def _opened_by_the_owner(_thread_id: str) -> str:

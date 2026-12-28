@@ -184,9 +184,13 @@ def undeclared_walk(root: Path = _ROOT) -> list[str]:
     sources: list[str] = [
         source.read_text(encoding="utf-8") for source in sorted((root / "ios" / "Next" / "UITests").glob("*.swift"))
     ]
-    declared: set[tuple[str, str]] = {
-        (class_name, test) for text in sources for class_name in _CLASS.findall(text) for test in _TEST.findall(text)
-    }
+    declared: set[tuple[str, str]] = set()
+    for text in sources:
+        found: list[re.Match[str]] = list(_CLASS.finditer(text))
+        # A test is of the class or extension it stands under.
+        ends: list[int] = [one.start() for one in found[1:]] + [len(text)] * bool(found)
+        for one, end in zip(found, ends, strict=True):
+            declared.update((one.group(1), test) for test in _TEST.findall(text[one.end() : end]))
     return [
         f"scripts/ios_chat_shards.py names {name} in the owner's walk, which no test file declares"
         for name in OWNERS_WALK
