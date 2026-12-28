@@ -111,6 +111,9 @@ class PromptInputs(FrozenModel):
     devtools: str | None
     # How much the prompt says of how to work and of each kind of tool (item 280, ``[agent] prompt``).
     style: PromptStyle
+    # Whether a website's login may be asked for on a card (item 4378): not in the user's own Chrome (browser mode
+    # ``attach``), where Dot types no password.
+    sign_in_cards: bool = True
     owner_preferences: tuple[tuple[str, str], ...] = ()
 
 
@@ -558,6 +561,11 @@ _SECRET_NEEDED: str = (
 _NOT_IN_A_BROWSER: str = (
     " A browser field cannot: for a website sign-in use a saved login, or the user signs in in the live view."
 )
+# A run that types in Dot's browser asks for a website's login on the card (item 4378): in the step it says so.
+_SIGN_IN_ON_A_CARD: str = (
+    " A website's login that no saved one fits: on its sign-in page call ask_secret with sign_in true, in the same "
+    "step as saying so."
+)
 
 
 def _secrets_rule(approvals: ApprovalMode, tool_names: Sequence[str]) -> str:
@@ -981,7 +989,14 @@ def _secrets_text(inputs: PromptInputs) -> str:
     typed: str = f"\n- {_secrets_rule(inputs.approvals, inputs.tool_names)}" if browses else ""
     if ASK_SECRET_TOOL not in inputs.tool_names:
         return typed
-    return f"{typed}\n- {_SECRET_NEEDED}{_NOT_IN_A_BROWSER if browses else ''}"
+    return f"{typed}\n- {_SECRET_NEEDED}{_website_login_text(inputs.tool_names, inputs.sign_in_cards)}"
+
+
+def _website_login_text(tool_names: Sequence[str], sign_in_cards: bool) -> str:
+    """How a website's password is had, by what the run can type with and whether a card may ask for it."""
+    if sign_in_cards and FILL_LOGIN_TOOL in tool_names:
+        return _SIGN_IN_ON_A_CARD
+    return _NOT_IN_A_BROWSER if "browser_act" in tool_names or "safari_act" in tool_names else ""
 
 
 _UNATTENDED: str = (
@@ -1452,7 +1467,7 @@ _LOGIN_EXISTS_LINE: str = (
 def _vault_section(tool_names: Sequence[str]) -> str:
     """The logins and contacts lines, each gated on the tool it names (item 4100): a bounded run may hold any
     subset of listing, filling and creating a login. The exists line needs both listing and creating; a run whose
-    vault holds no login yet has neither listing nor filling (item 4097) and reads the create line alone."""
+    vault holds no login yet has no listing (item 4097), and fills only what a card gave (item 4378)."""
     lines: list[str] = []
     if LOGINS_TOOL in tool_names:
         lines.append(_LOGINS_LIST_LINE)

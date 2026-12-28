@@ -45,7 +45,7 @@ from dotagent.agent.first_words import tell_first_words, tells_first_words
 from dotagent.agent.gate import HANDBACK_EVENT, TAINT_EVENTS, TAKEOVER_EVENT, RunGate, tainted_after
 from dotagent.agent.group_talk import PeerLedger, answer_note, is_chatter, message_note
 from dotagent.agent.held_notes import dismiss_held_note, save_held_note
-from dotagent.agent.held_secrets import SECRET_SEVERITY, card_names
+from dotagent.agent.held_secrets import SECRET_SEVERITY, card_names, grant_sign_in, sign_in_key
 from dotagent.agent.helper_reports import (
     HELPER_RELEASED_EVENT,
     HELPER_RESUMED_EVENT,
@@ -177,6 +177,7 @@ from dotagent.agent.resume import (
     stored_origin_source,
 )
 from dotagent.agent.review import reviewer_for
+from dotagent.agent.sign_ins import SignInCard, sign_in_card, site_of
 from dotagent.agent.standby_programs import SPENT, next_program, spent_of, spent_reason
 from dotagent.agent.stop_marks import StopMarks, stopped_between
 from dotagent.agent.task_results import (
@@ -645,7 +646,15 @@ def kept_answer_words(record: ApprovalRecord, note: str) -> tuple[str, str | Non
 
 def saved_secret_words(record: ApprovalRecord) -> str:
     """What the run is told when the owner saved the secrets of the card ``record`` a run left (item 4040): Dot's words,
-    which vouch for nothing, with the names the chat's commands read and never a value. Pure."""
+    which vouch for nothing, with the names the chat's commands read, or the login to fill (item 4378), and never a
+    value. Pure."""
+    card: SignInCard | None = sign_in_card(record.args)
+    if card is not None:
+        return (
+            f"[Dot] The user typed the login for {site_of(card.website)} on the card: on its sign-in page call "
+            f"browser_fill_login with login {sign_in_key(card.website)!r} (24 hours). Go on with what waited for it; "
+            "do not repeat what is already done."
+        )
     names: list[str] = card_names(record.args)
     them: str = "it" if len(names) == 1 else "them"
     return (
@@ -6545,6 +6554,9 @@ class RunManager:
         tainted: bool = await self._ended_tainted(record.run_id)
         if await self._marked_spoken(record.run_id):
             await self._steered_by_voice(handle)
+        # Another task at work in the chat is only told: its fill asks (item 4378).
+        if await self._takes_answers_of(handle, await self._runtime.store.get_run(record.run_id)):
+            await self._grant_card_fill(record, handle.run_id)
         handle.inbox.put_nowait(
             UserInput(
                 text=saved_secret_words(record),
@@ -6590,7 +6602,16 @@ class RunManager:
             ),
             asked.agent_id,
         )
+        await self._grant_card_fill(record, run.id)
         return run
+
+    async def _grant_card_fill(self, record: ApprovalRecord, run_id: str) -> None:
+        """Let the run ``run_id``, which the answer to the sign-in card ``record`` reaches, make the card's unasked
+        fills (item 4378)."""
+        card: SignInCard | None = sign_in_card(record.args)
+        if card is not None:
+            thread_id: str = (await self._runtime.store.get_run(record.run_id)).thread_id
+            await asyncio.to_thread(grant_sign_in, thread_id, card.website, run_id)
 
     async def _start_answer(self, message: QueuedMessage, question_id: str) -> RunRecord:
         """Start a queued answer to the card ``question_id`` as the continuation of the task it is for, now that the run

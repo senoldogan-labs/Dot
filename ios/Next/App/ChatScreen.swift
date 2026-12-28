@@ -2382,6 +2382,8 @@ func keyNotKeptToast(_ reason: String) -> ToastMessage {
         String(localized: "Too short to keep safely. Dot has it for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept for later and is short enough to be guessed")
     case "taken":
         String(localized: "A key with this name is saved already, and stays. Dot has the new one for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept, but a key of its name was saved meanwhile")
+    case "vault":
+        String(localized: "Your saved logins for this site were left as they are. Dot has the new one for this chat for 24 hours.", comment: "Toast: a website's login typed on a card was to be kept, but saved logins of the site stood in its way")
     default:
         String(localized: "Could not keep it. Dot has it for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept for later and was not")
     }

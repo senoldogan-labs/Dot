@@ -688,6 +688,22 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertEqual(card.target, "")
     }
 
+    /// Item 4378: a website's sign-in card is read from its own argument, its one field too, so that it is drawn as a
+    /// sign-in card, with no way to send the password as a message.
+    func testASignInCardIsReadFromItsOwnArgument() {
+        let card: Ask = ask(
+            of: record("s", at: 1, severity: "secret", args: [
+                "label": .string("Sign in to shop.example as ada"), "why": .string("Dot types this.\n\nTo read the orders."),
+                "dots_line": .string("Dot types this."), "name": .string("PASSWORD"),
+                "fields": .array([.object(["name": .string("PASSWORD"), "label": .string("Password for shop.example"), "kind": .string("secret")])]),
+                "sign_in": .object(["website": .string("https://shop.example"), "username": .string("ada")]),
+            ], tool: "ask_secret"), chatRuns: ["run_a"])
+        XCTAssertEqual(card.signIn, SignInAsk(site: "shop.example", username: "ada"))
+        XCTAssertEqual(card.why, "To read the orders.", "Dot's own line is said by the app")
+        XCTAssertFalse(card.tiedToNoSite)
+        XCTAssertEqual(card.secretFields.map(\.name), ["PASSWORD"])
+    }
+
     /// Item 2040: a card of several secrets is read with each field's kind and the daemon's limits; one of one value keeps
     /// its one box. Save waits until every field holds a value long enough and not too long.
     func testACardOfSeveralSecretsIsReadWithItsFieldsAndSaveWaitsForEach() {

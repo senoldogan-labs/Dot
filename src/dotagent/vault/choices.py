@@ -1,5 +1,6 @@
 """The logins a run may fill (item 621): the logins of the owner's 1Password (item 493) beside those of Dot's own
-vault, each found by its id or its title. A run is told them by id and title, never by a value."""
+vault, and the sign-ins the owner typed on a card of the chat (item 4378), each found by its id or its title. A run is
+told them by id and title, never by a value."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -7,12 +8,12 @@ from typing import Literal
 
 from dotagent.core.errors import ToolInputError
 from dotagent.store.models import VaultRecord
-from dotagent.vault.hosts import website_hosts
+from dotagent.vault.hosts import same_site, website_hosts
 from dotagent.vault.onepassword import Login
 
-type LoginSource = Literal["1password", "dot"]
+type LoginSource = Literal["1password", "dot", "card"]
 
-SOURCE_NAMES: dict[LoginSource, str] = {"1password": "1Password", "dot": "Dot's vault"}
+SOURCE_NAMES: dict[LoginSource, str] = {"1password": "1Password", "dot": "Dot's vault", "card": "the card"}
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,16 @@ def login_choices(onepassword: Sequence[Login], records: Sequence[VaultRecord]) 
         if record.kind == "login"
     )
     return chosen
+
+
+def same_account(item: VaultRecord, website: str, username: str) -> bool:
+    """Whether ``item`` is the login of ``username`` on ``website``: the same host and port, however the owner wrote the
+    website (``github.com`` and ``https://github.com`` are one), and the same username without case and blanks."""
+    return (
+        item.website is not None
+        and same_site(item.website, website)
+        and (item.username or "").strip().lower() == username.strip().lower()
+    )
 
 
 def find_login(choices: Sequence[LoginChoice], wanted: str) -> LoginChoice:

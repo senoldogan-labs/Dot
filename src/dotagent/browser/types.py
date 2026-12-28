@@ -441,6 +441,8 @@ class VaultFill(FrozenModel):
     ref: str
     kind: VaultFieldKind
     value: SecretStr
+    # Whether the owner typed it on a run's card (item 4378): then no field for a payment card takes it.
+    from_card: bool = False
 
 
 @dataclass(frozen=True, slots=True)

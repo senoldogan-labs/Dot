@@ -264,6 +264,20 @@ def vault_guard(info: ActionInfo) -> Decision | None:
     return Decision(verdict="ask", source="vault", reason=_VAULT_REASON, rule_id=None)
 
 
+def card_granted(decision: Decision, info: ActionInfo, rules: list[RuleRecord], weighed: ActionInfo | None) -> Decision:
+    """``decision`` for a fill the owner's answer to a sign-in card already allowed (``info.granted``, item 4378): the
+    vault's question is not asked again, but where a rule of theirs asks there it still is (a rule that hands the step
+    off decided before, :func:`decide`). Any other decision stands. For a run in ``ask`` or ``auto``, which the gate
+    tells apart."""
+    if not info.granted or decision.source != "vault":
+        return decision
+    rule: RuleRecord | None = match_rule(info if weighed is None else weighed, rules)
+    if rule is not None and rule.behavior not in LETTING:
+        return decision
+    reason: str = "the owner typed this login on a card for this fill"
+    return Decision(verdict="allow", source="card", reason=reason, rule_id=None)
+
+
 def haystack_of(info: ActionInfo) -> str:
     """What a rule's regular expression is searched in for the action: its summary, a line break and its target, and
     the whole of what it runs when the summary shows its start alone (a page's script, item 985)."""

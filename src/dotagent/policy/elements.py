@@ -6,7 +6,7 @@ action alone, never safer. The policy engine decides what the resulting risk and
 """
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 
 from dotagent.core.secret_forms import PRIVATE_KEY_BEGIN
 from dotagent.core.types import FrozenModel
@@ -99,10 +99,39 @@ _CREDENTIAL_FIELD: re.Pattern[str] = re.compile(
     r"(?i)\b(?:password|passcode|passphrase|pin(?: code)?|otp|one[- ]time|verification code|authenticator|2fa|mfa"
     r"|recovery code|[şs]ifre|parola|do[ğg]rulama kodu|g[üu]venlik kodu)\b"
 )
-_PAYMENT_FIELD: re.Pattern[str] = re.compile(
-    r"(?i)\b(?:card number|credit card|debit card|cvv|cvc|security code|expir\w*|iban|routing number"
-    r"|account number|kart numaras[ıi]|son kullanma)\b"
+# What a field of a payment card is called: its number, its expiry and its code.
+_CARD_FIELD_WORDS: str = (
+    r"card number|credit card|debit card|cvv|cvc|security code|expir\w*|kart numaras[ıi]|son kullanma"
 )
+# And the short names a form's code gives a card's expiry (``cc-exp``, ``exp_month``), read for a card's login alone.
+_CARD_FIELD: re.Pattern[str] = re.compile(rf"(?i)\b(?:{_CARD_FIELD_WORDS}|cc exp|exp (?:date|month|year|mm|yy))\b")
+_PAYMENT_FIELD: re.Pattern[str] = re.compile(rf"(?i)\b(?:{_CARD_FIELD_WORDS}|iban|routing number|account number)\b")
+# Where a name written as code joins its words: ``cardExpiry``, ``card_number``, ``cc-exp``.
+_JOINED_WORDS: re.Pattern[str] = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|[_.\-\[\]]+")
+
+
+# In a password's box the looser words stand for the password itself ("Expired password", "Password or security code"):
+# there only what no password is called by counts, the number, the CVV and an expiry's month or year.
+_CARD_IN_A_PASSWORD_BOX: re.Pattern[str] = re.compile(
+    r"(?i)\b(?:card number|kart numaras[ıi]|cvv|cvc|cc exp|(?:exp|expiry|expiration) (?:month|year|mm|yy)"
+    r"|son kullanma (?:ay|y[ıi]l)\w*)\b"
+)
+
+
+def _says(pattern: re.Pattern[str], words: Iterable[str]) -> bool:
+    return any(pattern.search(_JOINED_WORDS.sub(" ", one)) is not None for one in words)
+
+
+def names_card_field(words: Iterable[str]) -> bool:
+    """Whether one of ``words``, the names a page gives a field, says it takes a payment card's number, expiry or code.
+    Pure."""
+    return _says(_CARD_FIELD, words)
+
+
+def names_card_secret(words: Iterable[str]) -> bool:
+    """:func:`names_card_field` for a password's box, by the words that no password is called by. Pure."""
+    return _says(_CARD_IN_A_PASSWORD_BOX, words)
+
 
 # The flags of each reason: a send is a message sent for the owner too (item 429), which no rule of theirs lets through.
 _FLAGS_OF_REASON: dict[str, tuple[Flag, ...]] = {

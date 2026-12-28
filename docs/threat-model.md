@@ -16,7 +16,9 @@ Dot runs with the owner's rights on their Mac. A change is judged by what it let
   for 24 hours and masked in what tools return: a guard against printing it by chance, not against a run that means
   to send it. A value the owner keeps stays in the Keychain, is given to a chat as a saved login is
   ([Safety](safety.md)) and is masked for as long as it is kept, but for one the run asked for as text (a user name, an
-  id). It is bound to no chat and no host. The desktop tools stay out of password managers.
+  id). It is bound to no chat and no host. A website's login typed on a card is typed by Dot alone, on pages of exactly
+  the address the card named, and no command is handed it; a `yolo` or free run's command can still read the file it
+  is held in. The desktop tools stay out of password managers.
 - **Accounts.** What goes out in the owner's name. A message or a post is a question in `ask`, which the owner answers,
   and in `auto`, which the main model answers, but for a chat Dot opened itself. A vault login asks the owner in both
   ([the mode table](freedom.md#what-each-flag-does-in-each-way-a-run-stands)).

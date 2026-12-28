@@ -1,7 +1,9 @@
 """Daemon retention of loop snapshots, deletion of the trash of notes and reclamation of free SQLite pages."""
 
+import asyncio
 import sqlite3
 
+from dotagent.agent.held_secrets import purge_held
 from dotagent.agent.loop_state import LOOP_STATE_EVENT
 from dotagent.core.errors import StoreError
 from dotagent.core.logs import get_logger
@@ -77,7 +79,9 @@ async def reclaim_space_when_idle(store: Store) -> None:
 
 
 async def maintain_store(store: Store, memory: MemoryIndex, now: float) -> None:
-    """Remove redundant snapshots and the notes whose time in the trash is over, and reclaim space when idle."""
+    """Remove redundant snapshots, the notes whose time in the trash is over and the values of cards whose time is over,
+    and reclaim space when idle."""
+    await asyncio.to_thread(purge_held, now)
     await prune_loop_states(store)
     await tidy_notes(memory, now)
     await purge_note_trash(memory, now)

@@ -62,6 +62,7 @@
         case secrets = "n2-secrets"
         /// A secret card that offers Keep for later (item 4079); `-DotNextKeepOn YES` draws it with the switch on.
         case secretKeep = "n2-secret-keep"
+        case signIn = "n2-sign-in"
         /// A card of two secrets, one kept already: the switch says that it replaces the saved one (item 4079).
         case secretSaved = "n2-secret-saved"
         /// A hand-off.
@@ -440,6 +441,13 @@
                   "args":{"name":"CLOUDFLARE_API_TOKEN","label":"Cloudflare API token (DNS edit only)",
                     "why":"To add the TXT record that proves the domain is yours.","keep_max_chars":2238,
                     "fields":[{"name":"CLOUDFLARE_API_TOKEN","label":"Cloudflare API token (DNS edit only)","kind":"secret","min_chars":4,"max_chars":8192}]}}]
+                """#
+            case .signIn:
+                #"""
+                [{"id":"apr_s","run_id":"run_b","created_at":1,"status":"pending","tool":"ask_secret","severity":"secret","summary":"s",
+                  "args":{"name":"PASSWORD","label":"Sign in to shop.example.com as ada","why":"Dot types this.\n\nTo read the orders of this week.",
+                    "dots_line":"Dot types this.","keep_max_chars":512,"sign_in":{"website":"https://shop.example.com","username":"ada"},
+                    "fields":[{"name":"PASSWORD","label":"Password for shop.example.com","kind":"secret","min_chars":4,"max_chars":512}]}}]
                 """#
             case .secretSaved:
                 #"""

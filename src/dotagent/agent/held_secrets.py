@@ -3,7 +3,13 @@
 alone, and joins the environment of that chat's commands under the name the run asked for. Its value is never written
 anywhere else: not an event, an approval, the chat's history, a prompt or a log line. From when it is saved, and again
 when a daemon reads the file after a restart, it is among the secrets Dot masks (:func:`dotagent.secrets.hold_filled`),
-so a command that prints it shows it masked. A run reads the names a chat holds, never their values."""
+so a command that prints it shows it masked. A run reads the names a chat holds, never their values.
+
+A sign-in typed on a card (item 4378, :mod:`dotagent.agent.sign_ins`) is held in the same file for the same time, under
+a name no environment variable can have: no command is handed it, and Dot alone types it, on the website it was asked
+for. Its password is masked as a card's value is; its username is no secret, as a saved login's is not, and only the
+browser results of a chat it was typed in mask it. A command that may read any file (a yolo or free run's) can read
+both here, as it can every value of the file."""
 
 import json
 import os
@@ -11,7 +17,7 @@ import re
 import tempfile
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -124,6 +130,11 @@ _RESERVED_PREFIXES: tuple[str, ...] = (
     "NPM_CONFIG_",
 )
 _FILE_MODE: int = 0o600
+# What the entry of a sign-in typed on a card begins with (item 4378), before its website: no environment variable may
+# be called so (:func:`checked_name`), so :func:`held_values` hands it to no command.
+_SIGN_IN_PREFIX: str = "signin:"
+# The longest account name a sign-in takes, as the vault keeps one.
+MOST_USERNAME_CHARS: int = 320
 _lock: threading.Lock = threading.Lock()
 
 
@@ -463,6 +474,134 @@ def forget_key_holds(key_id: str) -> None:
                 _write(path, left)
 
 
+class HeldSignIn(FrozenModel):
+    """A sign-in a chat holds, without its values: the website it was asked for, the vault login it was kept as
+    (``None`` when the owner did not keep it), and what the owner's answer to the card still allows without asking
+    again: the runs it reached, and the parts (``username``, ``password``) not typed yet."""
+
+    website: str
+    item_id: str | None
+    runs: tuple[str, ...]
+    unasked: tuple[str, ...]
+
+
+def sign_in_key(website: str) -> str:
+    """The name the sign-in of ``website`` is held under, which is also the id ``browser_fill_login`` takes. Pure."""
+    return f"{_SIGN_IN_PREFIX}{website}"
+
+
+def save_sign_in(
+    thread_id: str,
+    website: str,
+    username: str,
+    password: str,
+    most: int,
+    run_id: str,
+    asked_at: float,
+    now: float,
+) -> HeldSecret:
+    """Hold the sign-in of ``website`` for the chat ``thread_id`` for :data:`HOLD_S` from ``now``, replacing the one it
+    held for that website, and mask the password from now on. The card was asked by the run ``run_id`` at ``asked_at``:
+    that run may type each value once unasked, and a card asked before the one whose values are held changes nothing.
+    A value that cannot be held, or a password over ``most`` characters, is refused before anything is written.
+    :func:`forget_secrets` takes it back."""
+    key: str = sign_in_key(website)
+    checked: str = _checked_value(SecretAnswer(name="PASSWORD", label=key, kind="secret", value=password))
+    if len(checked) > most:
+        raise InvalidValueError(f"a password is at most {most} characters", {"name": "PASSWORD", "reason": "too_long"})
+    account: str = username.strip()
+    if not account or len(account) > MOST_USERNAME_CHARS or any(char in account for char in "\r\n\x00"):
+        reason: str = "empty" if not account else "not_one_line"
+        raise InvalidValueError(
+            f"a username is one line of at most {MOST_USERNAME_CHARS} characters",
+            {"name": "USERNAME", "reason": reason},
+        )
+    until: float = now + HOLD_S
+    path: Path = _path(thread_id)
+    with _lock:
+        entries: dict[str, dict[str, object]] = _live(_read(path), now)
+        replaced: dict[str, object] | None = entries.get(key)
+        if replaced is not None and float(replaced["asked"]) > asked_at:  # type: ignore[arg-type]
+            raise InvalidValueError(
+                "a newer sign-in was given for this site after this card was asked: this one changes nothing",
+                {"name": "PASSWORD", "reason": "replaced"},
+            )
+        entries[key] = {
+            "value": checked,
+            "username": account,
+            "label": key,
+            "kind": "sign_in",
+            "until": until,
+            "asked": asked_at,
+            "runs": [run_id],
+            "unasked": ["username", "password"],
+        }
+        _write(path, entries)
+    hold_filled(checked)
+    return HeldSecret(name=key, label=key, until=until, replaced=replaced)
+
+
+def _change_sign_in(thread_id: str, website: str, change: Callable[[dict[str, object]], dict[str, object]]) -> None:
+    """Write the chat's held sign-in of ``website`` as ``change`` gives it; nothing when the chat holds none."""
+    path: Path = _path(thread_id)
+    key: str = sign_in_key(website)
+    with _lock:
+        entries: dict[str, dict[str, object]] = _live(_read(path), time.time())
+        entry: dict[str, object] | None = entries.get(key)
+        if entry is None:
+            return
+        entries[key] = change(entry)
+        _write(path, entries)
+
+
+def grant_sign_in(thread_id: str, website: str, run_id: str) -> None:
+    """Let the run ``run_id``, which goes on from the one that asked, make the card's unasked fills too, of what is not
+    typed yet."""
+
+    def add(entry: dict[str, object]) -> dict[str, object]:
+        runs: object = entry.get("runs")
+        return {**entry, "runs": [*runs, run_id]} if isinstance(runs, list) else entry
+
+    _change_sign_in(thread_id, website, add)
+
+
+def spend_sign_in(thread_id: str, website: str, typed: Collection[str]) -> None:
+    """The parts ``typed`` of the card's login were typed: the next fill of one of them is asked about as any fill of a
+    saved login is."""
+
+    def spend(entry: dict[str, object]) -> dict[str, object]:
+        unasked: object = entry.get("unasked")
+        left: list[object] = [part for part in unasked if part not in typed] if isinstance(unasked, list) else []
+        return {**entry, "unasked": left}
+
+    _change_sign_in(thread_id, website, spend)
+
+
+def held_sign_ins(thread_id: str, now: float) -> list[HeldSignIn]:
+    """The sign-ins the chat ``thread_id`` holds now, by website, never their values."""
+    path: Path | None = _held_path(thread_id)
+    entries = {} if path is None else _live(_read(path), now)
+    return [
+        HeldSignIn(
+            website=name.removeprefix(_SIGN_IN_PREFIX),
+            item_id=str(entry["key"]) if "key" in entry else None,
+            runs=tuple(str(run) for run in entry.get("runs", [])),  # type: ignore[attr-defined]
+            unasked=tuple(str(part) for part in entry.get("unasked", [])),  # type: ignore[attr-defined]
+        )
+        for name, entry in sorted(entries.items())
+        if name.startswith(_SIGN_IN_PREFIX)
+    ]
+
+
+def held_sign_in(thread_id: str, website: str, now: float) -> tuple[str, str] | None:
+    """The username and password of the sign-in the chat ``thread_id`` holds for ``website``, or ``None`` when it holds
+    none. For the fill of that website's page alone; nothing else may read them."""
+    path: Path | None = _held_path(thread_id)
+    entries = {} if path is None else _live(_read(path), now)
+    entry: dict[str, object] | None = entries.get(sign_in_key(website))
+    return None if entry is None else (str(entry["username"]), str(entry["value"]))
+
+
 def held_secrets(thread_id: str, now: float | None = None) -> list[HeldSecret]:
     """The secrets the chat ``thread_id`` holds now, by name: their names and labels, never their values."""
     at: float = time.time() if now is None else now
@@ -471,6 +610,7 @@ def held_secrets(thread_id: str, now: float | None = None) -> list[HeldSecret]:
     return [
         HeldSecret(name=name, label=str(entry.get("label", "")), until=float(entry["until"]))  # type: ignore[arg-type]
         for name, entry in sorted(entries.items())
+        if not name.startswith(_SIGN_IN_PREFIX)
     ]
 
 
@@ -539,6 +679,38 @@ def all_held_values(now: float | None = None) -> tuple[str, ...]:
             for item in _live(_read_cached_held_file(entry), at).values()
             for part in masked_parts(str(item["value"]), str(item.get("kind", "secret")))
         )
+
+
+def held_threads() -> set[str]:
+    """The ids of the chats that have a file of held values."""
+    folder: Path = held_dir()
+    return {path.stem for path in folder.glob("*.json")} if folder.is_dir() else set()
+
+
+def forget_thread_secrets(thread_id: str) -> None:
+    """Remove all that the chat ``thread_id`` holds, as the chat is deleted (item 4378). The masks stay."""
+    path: Path | None = _held_path(thread_id)
+    if path is None:
+        return
+    with _lock:
+        _write(path, {})
+
+
+def purge_held(now: float) -> None:
+    """Remove from the chats' files what no longer holds at ``now``, and the files that hold nothing, so that no value
+    stays on disk past its time until a daemon starts again."""
+    folder: Path = held_dir()
+    if not folder.is_dir():
+        return
+    with _lock:
+        for path in folder.glob("*.json"):
+            loaded = _read_with_stat(path)
+            # A file that cannot be read now is left: it may hold what is still good.
+            if loaded is None:
+                continue
+            live: dict[str, dict[str, object]] = _live(loaded[1], now)
+            if not live or len(live) != len(loaded[1]):
+                _write(path, live)
 
 
 def mask_all_held(now: float | None = None) -> int:

@@ -10,7 +10,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import JsonValue
+from pydantic import JsonValue, SecretStr
 
 from dotagent.agent.account import RunAccount, result_fact, run_account
 from dotagent.agent.aside import AsideAnswer, answer_aside
@@ -30,7 +30,10 @@ from dotagent.agent.held_secrets import (
     SecretAnswer,
     card_answers,
     forget_secrets,
+    mark_held,
     save_secrets,
+    save_sign_in,
+    sign_in_key,
 )
 from dotagent.agent.keep_going import keep_going_ask
 from dotagent.agent.loop import context_tokens_for
@@ -54,6 +57,7 @@ from dotagent.agent.rewind import (
     rewind_chat,
     take_back,
 )
+from dotagent.agent.sign_ins import PASSWORD_FIELD, USERNAME_FIELD, SignInCard, sign_in_card
 from dotagent.agent.stop_record import record_stopped
 from dotagent.autonomy.reverts import record_reverts
 from dotagent.browser.remote_input import InputBatch, InputResult
@@ -165,15 +169,18 @@ from dotagent.store.models import (
     SentMessage,
     TeamRecord,
     ThreadRecord,
+    VaultRecord,
     chat_team,
     read_run_cursor,
 )
 from dotagent.store.results import RoutineResults, UsageResults
 from dotagent.store.space import ensure_space, floor_bytes
 from dotagent.store.stats import RunCosts, Usage, local_day_start
+from dotagent.tools.browser import keep_typed_login
 from dotagent.tools.schedule import chat_options, schedule_mode
 from dotagent.undo.restore import UndoStep
 from dotagent.undo.runs import UndoPlan, active_run_ids, plan_for, runs_with_children, undo_path
+from dotagent.vault.items import MOST_PASSWORD_CHARS
 from dotagent.vault.saved_keys import SavedKey, guessable, keychain_holds
 from dotagent.vault.secretstore import VaultStoreError
 
@@ -823,9 +830,18 @@ async def _decide_approval(
 ) -> ApprovalRecord:
     """Decide an approval or answer a question, and remember a permit when asked."""
     store: Store = ctx.runtime.store
-    if request.approve and (await store.get_approval(approval_id)).severity == SECRET_SEVERITY:
+    asked: ApprovalRecord = await store.get_approval(approval_id)
+    if request.approve and asked.severity == SECRET_SEVERITY:
         raise InvalidValueError(
             "a card that asks for a secret is answered with the secret, at /approvals/{id}/secret",
+            {"approval_id": approval_id},
+        )
+    # A card's short value may be sent as a message; a website's password may not (item 4378): it would be kept with
+    # the card and read by the model.
+    words: bool = request.by == UI_SOURCE and request.note.strip() != ""
+    if words and asked.severity == SECRET_SEVERITY and sign_in_card(asked.args) is not None:
+        raise InvalidValueError(
+            "a website's login is typed on its card, not sent as a message: save it there, or decline",
             {"approval_id": approval_id},
         )
     if request.site:
@@ -951,19 +967,74 @@ async def _keep_keys(
     return not_kept
 
 
+def _sign_in_answers(card: SignInCard, answers: list[SecretAnswer]) -> tuple[str, str]:
+    """The username and password of a sign-in card's ``answers``: the username typed, or the one its run knew. Pure."""
+    typed: dict[str, str] = {answer.name: answer.value for answer in answers}
+    return card.username or typed[USERNAME_FIELD], typed[PASSWORD_FIELD]
+
+
+async def _keep_sign_in(
+    ctx: ServerContext, thread_id: str, website: str, username: str, password: str, said_replaces: bool
+) -> list[NotKept]:
+    """Keep an answered sign-in card as a login of the vault (item 4378), and mark the chat's hold as that login's, so
+    that removing the login ends it too; returns what was not kept and why, which the chat holds all the same."""
+    value: str = password.strip()
+    try:
+        record: VaultRecord | None = await keep_typed_login(
+            ctx.runtime.vault_items,
+            website,
+            username.strip(),
+            SecretStr(value),
+            time.strftime("%Y-%m-%d"),
+            said_replaces,
+        )
+    except (VaultStoreError, InvalidValueError) as error:
+        log.warning("sign_in_not_kept", error=error.message)
+        reason: NotKeptReason = "keychain" if isinstance(error, VaultStoreError) else "too_long"
+        return [NotKept(name=PASSWORD_FIELD, reason=reason)]
+    if record is None:
+        return [NotKept(name=PASSWORD_FIELD, reason="vault")]
+    await asyncio.to_thread(mark_held, thread_id, sign_in_key(website), value, record.id)
+    return []
+
+
 async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequest) -> SecretGiven:
     """Hold the secret a run's card asks for and answer the card (item 857); with ``keep``, keep it as a saved key
-    once the card is answered (item 4079)."""
+    once the card is answered (item 4079), or a sign-in card's as a login of the vault (item 4378)."""
     store: Store = ctx.runtime.store
     record: ApprovalRecord = await store.get_approval(approval_id)
     if record.severity != SECRET_SEVERITY or record.status not in ("pending", "left"):
         raise InvalidValueError("no open card asks for a secret here", {"approval_id": approval_id})
+    card: SignInCard | None = sign_in_card(record.args)
+    # A client that keeps where the card offered none is told so, before anything is held (item 4378).
+    if request.keep and "keep_max_chars" not in record.args:
+        raise InvalidValueError("this card offers no keeping: answer it without keep", {"approval_id": approval_id})
     try:
         answers: list[SecretAnswer] = card_answers(record.args, request.value, request.answers_by_name())
         run: RunRecord = await store.get_run(record.run_id)
         # Held before the card is answered, so that the run, woken by the answer, finds them; taken back when the card
         # was answered otherwise meanwhile (two tabs, its deadline). All or none, in one write (item 2040).
-        saved: list[HeldSecret] = await asyncio.to_thread(save_secrets, run.thread_id, answers)
+        saved: list[HeldSecret]
+        values: dict[str, str]
+        if card is None:
+            saved = await asyncio.to_thread(save_secrets, run.thread_id, answers)
+            values = {answer.name: answer.value for answer in answers}
+        else:
+            username, password = _sign_in_answers(card, answers)
+            saved = [
+                await asyncio.to_thread(
+                    save_sign_in,
+                    run.thread_id,
+                    card.website,
+                    username,
+                    password,
+                    MOST_PASSWORD_CHARS,
+                    record.run_id,
+                    record.created_at,
+                    time.time(),
+                )
+            ]
+            values = {saved[0].name: password}
     except InvalidValueError as error:
         ctx.runtime.approvals.note_card_refusal(approval_id, error.message)
         raise
@@ -974,13 +1045,15 @@ async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequ
     except Exception:
         # Whatever kept the card from being answered (another answer, a run deleted meanwhile), the secrets are
         # not left held for the chat (the review of 2026-11-01).
-        values: dict[str, str] = {answer.name: answer.value for answer in answers}
         await asyncio.to_thread(forget_secrets, saved, run.thread_id, values)
         raise
     log.info("secret_held", approval_id=approval_id, run_id=record.run_id, names=[answer.name for answer in answers])
-    not_kept: list[NotKept] = (
-        await _keep_keys(ctx, run.thread_id, answers, _replaced_names(record.args)) if request.keep else []
-    )
+    not_kept: list[NotKept] = []
+    if request.keep and card is None:
+        not_kept = await _keep_keys(ctx, run.thread_id, answers, _replaced_names(record.args))
+    elif request.keep and card is not None:
+        said: bool = PASSWORD_FIELD in _replaced_names(record.args)
+        not_kept = await _keep_sign_in(ctx, run.thread_id, card.website, *_sign_in_answers(card, answers), said)
     return SecretGiven.model_validate({**dict(answered), "not_kept": not_kept})
 
 

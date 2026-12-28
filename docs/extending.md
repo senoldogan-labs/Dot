@@ -273,7 +273,7 @@ your other vaults stay out of its reach. **Disconnect**, in Connect apps, forget
 account stay in 1Password, whose page removes them.
 
 While it is connected, a run that may act gets `browser_logins`, the logins' titles and websites, and
-`browser_fill_login`, which fills one into the current page. Dot fills only on the login's own site (a sign-in host of its
+fills one into the current page with `browser_fill_login`. Dot fills only on the login's own site (a sign-in host of its
 domain too, item 2318), asks you before each fill in every mode but `yolo`, and masks the values in everything the
 browser and web tools give back.
 

@@ -3086,7 +3086,9 @@ async def _prompt_inputs(
         skills_left_names=facts.listing.left_names,
         group_purposes=facts.purposes,
     )
-    collected = collected.model_copy(update={"owner_preferences": owner})
+    collected = collected.model_copy(
+        update={"owner_preferences": owner, "sign_in_cards": runtime.config.browser.mode != "attach"}
+    )
     mark_run(run.id, PROMPT_BUILT)
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
     return unasked(collected) if facts.declined else collected

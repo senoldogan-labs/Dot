@@ -81,6 +81,7 @@ from dotagent.policy.chat_permits import (
 from dotagent.policy.egress import carries_secret
 from dotagent.policy.engine import (
     approval_severity,
+    card_granted,
     checked_when_tainted,
     decide_off_loop,
     decide_past_review_off_loop,
@@ -899,6 +900,9 @@ class RunGate:
                 # would have asked (item 443).
                 decided = rest.model_copy(update={"reason": f"{rest.reason}; also {review.reason}"})
         decision: Decision = supervised(decided, info) if self._mode_now() == "supervised" else decided
+        if info.granted and self._mode_now() in ("ask", "auto"):
+            # The card the owner answered was the question for this fill (item 4378). Off the loop, as the rules are.
+            decision = await asyncio.to_thread(card_granted, decision, info, rules, weighed)
         # A payment is the owner's in every mode, free mode included, and in every run, one nobody watches too (item
         # 2140), and in a run started by voice so are a message, a post, a release and a deletion (item 2652). Besides
         # them, outside yolo and free mode a chat of Dot's own initiative asks a message, a post and a release (item

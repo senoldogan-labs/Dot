@@ -147,6 +147,12 @@ public struct Ask: Sendable, Equatable, Identifiable {
     public var secretFields: [SecretField] = []
     /// What a secret card may keep for later (item 4079), nil for any other ask and from a Mac that keeps nothing.
     public var keep: KeepOffer?
+    /// A card for a website's login (item 4378, `args.sign_in`): Dot types it into that site, no command reads it, and
+    /// it takes no message in place of the password.
+    public var signIn: SignInAsk?
+    /// Whether the Mac began `why` with its own line that what is typed is tied to no website (item 4378,
+    /// `args.dots_line`): the line is out of `why`, for the app to say in the owner's language.
+    public var tiedToNoSite: Bool = false
     /// A question asked while its run works, with options of which one is picked (item 2457): the conversation's choice
     /// card answers it, in the transcript where it was asked, and the dock leaves it out.
     public var choiceCard: Bool = false
@@ -258,7 +264,7 @@ public func ask(of record: ApprovalRecord, chatRuns: Set<String>) -> Ask {
         }
     var made: Ask = Ask(
         id: record.id, runId: record.runId, kind: kind, tool: record.tool, text: text,
-        why: kind == .secret ? (args["why"]?.string ?? "") : "",
+        why: kind == .secret ? ownReason(args) : "",
         target: checkHost != nil
             ? "" : [args["target"]?.string, args["body"]?.string].compactMap { $0 }.filter { !$0.isEmpty && !text.contains($0) }.joined(separator: "\n\n"),
         options: options, topic: args["header"]?.string ?? "", multiple: args["multiple"]?.bool == true, rememberable: rememberable, kept: kept,
@@ -270,6 +276,8 @@ public func ask(of record: ApprovalRecord, chatRuns: Set<String>) -> Ask {
     if kind == .secret {
         made.secretFields = secretFields(of: args)
         made.keep = keepOffer(of: args)
+        made.signIn = signInAsk(of: args)
+        made.tiedToNoSite = made.signIn == nil && args["dots_line"]?.string != nil
     }
     made.choiceCard = !choiceOptions(severity: record.severity, args: args, kept: kept).isEmpty
     if kind == .handoff, !kept, args["allowable"]?.bool == true, let pays = args["pays"] {
@@ -279,8 +287,31 @@ public func ask(of record: ApprovalRecord, chatRuns: Set<String>) -> Ask {
     return made
 }
 
+/// Why the run asks, without the line of Dot's own the Mac began it with (`args.dots_line`), which the app says itself.
+private func ownReason(_ args: [String: JSONValue]) -> String {
+    let why: String = args["why"]?.string ?? ""
+    guard let line: String = args["dots_line"]?.string, why.hasPrefix(line) else { return why }
+    return String(why.dropFirst(line.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// The website and the account a sign-in card asks for.
+public struct SignInAsk: Sendable, Equatable {
+    /// The website's host as it is, with its port when it has one of its own.
+    public let site: String
+    /// The account's name, empty when the card asks for it too.
+    public let username: String
+}
+
+/// The sign-in a card's args ask for, `nil` for a card of secrets. Pure.
+private func signInAsk(of args: [String: JSONValue]) -> SignInAsk? {
+    guard let asked: JSONValue = args["sign_in"], let website: String = asked["website"]?.string else { return nil }
+    let site: String = website.split(separator: "/", omittingEmptySubsequences: true).dropFirst().first.map(String.init) ?? website
+    return SignInAsk(site: site, username: asked["username"]?.string ?? "")
+}
+
 /// The fields of a card of several secrets from its record's args (item 2040), with the daemon's limits; none for a
-/// card of one value (it keeps its one box and its short-code path). Pure.
+/// card of one value (it keeps its one box and its short-code path). A website's sign-in card (item 4378) gives its
+/// fields even when it has one, as it has no short-code path. Pure.
 public func secretFields(of args: [String: JSONValue]) -> [SecretField] {
     let fields: [SecretField] = (args["fields"]?.array ?? []).compactMap { field in
         guard let name: String = field["name"]?.string, let label: String = field["label"]?.string else { return nil }
@@ -290,7 +321,7 @@ public func secretFields(of args: [String: JSONValue]) -> [SecretField] {
     }
     // A card of one field keeps its one box, unless that field is no plain secret (an id, a key file): then it is drawn
     // as a card of fields, a key file in its picker (the security review of item 2040).
-    return fields.count > 1 || fields.first.map { $0.kind != .secret } == true ? fields : []
+    return args["sign_in"] != nil || fields.count > 1 || fields.first.map { $0.kind != .secret } == true ? fields : []
 }
 
 /// The dock's entries (plan §13 B1): the asks waiting, oldest first (a stable order: a new ask never moves the one the
