@@ -1499,7 +1499,7 @@ checks hold for such a run, and neither asks you:
   in Dot's own Chrome a window a script opens has it from its blank document, and its opener wakes it as the loaded
   document arrives, before a handler the script added for that arrival); a document keeps it for its life, and a script
   whose `document.open()` erased its listeners has them put back as the call returns. The guard listens, before the
-  page's own listeners, for the events a press is made of (a click, a pointer, mouse or touch press, a key) and for a
+  page's own listeners (but after those a page already loaded at the chat's first script put on its window), for the events a press is made of (a click, a pointer, mouse or touch press, a key) and for a
   form's submit. A press a script made (an event the page did not get from real input: `el.click()`, `dispatchEvent`,
   `requestSubmit()`) on a control whose label calls to pay as `browser_act` judges a click (the same words, carried to
   the page; an amount is read more loosely, so the page errs towards stopping), a button no step can reach included
@@ -1547,7 +1547,8 @@ checks hold for such a run, and neither asks you:
   watched as in Dot's Chrome. The page was loaded before the guard, so a script's `click()`, `dispatchEvent()` or
   `requestSubmit()` is judged before it is sent, and a listener the page had put on its window does not hear it first. A
   tab that another page opened (`window.opener`) runs no script, since that page has no guard. A step of `safari_act`
-  the guard then stops is said to have done nothing. Your own payment works as it does without a script. Not seen there,
+  passes on the control it was judged by, and one whose press the page turns into a press of a paying control is said to
+  have done nothing. Your own payment works as it does without a script. Not seen there,
   besides what is listed above: a function a script took from a frame before it loaded, and a window the page had opened
   before the first script. The script's value is withheld when the page holds a password, code or card field by the time
   it is asked for. The guard goes with the page: a page loaded after has it from its next script. The cookies a script

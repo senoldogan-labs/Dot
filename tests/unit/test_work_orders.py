@@ -646,13 +646,16 @@ async def test_the_follow_up_sends_to_review_what_lost_its_run_or_ran_past_its_t
         None,
     )
     await desk.store.move_work_order(lost.id, "working", ("assigned",), new_run=old.id)
-    await desk.store.finish_run(old.id, "failed", "The daemon stopped.")
+    await desk.store.finish_run(old.id, "failed", f"The daemon stopped. {'What it had found. ' * 40}")
+    await desk.store.add_event(old.id, "run_finished", {"status": "failed", "needs": "Which of the two plans?"})
     # One past its due time whose run still works.
     late: WorkOrderRecord = await desk.desk.assign(desk.lead, "task", agent, "Late", "Brief.", "Done.", 1.0, False)
     # One that ended and is followed: left to the task that follows it.
     await desk.desk.follow_up(late.due_at - 10 if late.due_at is not None else 0.0, 0.0)
     assert (await desk.store.get_work_order(lost.id)).status == "in_review"
-    assert "its run failed" in (await desk.store.get_work_order(lost.id)).note
+    note: str = (await desk.store.get_work_order(lost.id)).note
+    # What it needs from the owner stands whatever the length of its answer (item 4381).
+    assert "its run failed; it needs from the user: Which of the two plans?: The daemon stopped." in note
     assert (await desk.store.get_work_order(late.id)).status == "working"
     await desk.desk.follow_up((late.due_at or 0.0) + 10, 0.0)
     reviewed: WorkOrderRecord = await desk.store.get_work_order(late.id)

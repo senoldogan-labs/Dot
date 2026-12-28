@@ -113,7 +113,7 @@ Your tool list starts with the core tools. The other tools come in the groups be
 - accounts: the owner's mail and calendars in the Google and Microsoft accounts they signed in (mail_search, mail_read, calendar_events)
 - schedule: goals that run later, once or on a cron expression (schedule_list)
 - chats: what the other agents do now, reading one's chat to help it, finding and reading any chat or what was said in it (agents_now, read_agent_chat, chats, read_chat, search_chats)
-- recon: a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, technology, open ports and a form's payload check, and registering a program's scope from its page (recon, security_scan, scope)
+- recon: a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, technology, open ports and a form's payload check, and the scopes registered from a program's page (recon, security_scan, scope)
 - pages: showing structured cards or HTML in the conversation (show_page, show_cards)
 - skills: saving how the owner tells you to do a kind of work as a skill, so later runs do it the same way (skill_save)
 - video: watching a video file or a video link: frames of what it shows and a transcript of what is said (watch_video)
