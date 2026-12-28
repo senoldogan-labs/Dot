@@ -107,7 +107,7 @@ targets:
         NSUserActivityTypes:
           - INSendMessageIntent
         NSSupportsLiveActivities: true
-        NSSupportsFrequentLiveActivityUpdates: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSceneManifest:
