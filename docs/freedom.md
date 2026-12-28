@@ -199,6 +199,9 @@ or free run deny something it allowed is a regression too.
   text Dot itself wrote, and no question is added.
 - A step of a yolo run that read outside content whose words would send a secret Dot holds out of the Mac is refused;
   free mode records it instead (item 1097).
+- `schedule_change` in a run started by voice only switches off or pauses longer a schedule that was not made by voice
+  (item 4384): that run asks before a message, a post, a release and a deletion (item 2652), and the schedule's runs do
+  not.
 - The desktop tools stay away from password managers and Keychain Access in every mode.
 - A page script's (`browser_eval`, and `safari_eval` in your Safari, item 4377) press on a control that pays as
   `browser_act` judges a click is stopped in the page in every mode, also one a timer or a listener the script left

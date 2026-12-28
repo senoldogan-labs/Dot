@@ -665,9 +665,18 @@ async def _refuse_looser(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInf
     """Refuse a change of a schedule whose runs ask the owner less than this run does, unless it only takes away
     (:func:`_only_takes_away`): its work would get done unasked, or more often, by a run that asks first, as a note to
     such a run would have it (item 957). The mode is the one a firing starts with: the schedule's own, its agent's, the
-    configured one."""
+    configured one. A run started by voice asks before it sends, posts, puts live or deletes in every mode (item 2652),
+    so it changes no schedule but one made by voice, whose firings ask as it does."""
     if _only_takes_away(args, record, zone, time.time()):
         return
+    made: RunMade | None = record.options.made_by_run
+    if await ctx.runtime.store.events_of_kind(ctx.run_id, SPOKEN_EVENT, 1) and not (made is not None and made.spoken):
+        raise ToolInputError(
+            "this task was started by voice, which asks the user before a message, a post or a deletion, and the runs "
+            "of this schedule do not: by voice it may be switched off or paused longer; any other change the user "
+            "writes in the chat or makes on their phone (Scheduled)",
+            {"schedule_id": record.id},
+        )
     asks: ApprovalMode = "yolo" if ctx.runtime.approvals.free else ctx.approvals
     theirs: ApprovalMode | None = record.options.approvals
     if theirs is None and record.options.agent_id is not None:

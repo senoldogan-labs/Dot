@@ -726,6 +726,8 @@ class RunOpening(FrozenModel):
     # posts, releases and deletions waiting for the owner's tap. False for every other start, which reads it from its
     # chain (``RunManager._spoken``).
     spoken: bool = False
+    # The run whose card's answer started this one (item 4382), which resumes no run and is the same task.
+    answers_run: str | None = None
     # A run that goes on, by a press of the owner's that says nothing of the work, from a run nobody started (item 4040:
     # a secret saved on the card a watcher's run left): its processes keep that run's sandbox.
     unattended: bool = False

@@ -94,6 +94,7 @@ from dotagent.store.daily import local_day, read_metrics
 from dotagent.store.db import Store
 from dotagent.store.models import (
     NO_PICKS,
+    SPOKEN_EVENT,
     ChatChoices,
     EventRecord,
     OwnerWord,
@@ -550,6 +551,26 @@ async def test_a_run_has_no_schedule_run_that_asks_the_owner_less(runtime: Runti
     assert not off.is_error and not (await runtime.store.get_schedule(first)).enabled
     other, _ = await _prepare(runtime, careful, "schedule_change", {"schedule_id": second, "enabled": False})
     assert key_of_action(action) != key_of_action(other.action)
+
+
+async def test_a_task_started_by_voice_only_takes_away_from_a_schedule(runtime: Runtime) -> None:
+    """The review of item 4384: such a task asks before a message or a deletion in every mode, the schedule's runs do
+    not. One made by voice asks as the task does, and is moved."""
+    spoken: RunRecord = await _chat_run(runtime)
+    typed: ScheduleRecord = await _schedule(runtime, _cron("Mails", "0 9 * * *"))
+    await runtime.store.add_event(spoken.id, SPOKEN_EVENT, {})
+    with pytest.raises(ToolInputError, match="started by voice"):
+        await _prepare(runtime, spoken, "schedule_change", {"schedule_id": typed.id, "cron": "0 8 * * *"})
+    paused, _ = await _call(
+        runtime, spoken, "schedule_change", {"schedule_id": typed.id, "skip_until": "2099-01-01T00:00"}
+    )
+    assert not paused.is_error, paused.text
+    made, _ = await _call(
+        runtime, spoken, "schedule_create", {"name": "Said", "goal": "Tell me what is new", "cron": "0 9 * * *"}
+    )
+    said: str = str(re.findall(r"sch_\w+", made.text)[0])
+    moved, _ = await _call(runtime, spoken, "schedule_change", {"schedule_id": said, "cron": "0 8 * * *"})
+    assert not moved.is_error and (await runtime.store.get_schedule(said)).cron == "0 8 * * *"
 
 
 async def test_a_pause_switches_on_only_what_it_says_it_does(runtime: Runtime, monkeypatch: pytest.MonkeyPatch) -> None:

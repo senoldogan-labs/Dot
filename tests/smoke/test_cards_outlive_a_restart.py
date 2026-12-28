@@ -220,3 +220,34 @@ async def test_a_stop_leaves_the_card_of_another_run_with_the_same_goal(login_en
             manager.cancel(later.id)
             assert (await _ended(manager, later.id)).status == "cancelled"
             assert (await runtime.store.get_approval(card.id)).status == "left"
+
+
+async def test_a_stop_of_the_run_an_answer_started_closes_its_tasks_other_card(login_env: dict[str, str]) -> None:
+    second: tuple[str, JsonObject] = (
+        ASK_USER_TOOL,
+        {"question": "Which day?", "options": ["Mon", "Tue"], "wait": True},
+    )
+    with scratch_home() as home, eval_environment(home, {}):
+        async with _daemon(login_env, [_turn((ASK_USER_TOOL, {**ASK[1], "wait": False})), _turn(second)]) as (
+            runtime,
+            manager,
+        ):
+            run: RunRecord = await manager.start(
+                "Book it", "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, "ask", False, ()
+            )
+            async with asyncio.timeout(_LIMIT_S):
+                while len(await runtime.store.run_approvals(run.id)) < 2:  # noqa: ASYNC110 - two cards, one waited for
+                    await asyncio.sleep(0.02)
+        async with _daemon(login_env, [_turn(ASK_SECRET)]) as (runtime, manager):
+            await manager.recover()
+            plan, day = await runtime.store.run_approvals(run.id)
+            assert (plan.status, day.status) == ("left", "left")
+            async with runtime.bus.subscribe(None) as subscription:
+                await manager.decide(plan.id, True, UI_SOURCE, "Pro", None)
+                async with asyncio.timeout(_LIMIT_S):
+                    while (event := await subscription.queue.get()).kind != "approval_requested":
+                        pass
+            assert event.run_id != run.id
+            manager.cancel(event.run_id)
+            assert (await _ended(manager, event.run_id)).status == "cancelled"
+            assert (await runtime.store.get_approval(day.id)).status == "expired"
