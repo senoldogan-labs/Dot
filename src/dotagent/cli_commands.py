@@ -489,13 +489,6 @@ class StatsPromptCommand(FrozenModel):
     json_path: str | None = None
 
 
-class AutonomyReportCommand(FrozenModel):
-    """`dotx autonomy report` (item 2425): the autonomy scorecard of the tasks of the last ``days`` days."""
-
-    name: Literal["autonomy-report"]
-    days: int = Field(ge=1)
-
-
 class ReplayCheckCommand(FrozenModel):
     """`dotx replay check RUN` (item 2584): whether the run's trace is recovered from its events, the spans a replay
     cannot serve and why, and the decision today's code makes on it again (item 2585); ``as_json`` prints it as one
@@ -529,14 +522,6 @@ class UndoCommand(FrozenModel):
     run_id: str
     apply: bool
     force: bool
-
-
-class ImpossibleCheckCommand(FrozenModel):
-    """`dotx impossible check` (item 2484): run the check of every entry of IMPOSSIBLE.md again, or of the one ``id``
-    names."""
-
-    name: Literal["impossible-check"]
-    id: str | None
 
 
 class PruneCommand(FrozenModel):
@@ -645,7 +630,6 @@ type Command = Annotated[
     | ScopeRemoveCommand
     | ScopeCheckCommand
     | UndoCommand
-    | ImpossibleCheckCommand
     | EvalListCommand
     | EvalCheckCommand
     | EvalFromRunCommand
@@ -664,7 +648,6 @@ type Command = Annotated[
     | StatsFailuresCommand
     | StatsCompletionCommand
     | StatsPromptCommand
-    | AutonomyReportCommand
     | ReplayCheckCommand
     | PerfCommand
     | BenchCommand

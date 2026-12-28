@@ -470,8 +470,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   says "Partly done" while it is unread; the push says "A task is partly done"; Continue goes on with what is missing.
   A schedule does not try it again, and it does not count toward a schedule's switch-off. A wait for you, a stop, a
   failure and a part handed back stay as they were, the assessment recorded with
-  them. `dotx autonomy report` counts the plan pages ([Autonomy](autonomy.md#the-autonomy-scorecard)). Nothing is
-  asked or refused that was not before, in any approval mode.
+  them. Nothing is asked or refused that was not before, in any approval mode.
 - A run has no step limit. Outside a chat, `finish` does not end it while the plan has a step that is not done, failed
   or skipped: the run is sent back, up to `stall_limit` times, and then the goal check or the progress stop takes over
   (see [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). It ends when the model calls `finish` with the plan closed, when the progress watchdog stops it (see

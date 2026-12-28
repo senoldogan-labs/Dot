@@ -120,7 +120,6 @@ _FAMILIES: dict[str, str] = {
     "scope-remove": "dotagent.cli_scope",
     "scope-check": "dotagent.cli_scope",
     "undo": "dotagent.cli_undo",
-    "impossible-check": "dotagent.cli_impossible",
     "eval-list": "dotagent.cli_eval",
     "eval-check": "dotagent.cli_eval",
     "eval-from-run": "dotagent.cli_eval",
@@ -139,7 +138,6 @@ _FAMILIES: dict[str, str] = {
     "stats-failures": "dotagent.cli_stats",
     "stats-completion": "dotagent.cli_stats",
     "stats-prompt": "dotagent.cli_stats_prompt",
-    "autonomy-report": "dotagent.cli_autonomy",
     "replay-check": "dotagent.cli_replay",
     "perf": "dotagent.cli_perf",
     "bench": "dotagent.cli_bench",
@@ -566,17 +564,6 @@ def _add_undo_command(commands: argparse._SubParsersAction[argparse.ArgumentPars
     )
 
 
-def _add_impossible_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """``impossible``: the tasks Dot could not do, and their checks."""
-    impossible = commands.add_parser("impossible", help="the tasks Dot could not do, from IMPOSSIBLE.md")
-    impossible_commands = impossible.add_subparsers(dest="impossible_action", required=True)
-    impossible_check = impossible_commands.add_parser(
-        "check",
-        help="run each entry's check again and say whether it is still impossible, may be possible now or needs you",
-    )
-    impossible_check.add_argument("--id", default=None, help="only the entry of this id")
-
-
 def _add_eval_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """``eval``: measure how well Dot finishes tasks with a model, and compare saved reports."""
     evaluation = commands.add_parser(
@@ -798,18 +785,6 @@ def _add_stats_command(commands: argparse._SubParsersAction[argparse.ArgumentPar
     )
 
 
-def _add_autonomy_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """``autonomy``: how autonomous Dot is, measured from what its tasks really did."""
-    autonomy = commands.add_parser("autonomy", help="how autonomous Dot is, measured from what its tasks really did")
-    autonomy_commands = autonomy.add_subparsers(dest="autonomy_action", required=True)
-    autonomy_report = autonomy_commands.add_parser(
-        "report",
-        help="the scorecard of the tasks: verified completion, asks per task, revert rate, time from evidence to "
-        "decision, and whether the revert rate rose week over week",
-    )
-    autonomy_report.add_argument("--days", type=int, default=7, help="only the tasks of the last N days")
-
-
 def _add_replay_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """``replay``: read a saved run as a trace and decide it again offline, no model."""
     replay = commands.add_parser("replay", help="read a saved run as a trace and decide it again offline, no model")
@@ -897,10 +872,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_backup_commands(commands)
     _add_scope_commands(commands)
     _add_undo_command(commands)
-    _add_impossible_commands(commands)
     _add_eval_commands(commands)
     _add_stats_command(commands)
-    _add_autonomy_commands(commands)
     _add_replay_commands(commands)
     _add_perf_command(commands)
     _add_bench_command(commands)
@@ -958,12 +931,10 @@ def _stats_arguments(parser: argparse.ArgumentParser, raw: dict[str, object], vi
 _ACTION_FAMILIES: frozenset[str] = frozenset(
     {
         "auth",
-        "autonomy",
         "backup",
         "browser",
         "desktop",
         "eval",
-        "impossible",
         "mcp",
         "memory",
         "playbooks",

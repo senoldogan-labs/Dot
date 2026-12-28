@@ -250,6 +250,6 @@ async def missing_of(store: Store, run_id: str) -> tuple[OwedCheck, ...]:
 
 
 async def emit_outcome_reminder(bus: EventBus, run_id: str, checks: Sequence[OwedCheck]) -> None:
-    """The event of a finish sent back once for the outcomes ``checks`` did not find delivered, which the page and the
-    scorecard read."""
+    """The event of a finish sent back once for the outcomes ``checks`` did not find delivered, which the page
+    reads."""
     await bus.emit(run_id, OUTCOME_REMINDER_EVENT, {"owed": [{"id": c.id, "kind": c.kind} for c in checks]}, True)
