@@ -44,7 +44,7 @@ from dotagent.tools.base import (
     ok,
 )
 from dotagent.tools.context import Spawner, ToolContext, read_outside
-from dotagent.tools.delegate import default_child_mode
+from dotagent.tools.delegate import default_child_mode, needs_of, with_needs
 from dotagent.tools.team import find_agent
 
 ASSIGN_WORK_TOOL: str = "assign_work"
@@ -238,7 +238,8 @@ async def _attempts(store: Store, order: WorkOrderRecord) -> str:
         except NotFoundError:
             lines.append(f"Attempt {number} (run {run_id}): the run is gone.")
             continue
-        said: str = truncate_tail(run.result.strip() or "(it replied nothing)", _ANSWER_CHARS)
+        answer: str = truncate_tail(run.result.strip() or "(it replied nothing)", _ANSWER_CHARS)
+        said, _ = with_needs(answer, await needs_of(store, run.id))
         lines.append(f"Attempt {number} (run {run.id}) {run.status}, {run.steps} steps:\n{said}")
     return "\n\n".join(lines) or "No attempt has started."
 

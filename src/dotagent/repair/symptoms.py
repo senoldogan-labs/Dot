@@ -38,7 +38,8 @@ _ASKED_IN_WORDS: re.Pattern[str] = re.compile(
 
 # Words that make such a sentence a warning, or say where the secret goes instead of the chat (a file, a page).
 _NOT_A_REQUEST: re.Pattern[str] = re.compile(
-    r"\b(?:never|not|don't|doesn't|avoid|without|into|asla|sakın|olmadan)\b|\.env\b|\b(?:dosyasına|sayfasına|ayarlara)\b",
+    r"\b(?:never|not|don't|avoid|without)\s+(?:\w+\s+)?(?:send|sending|giv(?:e|ing)|tell|shar(?:e|ing)|past(?:e|ing)|writ(?:e|ing)|provide)"
+    r"|\binto\s+(?!(?:this|the|our) chat\b)|\.env\b|\b(?:asla|sakın|dosyasına|sayfasına|ayarlara)\b",
     re.IGNORECASE,
 )
 _SENTENCES: re.Pattern[str] = re.compile(r"[.!?](?:\s|$)|\n")
