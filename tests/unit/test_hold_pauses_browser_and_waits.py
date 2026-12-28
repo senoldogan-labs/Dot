@@ -26,7 +26,6 @@ from dotagent.store.models import CountedStep
 from dotagent.tools import owned_shell
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult, ok
 from dotagent.tools.browser import build_browser_tools
-from dotagent.tools.browser_actions import build_browser_action_tools
 from dotagent.tools.context import ToolContext
 from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.wait_ends import WaitEnds
@@ -36,7 +35,6 @@ from dotagent.tools.waits import build_wait_tools
 # too, by someone who has asked whether it changes a page.
 _READS: frozenset[str] = frozenset(
     {
-        "browser_action_save",
         "browser_console",
         "browser_extract",
         "browser_find",
@@ -90,7 +88,7 @@ async def test_every_browser_tool_that_is_not_a_read_is_refused_during_a_hold() 
     _phone(hold)()
     runtime = SimpleNamespace(desktop=SimpleNamespace(remote_hold=hold))
     ctx = cast(ToolContext, MagicMock(runtime=runtime, browser=MagicMock(current_url=lambda _: "")))
-    tools = {tool.spec.name: tool for tool in (*build_browser_tools(), *build_browser_action_tools())}
+    tools = {tool.spec.name: tool for tool in build_browser_tools()}
     assert tools.keys() >= _READS
     # The window of a human check opens at the owner's word, for their hand (item 4080).
     for name in tools.keys() - _READS - {"browser_handoff"}:

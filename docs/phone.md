@@ -545,7 +545,7 @@ the bot's header.
    with the lines that say why and small text buttons under them, for a run that failed, was stopped, was cut off, met a
    limit, ended partly done or not verified, or that waits on you (what it needs alone, item 4269), for a
    refused card and for hosts a run added to a program's scope; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
-   stopped, a routine's replayed steps or a permission given. A scheduled command that worked shows what it printed; one that failed says
+   stopped or a permission given. A scheduled command that worked shows what it printed; one that failed says
    "The command ended with exit code 1." with its output behind **Details**, never the raw `[exit 1 in 5.3s]`. The small marks that say
    something waits for you (a memory note from outside content) wear a trace of the theme's warning tone, never a fixed amber (item 2890); the
    Experimental badge is grey, as it asks nothing of you. It supports queued messages, drafts, attachments and dictation. Held, a message stands sharp over

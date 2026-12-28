@@ -1016,7 +1016,6 @@ _ASKS: str = "asks the owner itself, past the gate, in every mode (KNOWN_ASKS of
 _RUN: str = "controls the run itself (its plan, its end, its tool groups, its question to the owner)"
 _SCOPED: str = "refuses a host that is not in the owner's own scope list, and is judged as a network step"
 _PHONE: str = "reads the iPhone, which reaches nobody else"
-_REPLAY: str = "replays steps as the run's own browser_act calls, each decided by the gate as the model's"
 _TABS: str = "moves or reads the run's own browser tabs, and presses nothing"
 
 READS: tuple[Read, ...] = (
@@ -1090,12 +1089,6 @@ READS: tuple[Read, ...] = (
         "saves a login to Dot's own vault from a page's fields; the password never reaches a model",
         LOGIN_PAGE,
     ),
-    _r(
-        "browser_action_save",
-        {"name": "post", "description": "Posts", "batches": 1},
-        "writes Dot's own record of the chat's batches; a replay is judged step by step",
-    ),
-    _r("browser_action_run", {"site": "example.com", "name": "post"}, _REPLAY, SHOP),
     _r("safari_open", {"url": "https://example.com"}, _OBSERVES),
     _r("safari_read", {}, _OBSERVES),
     # --- the web

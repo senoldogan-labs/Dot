@@ -70,7 +70,7 @@ Each entry is one thing to try and what makes it pass.
 
 **Browser and computer use**
 
-- [ ] 26. The browser tool opens a page, reads it, clicks and types in a form, and a saved site action replays.
+- [ ] 26. The browser tool opens a page, reads it, clicks and types in a form.
 - [ ] 27. The sign-in and secret-field cards hand over a value without logging it.
 - [ ] 28. The screenshot and computer-use tools work on a throw-away app window.
 

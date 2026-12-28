@@ -893,97 +893,6 @@ does not.
 You teach a task in words: tell Dot in a chat how that kind of work is done, and the run saves it as a skill
 ([Skills and plugins](extending.md#skills-and-plugins)).
 
-## Site actions
-
-A run can keep browser work it did on a site as a **site action** that later runs replay without the model planning
-each step (item 2638). `browser_action_save` turns the chat's last `browser_act` calls that went through (every step
-done, none of its checks contradicted; the session keeps the last 30 of each chat in memory) into the next version of an
-action, `<home>/site-actions/<site>/<name>/v<N>.json`. Each step keeps a **locator** in place of its ref: the element's
-role, its accessible name, the roles and names of its ancestors, and its place among the elements alike, read from the
-snapshot the step was judged on. Every text a step wrote is a **parameter** the replaying run fills in, so an action
-keeps no words an earlier run typed; a choice's option, a key and the words or address a step expected stay as they
-were. The start address keeps no query. A save is refused, with what to do instead, for steps on more than one site, a
-step at a pixel, a drag or a right click, a text that is no parameter, a parameter typed into a field that takes a
-secret, a batch the gate weighed with any flag but a message, a post, a social action or an external send (a payment, a
-login, a deletion, an install, a setting, Dot's own files), a version whose file would be over 1 MiB, the most one is read of, and a field that holds a secret Dot keeps, and an element whose accessible name is longer than 200 characters (a locator that
-kept a part of a name could never find the element again); a value filled
-from the vault is masked where it stood. Saving a name again writes its next version; the versions before stay.
-
-`browser_open` of a site with saved actions says so at the end of its result: the name, parameters, version and
-description of the first 20, the names of the next 40 and how many more there are, inside the same kind of fence a page's text is in, marked when the run that saved it had read pages:
-earlier runs wrote those words, so a later run reads them as data, never as an instruction. `browser_action_run` (`site`, `name`, `params`) replays the newest version. Its own call is a read and
-asks nothing; what it does is the run's own calls, made through the same path `code_run`'s are: a `browser_open` of the
-start address (a `browser_snapshot` when the tab is there), then one `browser_act` per batch, the recorded batch's shape
-kept, with each locator resolved to a ref on the page as it is and the parameters' values in its texts. Each of these
-calls is validated, classified on the element its ref names now, decided by the gate (the owner's rules, the approval
-mode, the taint check, the pace), recorded and shown as one the model makes (its events carry `via` `site_action`), so a
-replayed click on a button asks, or does not, exactly as the model's click on it would in that mode. The replay reads
-the page first, so it counts as having read outside content, and with `[policy] yolo_taint_check` each step is weighed
-against the owner's words of the run that replays it. A refusal ends the replay and stands; a step that failed or was
-contradicted, or a tab on another path than the batch left it on, ends it as failed, saying which batches went.
-A saved batch with more steps than `[browser] max_batch_steps` (lowered since the save) is refused before any step runs, and a
-batch whose `browser_act` did not count every one of its saved steps is a failure, not a batch that went through.
-
-A locator resolves only to the element it names plainly: the same role, the same name (case and spaces aside) and the
-same ancestors; its place among them only while there are as many as when it was recorded, one alike included (the one
-button left of two is not the second). Anything else is a miss, never a guess: `Account 1234` is not taken for `Account 5678`. A miss is read once more (a page still drawing),
-then the replay stops before the batch, sends nothing of it, and hands the model the step and the page with a
-**resume**. `browser_action_run` with that `resume` and `fix` (the ref of the element meant) goes on from that batch,
-only while the tab is where the replay stopped and only once; the element must have the step's role. The resume is used
-as that batch goes: a call refused before it (another site or name, a moved tab, a `fix` of another role) sends nothing
-and leaves it for the next call. When the batch
-goes through, the action's next version keeps the new locator (`source` `heal`, with a note of the step and both
-locators), and the result says so, also when a later batch of that replay fails. A heal is held to a save's rules: a
-batch the gate weighed with a flag a save refuses (a deletion, a payment, a login) may still go through as the gate
-allows, but writes no version, and the replay stops after it; a secret Dot keeps in the new locator refuses the version,
-and a value filled from the vault is masked in it. `audit.jsonl` beside the versions has a line for every save, replay, refusal,
-failure, miss and heal: when, which run, which version, which batch, how long. A line that cannot be written (a full
-disk, a refused write) changes nothing of what happened: the call's result says the audit log could not be written.
-
-### A schedule's recorded steps
-
-A schedule's run replays the browser steps its earlier runs did alike before its model takes a first step, with no
-model choosing to save or to replay (item 2742, `[browser] job_replay`, on by default). The run manager keeps each run's
-`browser_act` batches that went through (the first 40) and, when a schedule's run ends done, `agent/job_replay.py`
-reads its **chain**: the leading batches, from a start address with no query, on one site, each starting where the
-one before left the tab, none weighed with any flag, and every step on an allowlist. The allowlist is positive: a click
-on a link, a tab, a menu item or a tree item; a hover or a scroll into view; a fill or a type into a search box or a
-combo box of words that stand once in the schedule's goal, at word boundaries, at least 3 characters; Enter in a search
-box; and the keys that only move (Escape, Tab, the arrows, Page Up/Down, Home, End). A button, a box, a choice, any
-other field and a chord end the chain, also where the gate weighed them as harmless: no flag is not the same as no
-write. A chain of fewer than 2 batches, or one whose words carry an e-mail address, a phone number or an IBAN, records
-nothing.
-
-A chain is bound only once two runs that ended done made it alike (the same steps, the same goal): the first is kept
-as a candidate, the second writes it as the next version of the schedule's action and binds that version and its
-file's digest. Its typed words are parameters whose places in the goal are kept; a firing reads them from its own goal
-again, and a goal that changed replays nothing. A bound chain stays until another one is confirmed by two runs; a run
-whose chain differs makes it the new candidate. Recordings live apart from site actions, under
-`<home>/job-replays/<schedule>/` (`recording.json` and `actions/<site>/<name>/v<N>.json`), so that no
-`browser_action_save`, heal or `browser_open` listing reaches them; `recording.json` is changed while its folder is
-locked, written whole and renamed into place, read through no link and checked against its schema
-(`tests/fixtures/stored_schemas/job_recording.json`). Deleting a schedule deletes its folder. The words a page showed
-(`expect_text`, `expect_url`) are not kept.
-
-The replay runs after the run began and was marked unattended, and not for a run that resumes or answers a command:
-only a firing whose goal is its schedule's goal (by hand and a retry included; their notes go only into the opening
-text). It opens the start address and checks that the tab is there (scheme, host, port and path), then sends each
-batch as the run's own `browser_act` (events with `via` `job_replay`), each locator resolved on the page as it is (one
-more look on a miss). Before each batch the tool's own classification is read again: a step the page now makes a
-send, a post or any other flagged act ends the replay before it is sent. The gate then decides the batch as it decides
-the model's (the owner's rules, the approval mode, the taint check); a refusal ends the replay and stands. After each
-batch the tab must be on the path the recording left it on. A miss, a flag, a refusal, a failure or a moved tab stops
-the replay; nothing after it is sent. The model then gets a note at the end of the opening text with how many steps
-went through on which site, in how many seconds, and, when it stopped, before which step and why; the note holds no
-page text, and the model reads the page itself and does the rest. A run the model finished after a stopped replay
-records its chain as a candidate, and two such runs bind the healed version. The run's own model writes the answer
-after a full replay too: the browser part is rarely the whole job (a schedule logs, notifies or drafts after it), and
-what an earlier run read is stale.
-
-The chat shows one line where the replay ran (the `job_replay` event: `site`, `done`, `steps`, `total`, `seconds`,
-`stopped_at`, `reason`): "Replayed 4 recorded steps in 0.8 s", or "Replay stopped at step 4; the model went on" with
-why (`TranscriptItem.jobReplay` in Dot Next).
-
 ## Computer use
 
 A signed request for live Mac control pauses new daemon desktop, browser and shell actions while existing ones
@@ -1022,7 +931,7 @@ phone is connected, at once; one without a connection keeps its expiry, and take
 
 **The browser pauses with the desktop (item 3773).** While the Mac is held, a call that changes a page or which tab is
 shown gets the desktop's "Desktop input paused" answer and does nothing: opening, going back, a batch, a script, a
-scroll, a resize, a tab switch or close, an upload, a login fill, a human check, a replayed site action, a page a crawl
+scroll, a resize, a tab switch or close, an upload, a login fill, a human check, a page a crawl
 renders in the run's tab, and a sign-in opened from Settings › Connect apps. A call prepared, or a card answered, before
 the hold has to be made again after it. **Take over**, which brings a tab to the front of the Mac,
 is refused with the same answer while the hold is live (item 3544), before a tab is opened or a page opened again, so
@@ -1031,7 +940,7 @@ call is at work is given once the step under way has ended, however long the pag
 handed to Chrome cannot be called back, and it must not land under your hand. The steps a batch has left are not sent, a
 value not yet typed stays untyped, and a human check gets no further press. A call that waits for a card of yours holds
 nobody up, and does not go on if a hold came meanwhile. A payment refused at that last moment is counted as one that may have
-been made, and a site action's resume token is used up: the call is made again. A script is waited for as a desktop action is, five seconds at
+been made. A script is waited for as a desktop action is, five seconds at
 most: one that has not begun by then never does, and one that runs on in the page keeps Dot's desktop, browser and shell
 actions paused until it returns, after you let go too.
 

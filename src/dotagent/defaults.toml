@@ -847,10 +847,6 @@ download_quota_mb = 5120
 screenshot_quality = 60
 # The most steps one browser_act runs (item 700: 10 since 2026-10-26, 5 before).
 max_batch_steps = 10
-# A schedule's browser steps, recorded once two of its runs that ended done made them alike, are replayed at its next
-# firing before the model's first step, each as a browser_act the gate decides (item 2742): links, tabs, menus and the
-# goal's own words in a search box only, never a button, a send or a post; on the first change the model goes on.
-job_replay = true
 read_text_chars = 8000
 # Empty allowed_hosts = every site; a host entry also matches its subdomains. Both lists also apply to web_fetch and
 # web_search, and to the addresses a call of the web-research server's tools holds (item 583).

@@ -119,7 +119,6 @@ from dotagent.store.db import BEFORE_UPGRADE_DIR, Store
 from dotagent.terminal.session import Terminals
 from dotagent.tools.base import RegisteredTool
 from dotagent.tools.browser import build_browser_tools
-from dotagent.tools.browser_actions import build_browser_action_tools
 from dotagent.tools.cards import build_cards_tool
 from dotagent.tools.codes import build_code_tools
 from dotagent.tools.coding_work import build_coding_work_tool
@@ -328,8 +327,6 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         *((build_code_run_tools(config.code),) if config.code.enabled else ()),
         build_wait_tools(),
         build_browser_tools(),
-        # Site actions (item 2638): a site's browser work saved and replayed as the run's own browser calls.
-        build_browser_action_tools(),
         build_web_tools(),
         build_notes_tools(),
         build_memory_tools(config.memory.max_chars),

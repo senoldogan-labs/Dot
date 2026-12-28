@@ -44,9 +44,6 @@ from dotagent.agent.prompt_pin import PromptPin
 from dotagent.agent.questions import QuestionOption
 from dotagent.agent.task_results import UntoldTaskResult
 from dotagent.agent.team_review import TeamReviewState
-from dotagent.browser.job_replay import JobRecording
-from dotagent.browser.site_action_store import AuditLine
-from dotagent.browser.site_actions import SiteAction
 from dotagent.channels.handles import ImessageState
 from dotagent.channels.imessage import SentLog, SentPictures
 from dotagent.channels.seen import SeenCommand
@@ -234,9 +231,6 @@ STORED: tuple[Stored, ...] = (
     Stored("updates_state", "UpdatesState", "the `updates/state.json` file in Dot's home", UpdatesState),
     Stored("watchdog_state", "WatchdogState", "the `watchdog.json` file in Dot's home", WatchdogState),
     Stored("process_group", "GroupRecord", "a process group's record under Dot's home", GroupRecord),
-    Stored("site_action", "SiteAction", "a version file under `<home>/site-actions/`", SiteAction),
-    Stored("site_action_audit_line", "AuditLine", "the `audit.jsonl` beside a site action", AuditLine),
-    Stored("job_recording", "JobRecording", "`recording.json` of a schedule under `<home>/job-replays/`", JobRecording),
     Stored("undo_journal_entry", "JournalEntry", "the undo journal (`journal.jsonl`) of a run", JournalEntry),
     Stored("daily_metric", "DailyMetric", "the daily metrics file (`metrics.jsonl`)", DailyMetric),
     Stored("price_book", "PriceBook", "the `prices.json` file in Dot's home", PriceBook),

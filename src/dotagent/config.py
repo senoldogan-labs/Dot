@@ -697,9 +697,6 @@ class BrowserConfig(FrozenModel):
     # The JPEG quality Chrome takes a screenshot with.
     screenshot_quality: int = Field(ge=1, le=100)
     max_batch_steps: int = Field(ge=1)
-    # A schedule's browser steps recorded from its runs that end done, and replayed at its next firing before the
-    # model's first step (item 2742).
-    job_replay: bool
     read_text_chars: int
     allowed_hosts: list[str]
     blocked_hosts: list[str]
@@ -1710,6 +1707,8 @@ _REMOVED_KEYS: tuple[tuple[str, str], ...] = (
     ("server", "hook_hosts"),
     # A channel's messages linked to the pages of the web interface (item 3924).
     ("channels", "links"),
+    # A schedule's recorded browser steps, which never replayed any (item 4395).
+    ("browser", "job_replay"),
 )
 
 # Tables an older Dot had that this one removed whole (item 2732: ``[budget]``, the caps of what the runs spend, and

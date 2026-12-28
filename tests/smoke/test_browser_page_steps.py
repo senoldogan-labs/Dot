@@ -82,7 +82,6 @@ class _Browser:
         return LINES.get(ref)
 
     def peek_lines(self, thread_id: str) -> None:
-        # No snapshot lines of a whole page: the batch leaves no trail a site action is saved from (item 2638).
         return None
 
     def held_back(self, thread_id: str, text: str) -> str:

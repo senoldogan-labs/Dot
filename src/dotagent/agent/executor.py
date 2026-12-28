@@ -19,7 +19,7 @@ from dotagent.agent.human_checks import CheckToPass, LeftCheck
 from dotagent.agent.narration import tell_call
 from dotagent.agent.playbooks import arguments_name_dot, daemon_addresses, dot_names
 from dotagent.agent.yolo_log import note_checkpoint
-from dotagent.codemode.inner import CODE_RUN_TOOL, SITE_ACTION_RUN_TOOL, NestedResult
+from dotagent.codemode.inner import CODE_RUN_TOOL, NestedResult
 from dotagent.core.errors import (
     ApprovalNoted,
     ApprovalParked,
@@ -447,34 +447,19 @@ class _Nesting:
             seconds=outcome.seconds,
             waited_s=outcome.waited_s,
             reached_tool=outcome.action is not None,
-            tally=outcome.result.tally,
-            flags=() if outcome.action is None else tuple(outcome.action.flags),
         )
 
 
 def _nesting_for(
     tool: RegisteredTool, call: ToolCall, registry: ToolRegistry, ctx: ToolContext, gate: RunGate
 ) -> _Nesting | None:
-    """What a call of ``tool`` makes its own calls with: only ``code_run`` and ``browser_action_run`` make any. The
-    results of a code's are not cut to the model's budget (item 494's cap is for what a model reads: code reads what it
-    filters, and only prints reach the model); a site action's replay (item 2638) hands the model what its calls
-    answer, so they keep the run's budget. The context they are made in has no nesting of its own."""
+    """What a call of ``tool`` makes its own calls with: only ``code_run`` makes any. The results of a code's are not
+    cut to the model's budget (item 494's cap is for what a model reads: code reads what it filters, and only prints
+    reach the model). The context they are made in has no nesting of its own."""
     if tool.spec.name == CODE_RUN_TOOL:
         inner: ToolContext = replace(ctx, output_chars=ctx.runtime.config.code.result_chars, nested=None)
         return _Nesting(registry, inner, gate, call.id, "code")
-    if tool.spec.name == SITE_ACTION_RUN_TOOL:
-        return _Nesting(registry, replace(ctx, nested=None), gate, call.id, "site_action")
     return None
-
-
-def run_nested_calls(
-    registry: ToolRegistry, ctx: ToolContext, gate: RunGate, parent_call_id: str, via_kind: str
-) -> _Nesting:
-    """Calls made for the run outside any call of a tool, by the same path as a ``code_run``'s (:class:`_Nesting`):
-    a schedule's replay before the model's first step (item 2742). Each is validated, classified, decided by ``gate``
-    and shown as a call of the model's would be, with ``via`` ``via_kind`` and ``parent_call_id``, and none of them can
-    make calls of its own."""
-    return _Nesting(registry, replace(ctx, nested=None), gate, parent_call_id, via_kind)
 
 
 def answered_yes(decision: StepDecision | None) -> bool:

@@ -869,36 +869,6 @@ func agentEndedWords(name: String, status: String) -> String {
         : String(localized: "\(name) was stopped", comment: "Chat: one of the owner's bots, run on a part the chat handed it, was stopped; the argument is the bot's name")
 }
 
-/// The line of a schedule's run whose recorded browser steps were replayed before its model's first step (item 2742, the
-/// web's `timeline.jobReplayed…` and `timeline.jobReplayStopped`): how many went through and in how long, or the step it
-/// stopped before, why, and that the model went on.
-func jobReplayWords(steps: Int, seconds: Double, stoppedAt: Int?, reason: String) -> String {
-    let time: String = seconds.formatted(.number.precision(.fractionLength(1)))
-    guard let stoppedAt else {
-        return String(
-            localized: "Replayed \(steps) recorded steps in \(time) s",
-            comment: "Chat: a routine's recorded browser steps were replayed before the model started; the arguments are the steps and the seconds")
-    }
-    let stopped: String = String(
-        localized: "Replay stopped at step \(stoppedAt); the model went on",
-        comment: "Chat: a routine's replay of recorded browser steps stopped and the model took over; the argument is the step")
-    let why: String = jobReplayReason(reason)
-    return why.isEmpty ? stopped : "\(stopped). \(why)"
-}
-
-/// Why a schedule's replay stopped (`agent/job_replay.py` `StopReason`), in the app's language.
-func jobReplayReason(_ reason: String) -> String {
-    switch reason {
-    case "not_found":
-        String(localized: "The page no longer showed that step's element as recorded.", comment: "Why a routine's replay stopped: the element it clicks is gone or renamed")
-    case "refused": String(localized: "That step was refused.", comment: "Why a routine's replay stopped: the owner or a rule refused the step")
-    case "flagged":
-        String(localized: "That step would now send, post or change something.", comment: "Why a routine's replay stopped: the page now makes the step an outward action")
-    case "failed": String(localized: "That step failed.", comment: "Why a routine's replay stopped: the step failed or the page moved elsewhere")
-    default: ""
-    }
-}
-
 /// The line of a summary of the older messages that may have lost some of them (item 3762).
 func summaryFlawWords(_ flaw: SummaryFlaw) -> String {
     switch flaw {

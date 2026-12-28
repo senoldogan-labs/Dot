@@ -166,12 +166,6 @@ def _parents(lines: Sequence[SnapshotLine]) -> list[int | None]:
     return parents
 
 
-def parent_indexes(lines: Sequence[SnapshotLine]) -> tuple[int | None, ...]:
-    """Index of each line's parent in ``lines``, ``None`` for a line at the top (item 2638: a site action's locator
-    keeps the ancestors of the element it names)."""
-    return tuple(_parents(lines))
-
-
 def _frame_owners(lines: Sequence[SnapshotLine], parents: Sequence[int | None]) -> list[int | None]:
     """Index of the nearest ancestor that is an iframe element, whose viewport the line's box is relative to."""
     owners: list[int | None] = []

@@ -70,7 +70,7 @@ answer — in plain words, never cut; the answer a failed run wrote itself, its 
 it (item 2236).
 Every such end is one `ChatNotice` (`Components/ChatNotices.swift`, items 3783 and 3806): centred, no icon, no fill, no
 warning colour, its actions as small buttons under the words; a refused ask anchor is one too. What only happened (a
-changed model, a stopped bot, a routine's replayed steps, a permission given) is a `ChatEvent`, one quiet centred line.
+changed model, a stopped bot, a permission given) is a `ChatEvent`, one quiet centred line.
 The inline
 `Notice` of the warning tone takes the same surface.
 

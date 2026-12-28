@@ -297,34 +297,6 @@ final class ConversationTests: XCTestCase {
         }
     }
 
-    /// A schedule's replay (item 2742) is one line where it ran, in every mode: how many steps went and, when it stopped,
-    /// before which step and why.
-    func testAScheduleReplayStandsWhereItRan() {
-        let stopped: EventRecord = event(
-            11, "job_replay",
-            ["site": .string("jobs.example"), "done": .bool(false), "steps": .int(3), "total": .int(4), "seconds": .double(0.8),
-             "stopped_at": .int(4), "reason": .string("not_found")])
-        let done: EventRecord = event(
-            12, "job_replay",
-            ["site": .string("jobs.example"), "done": .bool(true), "steps": .int(4), "total": .int(4), "seconds": .double(1.2),
-             "stopped_at": .null, "reason": .null])
-        let expected: [TranscriptItem] = [
-            .jobReplay(id: "jr:11", steps: 3, seconds: 0.8, stoppedAt: 4, reason: "not_found"),
-            .jobReplay(id: "jr:12", steps: 4, seconds: 1.2, stoppedAt: nil, reason: ""),
-        ]
-        let live: ChatProjection = chat(status: "done", [
-            step(10, "Looking.", []), stopped, done,
-            event(14, "run_finished", ["status": .string("done"), "result": .string("Done.")]),
-        ], pageEvents: nil)
-        XCTAssertEqual(
-            conversation(of: live, pending: [], streaming: true, context: .none).map(\.id),
-            ["u:run_a", "a:10", "jr:11", "jr:12", "r:run_a"])
-        for mode in ToolCallMode.allCases {
-            let items: [TranscriptItem] = transcript(of: live, pending: [], mode: mode, streaming: true, context: .none)
-            XCTAssertEqual(items.filter { if case .jobReplay = $0 { true } else { false } }, expected, "\(mode)")
-        }
-    }
-
     /// A helper's report (item 2329) is its own folded row with the report the helper wrote, not the note's words to the
     /// model around it; a note without the marks is kept whole.
     func testAHelpersReportIsItsOwnRowWithTheReportAlone() {

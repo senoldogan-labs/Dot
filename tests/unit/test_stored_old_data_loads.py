@@ -29,8 +29,6 @@ from dotagent.agent.kept_ends import KeptEnd
 from dotagent.agent.prompt_pin import PromptPin
 from dotagent.agent.team_review import TeamReviewState
 from dotagent.agent.templates import AgentFile
-from dotagent.browser.job_replay import JobRecording
-from dotagent.browser.site_actions import SiteAction
 from dotagent.channels.handles import ImessageState
 from dotagent.channels.imessage import SentLog, SentPictures
 from dotagent.channels.seen import SeenCommand
@@ -115,7 +113,6 @@ MODELS: dict[str, type[BaseModel]] = {
     "IdleState": IdleState,
     "ImessageState": ImessageState,
     "InitiativeState": InitiativeState,
-    "JobRecording": JobRecording,
     "JournalEntry": JournalEntry,
     "KeptEnd": KeptEnd,
     "KeptReports": KeptReports,
@@ -140,7 +137,6 @@ MODELS: dict[str, type[BaseModel]] = {
     "SeenCommand": SeenCommand,
     "SentLog": SentLog,
     "SentPictures": SentPictures,
-    "SiteAction": SiteAction,
     "SkillCopy": SkillCopy,
     "StoredAttachment": StoredAttachment,
     "StoredSignIn": StoredSignIn,

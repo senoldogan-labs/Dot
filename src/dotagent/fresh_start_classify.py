@@ -29,12 +29,11 @@ KEEP_PATHS: frozenset[str] = frozenset({
 # Kept by prefix: ``.env``/``config.toml`` and their backups, and the database copies' ``backups-*`` folders.
 KEEP_PREFIXES: tuple[str, ...] = (".env", "backups-", "config.toml")
 # Emptied, the folder staying: work, pictures, journals, learned skills, held secrets and run state.
-# ``checks`` goes too (a watcher's check file names the reset schedules); ``site-actions`` holds saved actions.
+# ``checks`` goes too (a watcher's check file names the reset schedules).
 # The retired meetings feature may have left a signed-in ``meetings-profile``; it is kept, not reopened.
 RESET_DIRS: frozenset[str] = frozenset({
-    "browser-incognito", "checks", "downloads", "evals", "held-secrets", "job-replays", "playbooks",
+    "browser-incognito", "checks", "downloads", "evals", "held-secrets", "playbooks",
     "pr_review", "problem-reports", "process-groups", "run-ends", "run-owners", "screenshots",
-    "site-actions",
     "undo", "uploads", "web-research", "workspace",
 })  # fmt: skip
 # Removed: the emergency stop, the tab ledger and its lock/staging file, a dead daemon's mark; the database
