@@ -12,6 +12,10 @@ import random
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 
+from dotagent.core.logs import get_logger
+
+_log = get_logger(__name__)
+
 Point = tuple[float, float]
 
 _LEAST_POINTS: int = 8
@@ -24,6 +28,8 @@ _BEND: float = 0.12
 _MOST_BEND_PX: float = 25.0
 _BETWEEN_S: tuple[float, float] = (0.008, 0.022)
 _HELD_MS: tuple[float, float] = (45.0, 110.0)
+# How long a move may take to be answered: an ordinary one takes some milliseconds.
+_ANSWER_S: float = 2.0
 
 
 def path(start: Point, end: Point, count: int) -> list[Point]:
@@ -52,10 +58,20 @@ def _near(end: Point) -> Point:
     return (max(0.0, end[0] + away * math.cos(angle)), max(0.0, end[1] + away * math.sin(angle)))
 
 
+async def move(page: Page, x: float, y: float) -> None:
+    """Move the pointer to ``x``, ``y``. Chrome may never answer a move that reaches a frame as the page takes it away,
+    while the moves and presses after it work as ever (issue #3868): so the answer is waited for no longer than
+    :data:`_ANSWER_S`."""
+    try:
+        await asyncio.wait_for(page.mouse.move(x, y), _ANSWER_S)
+    except TimeoutError:
+        _log.info("pointer_move_unanswered", waited_s=_ANSWER_S)
+
+
 async def glide(page: Page, start: Point, end: Point) -> None:
     """Move the pointer from ``start`` to ``end`` over :func:`path`."""
     for x, y in path(start, end, random.randint(_LEAST_POINTS, _MOST_POINTS)):
-        await page.mouse.move(x, y)
+        await move(page, x, y)
         await asyncio.sleep(random.uniform(*_BETWEEN_S))
 
 

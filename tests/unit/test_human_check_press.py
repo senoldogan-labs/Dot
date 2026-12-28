@@ -5,13 +5,14 @@ The page and its frames are stand-ins that answer the probe from a script of rea
 what ``pass_human_check`` makes of them: what it presses, where, and what it tells the run.
 """
 
+import asyncio
 import time
 from typing import Any, cast
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
-from dotagent.browser import human_check
+from dotagent.browser import human_check, pointer
 from dotagent.browser.human_check import _PROBE, _UNDER, _unreadable, find_checks, pass_human_check
 from dotagent.core.errors import ToolExecutionError
 
@@ -67,6 +68,20 @@ class _Mouse:
 
     async def up(self) -> None:
         self.calls.append(("up", 0, 0))
+
+
+class _MouseOverAFrameThatGoes(_Mouse):
+    """With the button down, a move takes the check away, and Chrome never answers it."""
+
+    def __init__(self, main: _Frame) -> None:
+        super().__init__()
+        self.main = main
+
+    async def move(self, x: float, y: float) -> None:
+        await super().move(x, y)
+        if ("down", 0, 0) in self.calls:
+            self.main.script = [_reading()]
+            await asyncio.Event().wait()
 
 
 class _Page:
@@ -271,3 +286,18 @@ async def test_a_hold_whose_button_goes_away_on_a_whole_read_still_passes() -> N
 
     assert outcome.result == "passed", outcome
     assert outcome.note == "the button went away"
+
+
+async def test_a_hold_whose_move_chrome_never_answers_is_let_go_and_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pointer, "_ANSWER_S", 0.01)
+    hold = {**_CHECKBOX, "role": "hold", "text": "Press & Hold", "around": "Confirm you are a human"}
+    main = _Frame([_reading(hold)])
+    page = _page_of(main)
+    page.mouse = _MouseOverAFrameThatGoes(main)
+
+    async with asyncio.timeout(5):
+        outcome = await pass_human_check(page, 2.0)
+
+    assert outcome.result == "passed", outcome
+    assert outcome.note == "the button went away"
+    assert [call[0] for call in _presses(page)] == ["down", "up"]
