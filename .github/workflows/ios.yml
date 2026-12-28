@@ -109,7 +109,10 @@ jobs:
           if [ "$SPLIT" = true ]; then
             matrix=$(jq -c '.include |= map(select(.part != "controls" and .part != "rows"))' <<< "$matrix")
           fi
-          if [ -n "$PART" ]; then
+          if [ "$PART" = owner ]; then
+            # Its tests are in the other parts too, so no whole run names it (scripts/ios_chat_shards.py).
+            matrix='{"include":[{"part":"owner"}]}'
+          elif [ -n "$PART" ]; then
             matrix=$(jq -ce --arg part "$PART" '.include |= map(select(.part == $part)) | select(.include != [])' <<< "$matrix") || {
               echo "::error::no part is named $PART"; exit 1; }
           fi
@@ -455,7 +458,7 @@ jobs:
         run: |
           case "$PART" in
             chat1) ONLY="$(python3 scripts/ios_chat_shards.py only "$PART") -only-testing:DotNextUITests/ChatSettingsUITests" ;;
-            chat2|chat3) ONLY=$(python3 scripts/ios_chat_shards.py only "$PART") ;;
+            chat2|chat3|owner) ONLY=$(python3 scripts/ios_chat_shards.py only "$PART") ;;
             settings) ONLY="-only-testing:DotNextTests -only-testing:DotNextUITests/SettingsUITests -only-testing:DotNextUITests/VaultUITests" ;;
             chat-detail) ONLY="-only-testing:DotNextUITests/AccessibilityAuditUITests -only-testing:DotNextUITests/ChoiceCardUITests -only-testing:DotNextUITests/InspectorSheetUITests -only-testing:DotNextUITests/KeyboardShortcutsUITests" ;;
             settings-detail) ONLY="-only-testing:DotNextUITests/GlobalSettingsUITests -only-testing:DotNextUITests/ReachSettingsUITests -only-testing:DotNextUITests/SettingsDesignUITests -only-testing:DotNextUITests/ThemeUITests -only-testing:DotNextUITests/ToolsSettingsUITests" ;;
