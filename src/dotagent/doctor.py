@@ -88,7 +88,7 @@ from dotagent.mcp.builtin import builtin_servers, switch_of, web_research_instal
 from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.types import LeftOutTool
 from dotagent.memory.embedder import OpenAIEmbedder, build_openai_embedder, embeds_with
-from dotagent.memory.own_model import DOWNLOAD_MB, OWN_MODEL, OwnEmbedder, files_ready
+from dotagent.memory.own_model import ANSWER_S, DOWNLOAD_MB, OWN_MODEL, OwnEmbedder, files_ready
 from dotagent.opencode.server import find_program, program_version, refusal, resolve_program
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
@@ -622,8 +622,7 @@ async def _check_own_model() -> CheckResult:
         try:
             await embedder.embed(["ping"])
         except ProviderError as exc:
-            why: str = f"{OWN_MODEL} does not run on this Mac: {exc.context.get('error', exc.message)}"
-            return _result("memory", False, False, f"{why} (notes are found by their words)")
+            return _result("memory", False, False, f"{exc.message} (notes are found by their words)")
         finally:
             await embedder.aclose()
         return _result(
@@ -1258,7 +1257,8 @@ def _waiting_limits(config: AppConfig) -> tuple[tuple[str, float], ...]:
         ("opencode version", VERSION_TIMEOUT_S),
         # The programs a standby works in are asked for their versions again (_standby_programs).
         *(("standby program", VERSION_TIMEOUT_S) for model in config.models.standby if whole_run_program(model)),
-        ("memory", _PROBE_TIMEOUT_S),
+        # Dot's own model is loaded for its one question; the others' lists are asked for within a probe's time.
+        ("memory", max(ANSWER_S, _PROBE_TIMEOUT_S)),
         *(("model row", _PROBE_TIMEOUT_S) for _ in range(model_rows)),
     )
 

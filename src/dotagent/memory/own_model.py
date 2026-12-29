@@ -241,10 +241,10 @@ class OwnEmbedder:
                 async with asyncio.timeout(ANSWER_S):
                     answer: _Answer = await self._answered(asked, texts)
             except (TimeoutError, OSError, ValueError) as error:
-                await self._end()
-                raise ProviderTransportError(
-                    "the memory's model did not answer", {**context, "error": f"{type(error).__name__}: {error}"[:500]}
-                ) from error
+                # In the message, which every caller logs and the owner is told, and not beside it.
+                said: str = await self._end()
+                cause: str = f"{type(error).__name__} {error} {said}".strip()
+                raise ProviderTransportError(f"the memory's model did not answer: {cause}", context) from error
             except asyncio.CancelledError:
                 # Who asked gave up (a run's start waits for its notes only so long): the process goes on, and its
                 # late answer is passed over by its number.
@@ -252,7 +252,7 @@ class OwnEmbedder:
                 raise
             self._rest_later()
         if answer.error:
-            raise ProviderProtocolError("the memory's model could not read a text", {**context, "error": answer.error})
+            raise ProviderProtocolError(f"the memory's model could not read a text: {answer.error}", context)
         return _rows(answer, len(texts), context)
 
     async def _answered(self, asked: int, texts: list[str]) -> _Answer:
@@ -267,14 +267,16 @@ class OwnEmbedder:
                 raise ValueError("a line that is no answer") from error
             if answer.id == asked:
                 return answer
-        raise ConnectionError(f"its process ended ({await process.wait()}): {await asyncio.to_thread(self._complaint)}")
+        raise ConnectionError(f"(its process ended with {await process.wait()})")
 
-    def _complaint(self) -> str:
-        """The last the process wrote to its standard error: what it failed on."""
+    def _last_words(self) -> str:
+        """The last the process wrote to its standard error, what it failed on, and an end to the file of them."""
         if self._complaints is None:
             return ""
-        self._complaints.seek(0)
-        lines: list[str] = self._complaints.read().decode("utf-8", errors="replace").strip().splitlines()
+        with self._complaints as written:
+            self._complaints = None
+            written.seek(0)
+            lines: list[str] = written.read().decode("utf-8", errors="replace").strip().splitlines()
         return " ".join(lines[-_COMPLAINT_LINES:])[-_COMPLAINT_CHARS:]
 
     async def _running(self) -> asyncio.subprocess.Process:
@@ -287,6 +289,7 @@ class OwnEmbedder:
         return self._process
 
     async def _start(self) -> None:
+        await asyncio.to_thread(self._last_words)
         self._complaints = await asyncio.to_thread(tempfile.TemporaryFile)
         self._process = await asyncio.create_subprocess_exec(
             *_NO_NETWORK,
@@ -320,7 +323,8 @@ class OwnEmbedder:
             self._process.stdin.close()
             self._process = None
 
-    async def _end(self) -> None:
+    async def _end(self) -> str:
+        """End the process at once; the last it said of its own trouble."""
         self._stay()
         if self._starting is not None and not self._starting.done():
             await asyncio.wait({self._starting})
@@ -329,6 +333,7 @@ class OwnEmbedder:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
             await process.wait()
+        return await asyncio.to_thread(self._last_words)
 
     async def aclose(self) -> None:
         await self._end()

@@ -195,7 +195,7 @@ async def test_one_who_gives_up_leaves_the_next_its_own_answer(embedder: OwnEmbe
 async def test_a_process_that_ends_is_an_error_and_the_next_text_starts_another(embedder: OwnEmbedder) -> None:
     with pytest.raises(ProviderTransportError) as failed:
         await embedder.embed(["die"])
-    assert "the model file is broken" in str(failed.value.context["error"])
+    assert "the model file is broken" in failed.value.message
     assert _lengths(await embedder.embed(["four"])) == [4]
 
 

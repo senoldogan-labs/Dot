@@ -342,7 +342,7 @@ async def test_the_memorys_own_model_is_there_or_on_its_way(tmp_path: Path, monk
     monkeypatch.setattr("dotagent.doctor.files_ready", lambda folder: folder == tmp_path / "models")
     monkeypatch.setattr(OwnEmbedder, "embed", AsyncMock(return_value=[(1.0,)]))
     assert (await _check_own_model()).ok
-    broken: ProviderError = ProviderTransportError("no answer", {"error": "the file is broken"})
+    broken: ProviderError = ProviderTransportError("no answer: the file is broken", {})
     monkeypatch.setattr(OwnEmbedder, "embed", AsyncMock(side_effect=broken))
     assert "the file is broken" in (await _check_own_model()).detail
 

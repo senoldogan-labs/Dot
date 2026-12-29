@@ -5,10 +5,10 @@ from collections.abc import Sequence
 
 import pytest
 
-from dotagent.core.errors import ProviderHttpError, ProviderTransportError
+from dotagent.core.errors import EmbedderNotReadyError, ProviderHttpError, ProviderTransportError
 from dotagent.core.types import JsonObject
 from dotagent.memory.ranking import Vector
-from dotagent.memory.watch import DEGRADED_TITLE, MEMORY_ROUTE, WatchedEmbedder
+from dotagent.memory.watch import DEGRADED_TITLE, MEMORY_ROUTE, WatchedEmbedder, tell_not_fetched
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 
 NOT_INSTALLED: ProviderHttpError = ProviderHttpError("provider answered HTTP 404: model 'bge-m3' not found", 404, {})
@@ -120,3 +120,16 @@ async def _empty(watched: WatchedEmbedder, service: _Service) -> list[Vector]:
         return await watched.embed([])
     finally:
         service.error = saved
+
+
+async def test_a_model_on_its_way_is_no_failure_and_one_that_cannot_be_fetched_is_told_with_its_cause() -> None:
+    service, bus = _Service(), _Bus()
+    service.error = EmbedderNotReadyError("not here yet", {})
+    with pytest.raises(EmbedderNotReadyError):
+        await _watched(service, bus).embed(["a note"])
+    assert not bus.told
+    await tell_not_fetched(bus, ProviderTransportError("no", {"error": "ConnectError: no route"}))  # type: ignore[arg-type]
+    assert len(bus.told) == 1 and "ConnectError: no route" in str(bus.told[0])
+    # A bus that is not there is logged, and the hourly tries go on.
+    bus.fail = True
+    await tell_not_fetched(bus, ProviderTransportError("no", {}))  # type: ignore[arg-type]
