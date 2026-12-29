@@ -13,14 +13,14 @@ final class HomeRowTests: XCTestCase {
 
     private func row(
         _ id: String, source: String = "ui", updated: Double, unread: Bool = false, lanes: [String]? = nil, asks: Int = 0, last: String = "",
-        status: String = "done"
+        status: String = "done", background: [BackgroundWork] = []
     ) -> ThreadRow {
         ThreadRow(
             summary: ThreadSummary(
                 id: id, title: id, source: source, createdAt: updated, updatedAt: updated, pinnedAt: nil, runCount: 1, latestRunId: "r-\(id)",
                 latestStatus: status, latestCreatedAt: updated, unread: unread, actorId: "scribe", lastMessage: last.isEmpty ? "Last of \(id)" : last,
                 lastRole: "assistant", unreadTasks: lanes),
-            revision: 1, asks: asks, helpers: 0, background: [])
+            revision: 1, asks: asks, helpers: 0, background: background)
     }
 
     /// A bot with `chats` (the one that moved last first, as `bots(...)` sorts them) and `main`.
@@ -85,6 +85,10 @@ final class HomeRowTests: XCTestCase {
         let alone: Bot = bot([row("main", updated: 10, status: "running")], main: .chat("main"))
         XCTAssertEqual(alone.branches(muted: false), .none, "with no other chat the row says it")
         XCTAssertEqual(alone.standOnHome(muted: false).state, .working)
+        let command: BackgroundWork = BackgroundWork(kind: "command", id: "t1", title: "npm run build", startedAt: 1)
+        let waits: Bot = bot([row("main", updated: 10, background: [command]), row("old", updated: 5)], main: .chat("main"))
+        XCTAssertTrue(waits.branches(muted: false).shown.isEmpty, "what only waits on the background is said by the row")
+        XCTAssertEqual(waits.standOnHome(muted: false).state, .waiting("npm run build"))
     }
 
     func testThreeBranchesStandAndTheRestIsCounted() {
