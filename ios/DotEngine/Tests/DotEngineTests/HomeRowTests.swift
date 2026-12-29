@@ -12,12 +12,13 @@ final class HomeRowTests: XCTestCase {
         pausedAt: nil, refuses: nil)
 
     private func row(
-        _ id: String, source: String = "ui", updated: Double, unread: Bool = false, lanes: [String]? = nil, asks: Int = 0, last: String = ""
+        _ id: String, source: String = "ui", updated: Double, unread: Bool = false, lanes: [String]? = nil, asks: Int = 0, last: String = "",
+        status: String = "done"
     ) -> ThreadRow {
         ThreadRow(
             summary: ThreadSummary(
                 id: id, title: id, source: source, createdAt: updated, updatedAt: updated, pinnedAt: nil, runCount: 1, latestRunId: "r-\(id)",
-                latestStatus: "done", latestCreatedAt: updated, unread: unread, actorId: "scribe", lastMessage: last.isEmpty ? "Last of \(id)" : last,
+                latestStatus: status, latestCreatedAt: updated, unread: unread, actorId: "scribe", lastMessage: last.isEmpty ? "Last of \(id)" : last,
                 lastRole: "assistant", unreadTasks: lanes),
             revision: 1, asks: asks, helpers: 0, background: [])
     }
@@ -73,6 +74,17 @@ final class HomeRowTests: XCTestCase {
         let left: Bot = bot([row("side", updated: 10, unread: true)], main: .none)
         XCTAssertEqual(left.branches(muted: false).shown.map(\.summary.id), ["side"], "with no main chat the live one is a branch")
         XCTAssertEqual(left.standOnHome(muted: false).chat.why, .empty)
+    }
+
+    /// Item 4414: Dot's row said Working and none of the chats under it did, as the one at work was its main chat.
+    func testAMainChatAtWorkBesideOthersIsNamed() {
+        let busy: Bot = bot([row("main", updated: 10, status: "running"), row("stopped", updated: 9, status: "cancelled")], main: .chat("main"))
+        XCTAssertEqual(busy.branches(muted: false).shown.map(\.summary.id), ["main"])
+        XCTAssertEqual(busy.branches(muted: false).remaining.map(\.summary.id), ["stopped"])
+        XCTAssertEqual(busy.standOnHome(muted: false).state, .rest, "and is said once")
+        let alone: Bot = bot([row("main", updated: 10, status: "running")], main: .chat("main"))
+        XCTAssertEqual(alone.branches(muted: false), .none, "with no other chat the row says it")
+        XCTAssertEqual(alone.standOnHome(muted: false).state, .working)
     }
 
     func testThreeBranchesStandAndTheRestIsCounted() {
