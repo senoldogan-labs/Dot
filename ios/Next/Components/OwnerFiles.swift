@@ -96,7 +96,7 @@ struct OwnerFilesView: View {
     var body: some View {
         let images: [AttachedFile] = chatImages(of: files)
         let videos: [AttachedFile] = files.filter { $0.kind == "video" }
-        let chips: [AttachedFile] = files.filter { $0.kind != "image" && $0.kind != "video" }
+        let chips: [AttachedFile] = files.filter { !["image", "video", "secret"].contains($0.kind) }
         VStack(alignment: .trailing, spacing: Space.xxs) {
             if chatImagesStandAsStack(files) {
                 OwnerPictureStack(files: images)
@@ -117,6 +117,7 @@ struct OwnerFilesView: View {
                     ScrollView(.horizontal) { row }.scrollIndicators(.hidden).defaultScrollAnchor(.trailing)
                 }
             }
+            ForEach(files.filter { $0.kind == "secret" }, id: \.id) { OwnerSecretChip(name: $0.name) }
             ForEach(chips, id: \.id) { file in
                 OwnerFileChip(file: file).modifier(GalleryBubbleMenu(source: .attachment, refs: [file.id]))
             }
@@ -176,6 +177,38 @@ private struct OwnerVideoTile: View {
     }
 }
 
+/// A secret the message carried (item 4421): its name alone, and nothing to open.
+private struct OwnerSecretChip: View {
+    let name: String
+
+    var body: some View {
+        FileChipLabel(icon: "lock", name: name, detail: secretWords())
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("owner.file.secret")
+    }
+}
+
+/// The face of a chip in a message: its glyph, its name and a quiet line under it.
+private struct FileChipLabel: View {
+    let icon: String
+    let name: String
+    let detail: String
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            Image(pen: icon).foregroundStyle(Tone.secondary).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: name).textRole(.footnote).lineLimit(1).truncationMode(.middle)
+                Text(verbatim: detail).textRole(.label).foregroundStyle(Tone.secondary)
+            }
+            .frame(maxWidth: 200, alignment: .leading)
+        }
+        .padding(.horizontal, Space.s)
+        .padding(.vertical, Space.xs)
+        .background(Tone.nested, in: rounded(Radius.inner))
+    }
+}
+
 private struct OwnerFileChip: View {
     let file: AttachedFile
     @Environment(AppModel.self) private var model: AppModel
@@ -187,17 +220,8 @@ private struct OwnerFileChip: View {
     private var isSound: Bool { file.kind == "audio" }
 
     var body: some View {
-        let chip = HStack(spacing: Space.xs) {
-            Image(pen: isSound ? "waveform" : "doc").foregroundStyle(Tone.secondary).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: file.name).textRole(.footnote).lineLimit(1).truncationMode(.middle)
-                Text(verbatim: Int64(file.size).formatted(.byteCount(style: .file))).textRole(.label).foregroundStyle(Tone.secondary)
-            }
-            .frame(maxWidth: 200, alignment: .leading)
-        }
-        .padding(.horizontal, Space.s)
-        .padding(.vertical, Space.xs)
-        .background(Tone.nested, in: rounded(Radius.inner))
+        let chip = FileChipLabel(
+            icon: isSound ? "waveform" : "doc", name: file.name, detail: Int64(file.size).formatted(.byteCount(style: .file)))
         if isSound {
             Button {
                 Task { open(await model.attachmentAsset(file.id)) }

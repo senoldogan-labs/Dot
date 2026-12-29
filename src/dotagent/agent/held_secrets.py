@@ -9,7 +9,11 @@ A sign-in typed on a card (item 4378, :mod:`dotagent.agent.sign_ins`) is held in
 a name no environment variable can have: no command is handed it, and Dot alone types it, on the website it was asked
 for. Its password is masked as a card's value is; its username is no secret, as a saved login's is not, and only the
 browser results of a chat it was typed in mask it. A command that may read any file (a yolo or free run's) can read
-both here, as it can every value of the file."""
+both here, as it can every value of the file.
+
+A secret the owner adds to a message (item 4421) is held first under the id of its attachment (``att_...``), for the
+same time, which no command is handed; the chat holds it too once a run of the chat reads the message
+(:func:`hold_for_chat`). So the message, its queue and the phone carry the name alone, a new chat's first one too."""
 
 import json
 import os
@@ -135,6 +139,8 @@ _FILE_MODE: int = 0o600
 _SIGN_IN_PREFIX: str = "signin:"
 # The longest account name a sign-in takes, as the vault keeps one.
 MOST_USERNAME_CHARS: int = 320
+# What the id of a message's secret begins with, as every attachment's does (``agent.attachments``): no chat's does.
+_ATTACHMENT_PREFIX: str = "att_"
 _lock: threading.Lock = threading.Lock()
 
 
@@ -682,9 +688,26 @@ def all_held_values(now: float | None = None) -> tuple[str, ...]:
 
 
 def held_threads() -> set[str]:
-    """The ids of the chats that have a file of held values."""
+    """The ids of the chats that have a file of held values; a message's own secret is no chat's (item 4421)."""
     folder: Path = held_dir()
-    return {path.stem for path in folder.glob("*.json")} if folder.is_dir() else set()
+    if not folder.is_dir():
+        return set()
+    return {path.stem for path in folder.glob("*.json") if not path.stem.startswith(_ATTACHMENT_PREFIX)}
+
+
+def hold_for_chat(attachment_id: str, thread_id: str) -> bool:
+    """Hold what the message's secret ``attachment_id`` holds for the chat ``thread_id``, whose run reads the message
+    now (item 4421), a day from now; ``False`` when it holds no more. The secret's own hold stays to its end: the same
+    message may begin another chat (an edit, a retry)."""
+    given: list[SecretAnswer] = [
+        SecretAnswer(name=held.name, label=held.label, kind="secret", value=value)
+        for held in held_secrets(attachment_id)
+        if (value := held_values(attachment_id).get(held.name)) is not None
+    ]
+    if not given:
+        return False
+    save_secrets(thread_id, given)
+    return True
 
 
 def forget_thread_secrets(thread_id: str) -> None:

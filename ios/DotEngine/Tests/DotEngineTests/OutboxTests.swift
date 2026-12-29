@@ -110,6 +110,23 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(message.attachments, ["att_1", "att_2"])
     }
 
+    /// Item 4421: the Mac holds the value already, so the message names it and nothing is uploaded for it.
+    func testASecretGoesWithItsMessageByTheIdTheMacGaveIt() async throws {
+        let link: LinkWatcher = LinkWatcher(initial: .down)
+        let first: Outbox = box(link, mayStartChat: { true })
+        let note: OutgoingAttachment = OutgoingAttachment(name: "Notes.txt", mediaType: "text/plain", data: Data("notes".utf8))
+        try await first.enqueue(message("Deploy it"), id: newMessageKey(), attachments: [OutgoingAttachment(secret: "API_KEY", id: "att_9_ab"), note])
+        await first.suspend()
+        let next: Outbox = box(link, mayStartChat: { true })
+        link.report(.up)
+        await next.start()
+        try await items(next, "message delivered") { $0.isEmpty }
+
+        XCTAssertEqual(daemon.count("PUT", "/api/attachments/stream"), 1, "the note alone")
+        let sent: FakeDaemon.Seen = try XCTUnwrap(daemon.requests.first { $0.path == "/api/threads/thr_1/queue" && $0.method == "POST" })
+        XCTAssertEqual(try JSONDecoder().decode(QueueMessage.self, from: XCTUnwrap(sent.body)).attachments, ["att_9_ab", "att_1"])
+    }
+
     func testAVideoFileIsKeptBesideItsRecordAndSentAsTheRawBodyOfTheStreamedUpload() async throws {
         let link: LinkWatcher = LinkWatcher(initial: .down)
         let first: Outbox = box(link, mayStartChat: { true })

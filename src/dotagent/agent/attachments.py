@@ -9,6 +9,10 @@ of a run. A video or a sound (a voice message) is kept as it came, and the run i
 When a message with attachments reaches a run, the text of each file that is no image goes into the message (long
 ones shortened in the middle, with the path to read the rest) and images go to the model as images, or, for a model
 that cannot see, as the main model's description.
+
+A secret the owner adds to a message (item 4421) goes the same way as an attachment of the kind ``secret``, whose name
+is the variable its value is read as. The value is no file: it is held apart (:mod:`dotagent.agent.held_secrets`), and
+the model reads the name.
 """
 
 import asyncio
@@ -26,6 +30,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 
+from dotagent.agent.held_secrets import hold_for_chat, save_secret
 from dotagent.agent.reported_back import ReportedBack
 from dotagent.agent.task_results import TASK_RESULT_SOURCE, TaskResultMark
 from dotagent.agent.vision import text_for_blind_images
@@ -69,7 +74,7 @@ _IMAGE_MAGIC: tuple[tuple[bytes, str], ...] = (
 )
 _IMAGE_TYPES: frozenset[str] = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 
-type AttachmentKind = Literal["image", "pdf", "office", "text", "video", "audio"]
+type AttachmentKind = Literal["image", "pdf", "office", "text", "video", "audio", "secret"]
 # Videos and sounds (a voice message among them) are kept as they came, for watch_video to see and hear (item 1213).
 _MEDIA_SUFFIXES: dict[str, AttachmentKind] = {
     ".mov": "video",
@@ -463,7 +468,7 @@ def _write_meta(
     sha256: str | None = None,
 ) -> StoredAttachment:
     """Write what is kept beside an upload's file (its text, its record) and answer the record."""
-    if kind not in ("image", "video", "audio"):
+    if kind not in ("image", "video", "audio", "secret"):
         write_new(folder, _TEXT, text.encode("utf-8"))
     stored: StoredAttachment = StoredAttachment(
         id=attachment_id,
@@ -501,6 +506,20 @@ def store_attachment(workspace: Path, name: str, media_type: str, data: bytes) -
         write_new(folder, path.name, data)
         digest: str | None = hashlib.sha256(data).hexdigest() if kind == "image" else None
         return _write_meta(folder, path, attachment_id, kind, declared, len(data), text, digest)
+    finally:
+        os.close(folder)
+
+
+def store_secret(workspace: Path, name: str, value: str) -> StoredAttachment:
+    """Hold a secret for a message to come (item 4421); the message names it by the returned id. Its folder says its
+    name and nothing of its value. Blocking file work: call it off the event loop."""
+    attachment_id: str = new_id("att")
+    # Refuses a name or a value no secret may have, before anything is written.
+    save_secret(attachment_id, name, name, value)
+    folder: int = workspace_folder(workspace, (ATTACHMENTS_DIR, attachment_id), make=True)
+    try:
+        path: Path = attachments_root(workspace) / attachment_id / name
+        return _write_meta(folder, path, attachment_id, "secret", "application/octet-stream", 0, "")
     finally:
         os.close(folder)
 
@@ -664,6 +683,22 @@ def attachments_text(files: Sequence[StoredAttachment]) -> str:
     )
 
 
+def _secrets_text(thread_id: str, secret_files: Sequence[StoredAttachment]) -> str:
+    """What the model reads of the secrets of a message, which the chat holds from here on (item 4421): each name, and
+    one whose day has passed as gone. Blocking file work: call it off the event loop."""
+    held: list[str] = [f"${file.name}" for file in secret_files if hold_for_chat(file.id, thread_id)]
+    gone: list[str] = [f"${file.name}" for file in secret_files if f"${file.name}" not in held]
+    parts: list[str] = []
+    if held:
+        parts.append(
+            f"The user added {', '.join(held)} to this message as a secret: this chat's shell and terminal commands "
+            "read it by that name for 24 hours. You are not shown its value; never print it."
+        )
+    if gone:
+        parts.append(f"The value of {', '.join(gone)} is no longer held (24 hours have passed): ask for it again.")
+    return f"[{' '.join(parts)}]"
+
+
 def _image_of(file: StoredAttachment) -> ImageData:
     encoded: EncodedImage = encode_image(Path(file.path).read_bytes(), _IMAGE_EDGE, _IMAGE_QUALITY)
     return encoded.image
@@ -672,11 +707,17 @@ def _image_of(file: StoredAttachment) -> ImageData:
 async def message_with_attachments(
     runtime: Runtime, session_key: str, run_id: str | None, text: str, files: Sequence[StoredAttachment], can_see: bool
 ) -> Message:
-    """The user's message with its attachments in it, as the model gets it. A model that cannot see gets a description
+    """The user's message with its attachments in it, as the model gets it; ``session_key`` is the chat's id, which
+    holds the message's secrets from now on. A model that cannot see gets a description
     of the images, asked of the main model for the run ``run_id`` (``None`` outside any run)."""
-    if not files:
-        return user_message(text, ())
-    content: str = f"{text}\n\n{await asyncio.to_thread(attachments_text, files)}"
+    secret_files: list[StoredAttachment] = [file for file in files if file.kind == "secret"]
+    shown: list[StoredAttachment] = [file for file in files if file.kind != "secret"]
+    content: str = text
+    if secret_files:
+        content = f"{content}\n\n{await asyncio.to_thread(_secrets_text, session_key, secret_files)}"
+    if not shown:
+        return user_message(content, ())
+    content = f"{content}\n\n{await asyncio.to_thread(attachments_text, shown)}"
     images: tuple[ImageData, ...] = tuple(
         [await asyncio.to_thread(_image_of, file) for file in files if file.kind == "image"]
     )

@@ -25,7 +25,7 @@ final class ChatLookTests: XCTestCase {
 
     func testTheAttachSheetKeepsTheSameActionsAsTheMenu() {
         let shown: [ComposerAttachAction] = composerAttachActions(camera: true, scan: true, paste: true)
-        XCTAssertEqual(shown.map(\.id), ["camera", "photos", "files", "scan", "paste"])
+        XCTAssertEqual(shown.map(\.id), ["camera", "photos", "files", "scan", "paste", "secret"])
         XCTAssertEqual(
             shown.map(\.title),
             [
@@ -34,8 +34,9 @@ final class ChatLookTests: XCTestCase {
                 String(localized: "Files", comment: "Composer + menu: picks documents or other files"),
                 String(localized: "Scan a document", comment: "Composer + menu: scans paper pages"),
                 String(localized: "Paste image", comment: "Composer + menu: adds the image on the clipboard"),
+                String(localized: "Secret", comment: "Composer + menu: adds a key or a password the chat's commands can read"),
             ])
-        XCTAssertEqual(composerAttachActions(camera: false, scan: false, paste: false).map(\.id), ["photos", "files"])
+        XCTAssertEqual(composerAttachActions(camera: false, scan: false, paste: false).map(\.id), ["photos", "files", "secret"])
     }
 
     func testChatTypeKeepsHeadingAboveBodyAboveTheStamp() {

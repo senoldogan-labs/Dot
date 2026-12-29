@@ -20,6 +20,7 @@ from dotagent.agent.attachments import (
     load_attachments,
     store_attachment,
     store_attachment_stream,
+    store_secret,
     upload_limit,
 )
 from dotagent.agent.chat_choices import MessageChoices
@@ -132,6 +133,7 @@ from dotagent.server.views import (
     SavedSkill,
     SecretGiven,
     SecretRequest,
+    SecretValue,
     StartRunRequest,
     SteerRequest,
     StopRequest,
@@ -1157,6 +1159,12 @@ def _register_run_events(router: APIRouter, ctx: ServerContext) -> None:
     async def upload_attachment(request: AttachmentUpload) -> StoredAttachment:
         """Keep a file for a message to come; the message names it by the returned id."""
         return await _upload_attachment(ctx, request)
+
+    @router.post("/attachments/secret", status_code=201)
+    async def add_secret(request: SecretValue) -> StoredAttachment:
+        """Hold a secret for a message to come (item 4421), which names it by the returned id as it does a file: the
+        run that reads the message is told its name, and its chat's commands read the value, 24 hours."""
+        return await asyncio.to_thread(store_secret, ctx.runtime.workspace, request.name, request.value)
 
     @router.put("/attachments/stream", status_code=201)
     async def upload_attachment_stream(

@@ -275,6 +275,39 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(duration.exists)
     }
 
+    /// Item 4421: + adds a secret, which stands on the message by its name; its value is on no screen once it is added.
+    @MainActor
+    func testThePlusMenuAddsASecretThatStandsByItsName() throws {
+        let app: XCUIApplication = XCUIApplication()
+        app.launchArguments = ["-DotNextScene", "n2-failed", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments += asShipped(app.launchArguments)
+        app.launch()
+
+        let attach: XCUIElement = app.buttons["composer.attach"]
+        XCTAssertTrue(attach.waitForExistence(timeout: 10))
+        attach.tap()
+        let secret: XCUIElement = app.buttons["Secret"]
+        XCTAssertTrue(secret.waitForExistence(timeout: 10), app.debugDescription)
+        secret.tap()
+        let value: XCUIElement = app.secureTextFields["secret.value"]
+        XCTAssertTrue(value.waitForExistence(timeout: 10), app.debugDescription)
+        let done: XCUIElement = app.buttons["secret.add"]
+        XCTAssertFalse(done.isEnabled, "nothing to add yet")
+        value.tap()
+        value.typeText("sk-ant-made-up-4421")
+        XCTAssertEqual(app.textFields["secret.name"].value as? String, "ANTHROPIC_API_KEY", "a key of a known shape names itself")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "add-secret"
+        shot.lifetime = .keepAlways
+        add(shot)
+        done.tap()
+        XCTAssertTrue(app.staticTexts["ANTHROPIC_API_KEY"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(value.exists, "the sheet closed")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "made-up-4421")).firstMatch.exists)
+        app.buttons["Remove ANTHROPIC_API_KEY"].tap()
+        XCTAssertTrue(app.staticTexts["ANTHROPIC_API_KEY"].waitForNonExistence(timeout: 5))
+    }
+
     /// Item 2752, the owner's word of 2026-12-07: a photo in the composer opens full screen at its own size, not the tile's,
     /// and its × or a pull down closes it.
     @MainActor

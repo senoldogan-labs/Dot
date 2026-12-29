@@ -495,7 +495,8 @@ _FILE_SUCCESSES: str = (
 _ATTACHED_FILES: str = (
     "SELECT events.run_id AS run_id, events.ts AS ts, json_extract(file.value, '$.name') AS name,"
     " json_extract(file.value, '$.id') AS attachment_id FROM (SELECT run_id, ts, data FROM events WHERE kind = ?"
-    " ORDER BY ts DESC LIMIT ?) AS events, json_each(events.data, '$.files') AS file ORDER BY events.ts DESC"
+    " ORDER BY ts DESC LIMIT ?) AS events, json_each(events.data, '$.files') AS file"
+    " WHERE json_extract(file.value, '$.kind') IS NOT 'secret' ORDER BY events.ts DESC"
 )
 # A call that names no path (a ``patch``, whose input is its ``patchText``) is kept too: the paths it
 # wrote stand in its result's target, less positively confirmed removals (``FILE_RESULT_TARGET_SQL``).

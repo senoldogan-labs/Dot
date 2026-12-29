@@ -90,6 +90,9 @@ def _attachment_records(event: EventRecord, run: str) -> Iterator[_Record]:
         except ValidationError:
             log.warning("gallery_attachment_unreadable", event_id=event.id)
             continue
+        # A secret has a name and no file (item 4421).
+        if file.kind == "secret":
+            continue
         if not file.name or Path(file.name).name != file.name or not re.fullmatch(r"att_[0-9a-z]+_[0-9a-f]+", file.id):
             continue
         yield _Record("attachment", file.id, run, message, event.ts, name=file.name, size=file.size)

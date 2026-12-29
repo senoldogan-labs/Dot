@@ -203,7 +203,7 @@ struct ComposerView: View {
     }
 
     enum Picker: String, Identifiable {
-        case photos, camera, files, scan
+        case photos, camera, files, scan, secret
         var id: String { rawValue }
     }
 
@@ -283,6 +283,11 @@ struct ComposerView: View {
                     if !pages.isEmpty { prepare(pages, load: ComposerAttachment.photo) }
                 }
                 .ignoresSafeArea()
+            }
+        }
+        .sheet(isPresented: shown(.secret)) {
+            AddSecretSheet(taken: attachments.compactMap(\.outgoing).filter { $0.secretId != nil }.map(\.name)) { added in
+                prepare([added], load: ComposerAttachment.secret)
             }
         }
         .sheet(item: $selectedStarter) { item in
@@ -538,6 +543,7 @@ extension ComposerView {
         case .camera: picking = .camera
         case .scan: picking = .scan
         case .files: picking = .files
+        case .secret: picking = .secret
         case .paste:
             if let images = UIPasteboard.general.images { prepare(images, load: ComposerAttachment.photo) }
         }
@@ -979,7 +985,7 @@ struct FloatingWorkingControl: View {
 
 /// One action of the composer's + menu (item 4116).
 enum ComposerAttachKind: String, Equatable, Sendable {
-    case camera, photos, files, scan, paste
+    case camera, photos, files, scan, paste, secret
 }
 
 struct ComposerAttachAction: Identifiable, Equatable, Sendable {
@@ -990,7 +996,7 @@ struct ComposerAttachAction: Identifiable, Equatable, Sendable {
 }
 
 /// The + menu's actions: camera when the phone has one, photos, files, a scan when it is
-/// supported, paste when the clipboard holds an image. Pure.
+/// supported, paste when the clipboard holds an image, and a secret. Pure.
 func composerAttachActions(camera: Bool, scan: Bool, paste: Bool) -> [ComposerAttachAction] {
     var actions: [ComposerAttachAction] = []
     if camera {
@@ -1018,5 +1024,9 @@ func composerAttachActions(camera: Bool, scan: Bool, paste: Bool) -> [ComposerAt
                 kind: .paste, title: String(localized: "Paste image", comment: "Composer + menu: adds the image on the clipboard"),
                 systemImage: "doc.on.clipboard"))
     }
+    actions.append(
+        ComposerAttachAction(
+            kind: .secret, title: String(localized: "Secret", comment: "Composer + menu: adds a key or a password the chat's commands can read"),
+            systemImage: "lock"))
     return actions
 }

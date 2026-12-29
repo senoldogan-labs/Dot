@@ -469,6 +469,7 @@
                 // The write answers with what it kept, as the daemon's does: on is `gemini`, off is `none`.
                 let fields: [String: JSONValue] = (try? JSONDecoder().decode([String: JSONValue].self, from: sentBody() ?? Data())) ?? [:]
                 return (200, #"{"provider":"\#(fields["provider"]?.string ?? "none")","key_name":"GOOGLE_API_KEY","key_set":true}"#)
+            case ("POST", "/api/attachments/secret"): return (201, #"{"id":"att_1_ab"}"#)
             case ("GET", "/api/channels"), ("POST", "/api/channels/imessage/poll"):
                 return (200, #"{"imessage":{"on":true,"handles":["+358401234567"],"problem":null,"chat_run_id":null},"progress":true}"#)
             case ("POST", "/api/channels/progress"):

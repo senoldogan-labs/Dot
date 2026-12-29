@@ -1362,6 +1362,11 @@ document is held in memory, up to 20 MiB. Only a video over 200 MiB (about 15 mi
 **Trim video** on its chip, to choose a shorter part. Files show their name, type and size. Up to 10 attachments go
 with a message.
 
+**Secret**, the last action of the menu, adds a key, a token or a password to the message (item 4421). You paste its value
+and give it the name commands read it by; a pasted line `API_KEY=value` and a key of a well-known shape name themselves.
+**Add to message** sends the value to the Mac, once, and the message, its draft and the phone keep its name alone, on a
+chip with a lock. What the Mac does with it is in [Safety](safety.md#safety).
+
 The composer is a messenger's (item 3802): a round **+**, the box, and one round button beside it. The button is the
 microphone while there is nothing to send, **Send** as soon as there is, and **Stop** while a task works and the box is
 empty; the microphone then stands in the box. Nothing in the box takes a photo: the camera is in the menu.
