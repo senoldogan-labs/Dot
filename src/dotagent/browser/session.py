@@ -4965,8 +4965,6 @@ class BrowserSession:
         verified, and the waits the batch has left. ``goes_to`` is the ref the step acts on, its own or, for a key that
         names none, where the batch last put the focus; ``written`` is every text the batch writes; ``approved`` the
         elements a card named, which the step's refs are checked against right before it acts (item 2647)."""
-        if await aim(tab.page, step):
-            _looked(tab)  # Dot scrolled the page: what that set off is not the page changing by itself.
         before: _Watch = self._watch(thread, tab)
         pulse: Pulse | None = await page_pulse(tab.page) if _moves_the_page(step) else None
         # Whether the page changed by itself since Dot last looked (item 1744): then its changes tell nothing.
@@ -4974,6 +4972,8 @@ class BrowserSession:
             pulse.quiet_ms, time.monotonic(), tab.looked_at, tab.requests != tab.looked_requests
         )
         requests: int = tab.requests
+        # After the looks the step's effect is read against, which its own scroll belongs to, and before the checks.
+        await aim(tab.page, step)
         try:
             named: _Sights = await self._sights_of(tab, step, written)
             await self._still_as_approved(tab, step, approved, thread_id)

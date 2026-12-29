@@ -2745,30 +2745,27 @@ async def _aim_at(page: Page, element: Locator) -> bool:
     return box is not None and pointer.aim_at(page, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
 
-async def aim(page: Page, step: Step) -> bool:
+async def aim(page: Page, step: Step) -> None:
     """Show whoever watches ``page`` the pointer on its way to what ``step`` acts on, and give the eye the time to
-    follow it (item 4418); returns whether the page was scrolled for it, as the step itself would scroll it. Called
-    before the step's own looks at the page: nothing is asked of the page between what they judged and the press. A
-    page nobody watches waits for nothing."""
+    follow it (item 4418); what is out of view is scrolled to, as the step itself would scroll it. Called before a
+    payment or an approval is looked at: nothing is asked of the page between what they judged and the press. A page
+    nobody watches waits for nothing."""
     pointer.forget_aim(page)
     if not pointer.is_watched(page) or step.action not in _POINTED_AT:
-        return False
+        return
     if step.ref is None or _REF_FORMAT.fullmatch(step.ref) is None:
-        return False
+        return
     element: Locator = page.locator(f"aria-ref={step.ref}")
-    scrolled: bool = False
     try:
         async with asyncio.timeout(_POINT_READ_S):
             if not await _aim_at(page, element):
-                scrolled = True
                 await element.scroll_into_view_if_needed()
                 if not await _aim_at(page, element):
-                    return scrolled
+                    return
     except (TimeoutError, PlaywrightError) as error:
         _log.info("browser_pointer_place_unread", ref=step.ref, error=truncate_middle(str(error), _ERROR_CHARS))
-        return scrolled
+        return
     await asyncio.sleep(pointer.GLIDE_S)
-    return scrolled
 
 
 async def _run_press_step(page: Page, locator: Locator, step: Step, ref: str, timeout_ms: int) -> StepResult:

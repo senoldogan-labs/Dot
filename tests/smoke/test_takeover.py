@@ -10,7 +10,7 @@ import re
 import threading
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import Mock
@@ -27,7 +27,7 @@ from dotagent.browser.driver import aim
 from dotagent.browser.pages import Tab, ThreadTabs
 from dotagent.browser.pointer import GLIDE_S, is_watched
 from dotagent.browser.session import BrowserSession, no_runs_at_work
-from dotagent.browser.types import Frame, PageView, Pointed, PointerGone, SecretField, Step
+from dotagent.browser.types import ActOutcome, Frame, Pointed, PointerGone, SecretField, Step
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
@@ -62,6 +62,12 @@ _FORM: bytes = (
     b"<input aria-label='Name' style='left:400px;top:300px'><button style='left:20px;top:4000px'>Below</button>"
     b"<script>window.innerWidth = 'wide'; window.innerHeight = undefined</script>"
 )
+# The same page with a clock on it: it changes by itself, whatever a step does.
+_TICKING: bytes = _FORM + (
+    b"<p id='clock' style='position:fixed;left:0;top:0'>0</p>"
+    b"<script>let n = 0; setInterval(() => { clock.textContent = String(++n) }, 100)</script>"
+)
+_PAGES: dict[str, bytes] = {"/form": _FORM, "/ticking": _TICKING}
 
 
 class _Site(ThreadingHTTPServer):
@@ -77,7 +83,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        page: bytes = _FORM if self.path == "/form" else _PAGE
+        page: bytes = _PAGES.get(self.path, _PAGE)
         self.send_header("Content-Length", str(len(page)))
         self.end_headers()
         self.wfile.write(page)
@@ -237,6 +243,40 @@ def _ref_in(lines: str, name: str) -> str:
     return found.group(1)
 
 
+@asynccontextmanager
+async def _watching(browser: BrowserSession, thread: str) -> AsyncIterator[asyncio.Queue[Pointed | PointerGone]]:
+    """What the cast of ``thread`` tells of the pointer while the block runs, which begins once its page is seen."""
+    told: asyncio.Queue[Pointed | PointerGone] = asyncio.Queue()
+    painted: asyncio.Event = asyncio.Event()
+
+    async def watch() -> None:
+        async with aclosing(browser.screencast(thread)) as items:
+            async for item in items:
+                if isinstance(item, Frame):
+                    painted.set()
+                elif item is not None:
+                    told.put_nowait(item)
+
+    watcher: asyncio.Task[None] = asyncio.create_task(watch())
+    try:
+        await asyncio.wait_for(painted.wait(), _FRAME_WAIT_S)
+        yield told
+    finally:
+        watcher.cancel()
+        await asyncio.gather(watcher, return_exceptions=True)
+
+
+async def _ways(told: asyncio.Queue[Pointed | PointerGone], count: int) -> list[Pointed]:
+    """The next ``count`` ways of the pointer, and no more of them."""
+    ways: list[Pointed | PointerGone] = [await asyncio.wait_for(told.get(), _FRAME_WAIT_S) for _ in range(count)]
+    assert told.empty()
+    return [way for way in ways if isinstance(way, Pointed)]
+
+
+async def _find_ref(browser: BrowserSession, thread: str, name: str) -> str:
+    return _ref_in("\n".join((await browser.find(thread, name, 5, True)).hits), name)
+
+
 async def test_the_screencast_says_where_the_pointer_goes_and_only_while_it_is_watched(
     cast_browser: BrowserSession, site: _Site
 ) -> None:
@@ -244,47 +284,40 @@ async def test_the_screencast_says_where_the_pointer_goes_and_only_while_it_is_w
     then pressing there; an element out of view is brought into it first, as the step does; the pointer is gone when
     the cast goes on to another tab; and a tab nobody watches is not waited for."""
     thread: str = "pointer-thread"
-    view: PageView = await cast_browser.open_url(thread, f"{site.base}/form", True)
-    send, name = _ref_in(view.body, "Send"), _ref_in(view.body, "Name")
-    below: str = _ref_in("\n".join((await cast_browser.find(thread, "Below", 5, True)).hits), "Below")
+    await cast_browser.open_url(thread, f"{site.base}/form", True)
+    send, name, below = [await _find_ref(cast_browser, thread, one) for one in ("Send", "Name", "Below")]
     steps: list[Step] = [Step(action="fill", ref=name, text="Ada"), Step(action="click", ref=send)]
-    seen: list[Pointed | PointerGone] = []
-
-    async def watch() -> None:
-        async with aclosing(cast_browser.screencast(thread)) as items:
-            async for item in items:
-                if isinstance(item, Frame):
-                    painted.set()
-                elif item is not None:
-                    seen.append(item)
-                    told.set()
-
-    painted, told = asyncio.Event(), asyncio.Event()
-    watching: asyncio.Task[None] = asyncio.create_task(watch())
-    try:
-        await asyncio.wait_for(painted.wait(), _FRAME_WAIT_S)
+    async with _watching(cast_browser, thread) as told:
         await cast_browser.act(thread, steps, False, _refuse_secret_field, True)
-        ways: list[Pointed] = [one for one in seen if isinstance(one, Pointed)]
+        ways: list[Pointed] = await _ways(told, 3)
         assert [(one.x, one.y, one.click) for one in ways] == [(450, 320, False), (250, 120, False), (250, 120, True)]
         assert ways[0].width > 450 and ways[0].height > 320
-        seen.clear()
         await cast_browser.act(thread, [Step(action="click", ref=below)], False, _refuse_secret_field, True)
-        ways = [one for one in seen if isinstance(one, Pointed)]
+        ways = await _ways(told, 2)
         assert [one.click for one in ways] == [False, True]
         assert 0 <= ways[0].y <= ways[0].height
-        seen.clear()
-        told.clear()
         await cast_browser.new_tab(thread, f"{site.base}/cast", True)
-        await asyncio.wait_for(told.wait(), _FRAME_WAIT_S)
-        assert seen == [PointerGone()]
-    finally:
-        watching.cancel()
-        await asyncio.gather(watching, return_exceptions=True)
+        assert await asyncio.wait_for(told.get(), _FRAME_WAIT_S) == PointerGone()
     page: Page = cast_browser._threads[thread].tabs[0].page
     assert not is_watched(page)
     began: float = time.monotonic()
-    assert not await aim(page, Step(action="click", ref=send))
+    await aim(page, Step(action="click", ref=send))
     assert time.monotonic() - began < GLIDE_S / 2
+
+
+async def test_a_watched_page_that_changes_by_itself_does_not_answer_for_a_click_that_did_nothing(
+    cast_browser: BrowserSession, site: _Site
+) -> None:
+    """The review of item 4418: showing the pointer on the way to a button below the fold took the page's own changes
+    for looked at, so that a dead button on a page with a clock was said to have worked while somebody watched."""
+    thread: str = "ticking-thread"
+    await cast_browser.open_url(thread, f"{site.base}/ticking", True)
+    dead: list[Step] = [Step(action="click", ref=await _find_ref(cast_browser, thread, "Below"))]
+    async with _watching(cast_browser, thread) as told:
+        await asyncio.sleep(0.5)  # The clock ticks on after Dot's last look.
+        outcome: ActOutcome = await cast_browser.act(thread, dead, False, _refuse_secret_field, True)
+        assert len(await _ways(told, 2)) == 2
+    assert [check.status for check in outcome.steps[0].checks] == ["uncertain"]
 
 
 async def test_the_screencast_sends_a_frame_when_the_page_paints_and_nothing_while_it_is_still(
