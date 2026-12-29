@@ -331,8 +331,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    Connect apps is a row of Settings (Connections), not a button at the foot of Chats (item 3804). Beside the bar the
    round write button, as high as the bar (item 3948), opens **New chat** (items 3951 and 3966): two tiles side by
    side, **New bot** and **New group chat**, each with faces of the bots' own family, then the bots, Dot first, each with
-   its face, its name and what it is for. A tap opens the bot's main chat (or its empty chat when it has none); a long
-   press offers **New chat**, the empty chat above it that makes nothing until a message is sent there. From six bots on,
+   its face, its name and what it is for. A tap opens an empty new chat with the bot, every time (item 4410): it makes
+   nothing until a message is sent there, and the bot's main chat stays its row on Chats. From six bots on,
    a search field finds one by its name or its purpose. A long press on the button
    opens Dot at once, as its row does (item 3573). There is no "+" on
    Chats.
@@ -480,7 +480,8 @@ Under the row of a bot, of Dot or of a group, **All** draws its live chats as br
 you first, then those at work, those that wait for something in the background and those that ended unseen, three at
 most but for those that wait on you, which all stand, each with its owner's small face, its title and its state, a tap
 away. The row above them opens the main chat. When that is the only live chat the row shows its state, unless it
-waits on you. A chat that waits on you always has a branch, which VoiceOver reads with what it wants.
+waits on you, or works beside other chats: it is then a branch too, so that you see which one works (item 4414). A chat
+that waits on you always has a branch, which VoiceOver reads with what it wants.
 
 Hold a branch to get the same menu as in **Chats** (item 4390). **Select** opens that bot's or group's list with
 the chat checked. **N more chats** unfolds the other conversations under the same row, even when none is live.
@@ -848,6 +849,8 @@ task in Hide all (Zen and Show steps off never draw it, and the Show all and Hid
 either way), and under **Messages**, **Show what ran without asking** draws a line for each action the reviewer
 approved, in every way of showing the steps, as a refusal already shows; a step let through without asking draws none,
 nor does one you allowed on its card (item 4370). One you denied, or that nobody answered in time, keeps its line.
+There too, **Say a first line at once** (item 4411) is the Mac's switch of the quick line a task says before its own
+words; a Mac before it shows no such row.
 Beside **Show steps** stands **Fold steps** (item 3575), on until turned off and kept on the phone: a finished task's
 steps start folded under their "Worked for …" line; off, they start open. A stretch with a failed step starts open
 either way in Show all and Hide successful, the chat's own Show steps still says whether steps show at all, and the
@@ -1113,6 +1116,8 @@ modifier is off, down for one key or locked, and Voice Control finds **Finish** 
 sizes the name and status stand on a row of their own, and with Reduce Motion the pointer flashes instead of shrinking
 and the picture zooms at once (item 4124).
 
+Dot Pair's whole link pasted in the address field fills the address and the code, and one tap pairs; on a Mac, which
+cannot scan its own screen, the fields stand at once with no scan button (item 4412).
 A pairing code, which Dot Pair shows with its QR code, is eight characters in two groups (Crockford's base32, typed in
 any case, with or without the dash), good for ten minutes and for one use; a
 new code takes the place of the one before; wrong tries leave a live code good, and after five from one source (or ten

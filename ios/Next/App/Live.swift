@@ -1167,8 +1167,8 @@ struct ChatRow: View {
 /// A new chat (PLAN §24) on the chat screen's own ground: the bot's face and name (its role, or for Dot a line of what to
 /// ask) centred above the composer, which carries the model chip. The chat's settings are chosen before the first message
 /// (model, level, fast mode, approvals, plan first) and go with it (`POST /runs`); once sent, the chat opens at once under
-/// the outbox's key (item 1849). The one view of a bot's empty chat: a bot with no chat yet shows it in place, and every
-/// New chat (the bot's ⋯ menu, its profile, its chat list) pushes it as a chat (`PushedNewChat`, item 1916).
+/// the outbox's key (item 1849). The one view of a bot's empty chat: a bot with no chat yet shows it in place, as does
+/// a new chat asked for on Home (item 4410), and New chat in a bot's ⋯ menu pushes it as a chat (`PushedNewChat`, item 1916).
 struct BotNewChat: View {
     /// The bot the chat is with (`dotAgentId` for Dot).
     let botId: String
@@ -1177,7 +1177,7 @@ struct BotNewChat: View {
     let team: TeamDetail?
     /// The chat was kept in the outbox under this key.
     let opened: (String) -> Void
-    var focusesComposer: Bool = false  // ⇧⌘O opened it (item 3556): the composer takes the focus as it appears.
+    var focusesComposer: Bool = false  // A tap or ⇧⌘O asked for it (items 3556, 4410): the composer takes the focus as it appears.
     #if DEBUG
         /// The day's sample activity and away card, handed in by the fixture scene alone (item 3553): never in a
         /// release build, where the day reads the Mac or, with its switch off, nothing.
@@ -1566,7 +1566,6 @@ struct PushedNewChat: View {
     let botId: String
     /// The bot's header of the chat it is pushed from (a destination does not inherit it).
     let header: BotChat?
-    var focusesComposer: Bool = false  // ⇧⌘O pushed it (item 3556): the composer's focus, as `BotNewChat`'s.
     @Environment(AppModel.self) private var model: AppModel
     /// The outbox's key of the chat the first message started.
     @State private var started: String?
@@ -1591,7 +1590,7 @@ struct PushedNewChat: View {
             // it, the chat itself; the screen keeps its identity (the key) across the swap, so nothing is pushed or redrawn.
             ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil).id(key)
         } else {
-            BotNewChat(botId: botId, team: nil, opened: { started = $0 }, focusesComposer: focusesComposer)
+            BotNewChat(botId: botId, team: nil, opened: { started = $0 })
         }
     }
 }

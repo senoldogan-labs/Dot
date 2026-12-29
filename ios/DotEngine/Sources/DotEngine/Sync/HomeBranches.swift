@@ -39,21 +39,22 @@ public struct HomeBranches: Sendable, Hashable {
     public static let most: Int = 3
 }
 
-/// Keep every chat waiting on the owner in sight. The row itself already describes a lone live
-/// main chat. Its other conversations can still unfold even when all of them are at rest.
+/// Keep every chat waiting on the owner in sight. The row itself already describes a lone live main chat, but for one at
+/// work beside other chats: "Working" on the row alone did not say which of them works (item 4414). Its other
+/// conversations can still unfold even when all of them are at rest.
 public func homeBranches(_ chats: [ThreadRow], opens: ThreadRow?, group: Bool, muted: Bool) -> HomeBranches {
     let live: [ThreadRow] = liveChats(chats, group: group, muted: muted)
+    let visible: [ThreadRow] = chats.filter { $0.summary.hiddenAt == nil && (group || isConversation($0.summary)) }
     let shown: [ThreadRow]
-    if let first = live.first, live.count > 1 || first.summary.id != opens?.summary.id || needsOwner(first) {
+    if let first = live.first,
+        live.count > 1 || first.summary.id != opens?.summary.id || needsOwner(first) || (visible.count > 1 && rowState(first).isLive)
+    {
         shown = Array(live.prefix(max(HomeBranches.most, live.filter(needsOwner).count)))
     } else {
         shown = []
     }
     let said: Set<String> = Set(shown.map(\.summary.id)).union([opens?.summary.id].compactMap { $0 })
-    let others: [ThreadRow] = chats.filter { row in
-        !said.contains(row.summary.id) && row.summary.hiddenAt == nil && (group || isConversation(row.summary))
-    }
-    return HomeBranches(shown: shown, remaining: others)
+    return HomeBranches(shown: shown, remaining: visible.filter { !said.contains($0.summary.id) })
 }
 
 /// What a row over branches says (pure): its main chat, at rest, as each branch says its own state.

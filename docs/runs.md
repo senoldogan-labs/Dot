@@ -127,7 +127,7 @@ records a `narration` event beside a call's `tool_call` (`agent/narration.py`), 
 it, and Dot Next draws it as no line.
 
 A task you start in a chat says its first words the moment it starts (item 2018, `agent/first_words.py`, `[agent]
-first_words`): *Looking into it…* at once, then in its place a line of the main model of what Dot looks at first,
+first_words`, switched live in Settings › Chat › **Say a first line at once**, item 4411): *Looking into it…* at once, then in its place a line of the main model of what Dot looks at first,
 written from your message and, in a chat with an earlier exchange, that exchange too (item 3558: the previous message
 and what Dot said to it, a question it still waits on named as one, so a short follow-up's line fits the chat it is in;
 a chat's first message is written from that message alone) while the task gets ready and takes its first step ("Looking

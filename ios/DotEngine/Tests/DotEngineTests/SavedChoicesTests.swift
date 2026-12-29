@@ -42,7 +42,7 @@ final class SavedChoicesTests: XCTestCase {
         XCTAssertEqual(PushChoices(confirmed: all).read(PushSettings(needsYou: false, ready: true, done: true)).wanted.needsYou, false)
     }
 
-    private let shown: AssistantView = AssistantView(name: "Dot", owner: "X", macName: nil, developerMode: nil)
+    private let shown: AssistantView = AssistantView(name: "Dot", owner: "X", macName: nil, developerMode: nil, firstWords: nil)
 
     func testASaveSendsOnlyTheNameThatWasEdited() {
         XCTAssertEqual(AssistantChange.edited(name: "Dot", owner: " Y ", since: shown), AssistantChange(name: nil, owner: "Y"))

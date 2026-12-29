@@ -261,6 +261,8 @@
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
+        /// A task's first line on the fixture's Mac (item 4411), then what the switch in Settings › Chat sent.
+        nonisolated(unsafe) static var firstWords: Bool = true
         private static let reactionsLock = NSLock()
         nonisolated(unsafe) private static var reactions: ReactionsConfig?
         /// `[memory] embed_enabled` as the fixture's Mac keeps it (item 3398).
@@ -437,7 +439,10 @@
                 if method == "PUT", let body = sentBody(), let change = try? JSONDecoder().decode(DeveloperModeChange.self, from: body) {
                     Self.developerMode = change.developerMode
                 }
-                return (200, #"{"name":"Dot","owner":"Şenol","mac_name":"MacBook Air","introduced":true,"developer_mode":\#(Self.developerMode)}"#)
+                if method == "PUT", let body = sentBody(), let change = try? JSONDecoder().decode(FirstWordsChange.self, from: body) {
+                    Self.firstWords = change.firstWords
+                }
+                return (200, #"{"name":"Dot","owner":"Şenol","mac_name":"MacBook Air","introduced":true,"developer_mode":\#(Self.developerMode),"first_words":\#(Self.firstWords)}"#)
             case ("GET", "/api/repair"), ("POST", "/api/repair/look"):
                 let lookedAt = method == "POST" ? "1700000002.5" : "null"
                 return (200, #"{"time":"off","least_seen":3,"looked_at":\#(lookedAt),"problems":[{"id":"prb_open","kind":"daemon","title":"Dot paused","evidence":["Synthetic log entry"],"count":3,"first_at":1700000000.5,"last_at":1700000001.5,"open":true,"note":""},{"id":"prb_settled","kind":"stall","title":"Earlier pause","evidence":[],"count":1,"first_at":1700000000.5,"last_at":1700000000.5,"open":false,"note":"No longer seen."}]}"#)

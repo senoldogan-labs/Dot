@@ -110,6 +110,7 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the chat is back, the profile gone")
         let shown: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: answer)
         XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 10), .completed, "the message that carries the file is on screen")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the search's find is not opened again over it")
     }
 
     /// Item 3648: each root stands as it was left: the open page of Settings, and the search of Chats. A tap on Settings
@@ -397,8 +398,8 @@ final class HomeUITests: XCTestCase {
     }
 
     /// A tap on Home's write button, level with the bar and as high (item 3948), opens New chat (items 3573, 3951 and
-    /// 3966): the tiles New bot and New group chat side by side, then Dot, Scout and Writer, one row each; a long press
-    /// on the second bot offers its empty new chat.
+    /// 3966): the tiles New bot and New group chat side by side, then Dot, Scout and Writer, one row each; a tap on
+    /// the second bot opens an empty new chat with it, though it has a chat (item 4410).
     func testATapOnWriteOpensNewChatWithNewBotAtItsTop() {
         let app: XCUIApplication = launch("n2-home-write")
         let write: XCUIElement = app.buttons["home.write"]
@@ -431,15 +432,14 @@ final class HomeUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
 
-        scout.press(forDuration: 1)
-        let newChat: XCUIElement = app.buttons["writePicker.new.ag_scout"]
-        XCTAssertTrue(newChat.waitForExistence(timeout: 5), "a long press offers the second bot's new chat")
-        newChat.tap()
+        scout.tap()
         let empty: XCUIElement = app.descendants(matching: .any)["botNewChat"].firstMatch
         XCTAssertTrue(empty.waitForExistence(timeout: 5), "Scout's empty new chat opens")
         let pill: XCUIElement = app.buttons["botChat.pill"]
         XCTAssertTrue(pill.waitForExistence(timeout: 5), "the new chat stands under Scout's header")
         XCTAssertEqual(pill.label, "Scout")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(write.waitForExistence(timeout: 5), "back leads to Chats: no older chat stands between")
     }
 
     /// Item 3593: with no link, one quiet line stands above the filter words — what is unreachable, what still

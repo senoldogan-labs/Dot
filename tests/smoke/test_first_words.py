@@ -140,6 +140,17 @@ async def test_the_words_come_at_once_and_the_line_takes_their_place_while_the_r
         assert all(LINE not in message.content for message in messages)
 
 
+async def test_a_task_started_after_the_switch_went_off_says_no_first_words(login_env: dict[str, str]) -> None:
+    """Item 4411: the switch holds from the next task on, with no restart, and the model is not asked for a line."""
+    model: _Model = _Model()
+    model.step.set()
+    async with _running(login_env, model, True) as (runtime, manager):
+        runtime.assistant.set_first_words(False)
+        run: RunRecord = await _start(manager, UI_SOURCE)
+        assert (await manager.wait(run.id)).status == "done"
+        assert _lines(await _events(runtime, run.id)) == [] and model.asked == []
+
+
 class _Speaking(_Model):
     """The run's first step streams words before its call: the owner sees them first."""
 

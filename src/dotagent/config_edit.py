@@ -49,7 +49,7 @@ type ConfigTable = Literal[
     "voice",
     "web",
 ]
-type AgentSetting = Literal["resume"]
+type AgentSetting = Literal["resume", "first_words"]
 type AssistantSetting = Literal["name", "owner", "developer_mode"]
 type ChannelsSetting = Literal["imessage", "progress"]
 type BrowserSetting = Literal[

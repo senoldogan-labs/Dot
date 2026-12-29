@@ -6,8 +6,7 @@ import UIKit
 // pinned at the top, then one row per agent, item 3625) and Settings as a root of its own, no sheet and no close
 // button; between them the way to the Mac's screen (item 4131). At the bottom of Chats the search of bots, chats and
 // words; beside the bar the
-// round write button, a long press opening the picker of bots (item 3573), whose foot makes a bot or a group
-// chat (a team) — the top-right "+" of before slice 2 stands there now.
+// round write button, a tap opening New chat: what makes a bot or a group chat (a team), then the bots (item 3951).
 
 /// The app's shell: the home, a bot's chat pushed from it (the iPad: the home as the sidebar, the chat as the detail),
 /// and the sheets the home opens.
@@ -48,8 +47,6 @@ struct HomeShell: View {
     @State private var settingsChatPush: SettingsChatPush = SettingsChatPush()
     /// ⌘K asked HomeList for its search field, counted so a repeat asks again (item 3556).
     @State private var searchFocusRequest: Int = 0
-    /// ⇧⌘O asked Dot's screen for its empty new chat, counted the same way (item 3556).
-    @State private var newChatRequest: NewChatRequest = NewChatRequest(bot: dotAgentId, count: 0)
     /// The colour scheme ⇧⌥⌘A cycles, kept where Appearance keeps it (item 3556).
     @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @State private var showsNewBot: Bool = false
@@ -119,7 +116,7 @@ struct HomeShell: View {
         }
         .sheet(isPresented: $showsWritePicker) {
             WritePickerSheet(
-                openMain: { bot in openWrite(bot, newChat: false) }, openNew: { bot in openWrite(bot, newChat: true) },
+                open: { bot in openNewChat(bot: bot.id) },
                 newBot: { showsWritePicker = false; afterGoing { showsNewBot = true } },
                 newTeam: { showsWritePicker = false; afterGoing { showsNewTeam = true } },
                 close: { showsWritePicker = false })
@@ -289,8 +286,7 @@ struct HomeShell: View {
                 // The chat on screen is the one a cold launch comes back to (item 3444); the empty chat, none.
                 noteShown: { owner, thread in
                     if let thread { model.noteLastChat(bot: owner, thread: thread) } else { model.noteNoChatOpen() }
-                },
-                newChatRequest: newChatRequest)
+                })
                 .id(route)
         } placeholder: {
             EmptyState(
@@ -413,34 +409,16 @@ struct HomeShell: View {
         if going { afterGoing { searchFocusRequest += 1 } } else { searchFocusRequest += 1 }
     }
 
-    /// ⇧⌘O: Dot's empty new chat (item 3556), from Home, a bot or group chat, or a sheet: sheets close, the
-    /// selection moves to Dot, and its screen pushes the empty chat (`newChatRequest`). The key makes nothing on
-    /// the Mac and moves no main chat — no Start fresh; sending in the empty chat is what starts the chat.
-    @MainActor private func keyNewChat() {
-        askNewChat(bot: dotAgentId, route: BotRoute(bot: dotAgentId, thread: nil, find: nil))
-    }
+    /// ⇧⌘O: Dot's empty new chat (item 3556), from Home, a bot or group chat, or a sheet. The key makes nothing on the
+    /// Mac and moves no main chat — no Start fresh; sending in the empty chat is what starts the chat.
+    @MainActor private func keyNewChat() { openNewChat(bot: dotAgentId) }
 
-    /// The write picker's choice (item 3573): the bot's main chat (its empty chat when it has none, its latest on a
-    /// Mac that names none), or that screen with its empty new chat pushed above it, as ⇧⌘O does for Dot. The main
-    /// chat is named outright, so an ask or an unread chat never takes its place here.
-    @MainActor private func openWrite(_ bot: Bot, newChat: Bool) {
-        let route: BotRoute = BotRoute(bot: bot.id, thread: bot.opens?.summary.id, find: nil)
-        if newChat { askNewChat(bot: bot.id, route: route) } else { closeSheets(); tab = .chats; selection = route }
-    }
-
-    /// An empty new chat with `bot` over `route` (items 3556 and 3573): sheets close, the selection moves there, and
-    /// its screen pushes the empty chat (`newChatRequest`). Nothing is made on the Mac and no main chat moves until
-    /// a send there.
-    @MainActor private func askNewChat(bot: String, route: BotRoute) {
-        let going: Bool = sheetOpen || selection != route
+    /// An empty new chat with `bot`, at once and every time (items 3556, 3573 and 4410): sheets close and the bot's
+    /// screen opens on the empty chat. Nothing is made on the Mac and no main chat moves until a send there.
+    @MainActor private func openNewChat(bot: String) {
         closeSheets()
         tab = .chats
-        selection = route
-        if going {
-            afterGoing { if selection == route { newChatRequest = NewChatRequest(bot: bot, count: newChatRequest.count + 1) } }
-        } else {
-            newChatRequest = NewChatRequest(bot: bot, count: newChatRequest.count + 1)
-        }
+        selection = BotRoute(bot: bot, thread: nil, find: nil).startingNew(UUID())
     }
 
     /// ⌥⌘A: the Settings root at Appearance, retargeted there when it already stands open (item 3615).
@@ -1559,11 +1537,11 @@ func homeNoBotHint(button: String) -> String {
 
 /// The New chat sheet (items 3573, 3951 and 3966), a tap on Home's write button. What makes something new stands first,
 /// as two tiles side by side; under them the bots of Home's list in its order, each one row: its face, its name and
-/// what it is for. Where a bot stands is Home's to say. A tap opens its chat, a long press offers an empty one.
+/// what it is for. Where a bot stands is Home's to say. A tap opens an empty new chat with it, every time (item 4410); the
+/// chat it had is its row on Home.
 /// Hidden bots and bots that exist only inside a team stand where Home leaves them.
 struct WritePickerSheet: View {
-    let openMain: (Bot) -> Void
-    let openNew: (Bot) -> Void
+    let open: (Bot) -> Void
     let newBot: () -> Void
     let newTeam: () -> Void
     let close: () -> Void
@@ -1617,7 +1595,7 @@ struct WritePickerSheet: View {
     private func row(_ bot: Bot) -> some View {
         let role: String = shownRole(bot.record)
         let spoken: String = [bot.record.name, role].filter { !$0.isEmpty }.joined(separator: ", ")
-        return Button { openMain(bot) } label: {
+        return Button { open(bot) } label: {
             HStack(spacing: Space.m) {
                 BotFace(id: bot.id, look: bot.record.look, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
@@ -1634,15 +1612,10 @@ struct WritePickerSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
-        .contextMenu {
-            Button { openNew(bot) } label: { AppMenuLabel(newChatWords, systemImage: "square.and.pencil") }
-                .accessibilityIdentifier("writePicker.new.\(bot.id)")
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(spoken)
-        .accessibilityAction { openMain(bot) }
-        .accessibilityAction(named: Text(newChatWords)) { openNew(bot) }
+        .accessibilityAction { open(bot) }
         .accessibilityIdentifier("writePicker.bot.\(bot.id)")
     }
 }

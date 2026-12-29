@@ -6,12 +6,14 @@ import UIKit
 /// The first run (PLAN §4.3, the lead's order of 2026-11-25): Dot's face, a title and one line; the primary way is the
 /// camera on the code Dot Pair shows on the Mac (`dotnext://pair?host=…&code=…`, which fills both and pairs on
 /// one tap; the address code fills the address alone), the second way the typed code. A link opened from elsewhere waits
-/// for the same one tap. Each failure says what to do, and the last address is remembered.
+/// for the same one tap. Each failure says what to do, and the last address is remembered. On a Mac (item 4412) the
+/// fields stand at once and there is no scan: the camera does not see the Mac's own screen, and Dot Pair's Copy link
+/// fills both.
 struct PairingView: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var address: String = UserDefaults.standard.string(forKey: "lastPairAddress") ?? ""
     @State private var code: String = ""
-    @State private var typing: Bool = false
+    @State private var typing: Bool = ProcessInfo.processInfo.isiOSAppOnMac
     @State private var working: Bool = false
     @State private var problem: PairingProblem?
     @State private var scanning: Bool = false
@@ -69,6 +71,13 @@ struct PairingView: View {
             .onChange(of: model.pairingStartWaiting) { _, start in takeAddress(start) }
             // A link opened before this screen came (a refused key forgotten for it, item 2187) is taken as it appears.
             .onAppear { takeAddress(model.pairingStartWaiting) }
+            // Dot Pair's whole link pasted where the address goes (item 4412) is the link opened.
+            .onChange(of: address) { _, typed in
+                guard let start = pairingStart(typed), case .link(let host, _) = start else { return }
+                address = host.name
+                problem = nil
+                model.pairingStartWaiting = start
+            }
             .toolbar(.hidden, for: .navigationBar)
         }
     }
@@ -84,8 +93,10 @@ struct PairingView: View {
     /// The two ways: scan (primary) and type (secondary, which opens the fields).
     @ViewBuilder private var ways: some View {
         VStack(spacing: Space.s) {
-            Button { scanning = true } label: { AppLabel(String(localized: "Scan the code on your Mac", comment: "Pairing screen: the primary way, the camera on the Mac's code"), systemImage: "qrcode.viewfinder", textStyle: .body).frame(maxWidth: .infinity) }
-                .buttonStyle(PrimaryButtonStyle())
+            if !ProcessInfo.processInfo.isiOSAppOnMac {
+                Button { scanning = true } label: { AppLabel(String(localized: "Scan the code on your Mac", comment: "Pairing screen: the primary way, the camera on the Mac's code"), systemImage: "qrcode.viewfinder", textStyle: .body).frame(maxWidth: .infinity) }
+                    .buttonStyle(PrimaryButtonStyle())
+            }
             if !typing {
                 Button {
                     typing = true
@@ -100,7 +111,9 @@ struct PairingView: View {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
                 GroupedSection(
                     header: String(localized: "Your Mac's address", comment: "Pairing screen section: the Mac's address"),
-                    footer: String(localized: "Scan the QR code in Dot Pair to fill in the .ts.net address.", comment: "Pairing screen: where the address is")
+                    footer: ProcessInfo.processInfo.isiOSAppOnMac
+                        ? String(localized: "In Dot Pair, choose Copy link and paste it here.", comment: "Pairing screen on a Mac: where the address is")
+                        : String(localized: "Scan the QR code in Dot Pair to fill in the .ts.net address.", comment: "Pairing screen: where the address is")
                 ) {
                     TextField(String(localized: "mac.your-tailnet.ts.net", comment: "Pairing screen: placeholder of the Mac's address field"), text: $address)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).textContentType(.URL)
@@ -202,7 +215,9 @@ func pairingWords(_ problem: PairingProblem) -> String {
     case .address(.notHTTPS):
         String(localized: "The address must start with https://, or have no prefix at all.", comment: "Pairing error: not https")
     case .address(.notTailnet(let host)):
-        String(localized: "\(host) is not a .ts.net address. Scan the QR code in Dot Pair.", comment: "Pairing error: the address is not under ts.net; the argument is the host")
+        ProcessInfo.processInfo.isiOSAppOnMac
+            ? String(localized: "\(host) is not a .ts.net address. Copy the link in Dot Pair.", comment: "Pairing error on a Mac: the address is not under ts.net; the argument is the host")
+            : String(localized: "\(host) is not a .ts.net address. Scan the QR code in Dot Pair.", comment: "Pairing error: the address is not under ts.net; the argument is the host")
     case .address(.hasPort), .address(.hasPath), .address(.hasCredentials), .address(.malformed), .address(.empty), .address(.notBuildHost):
         String(localized: "Type your Mac's address on your Tailscale network, like mac.your-tailnet.ts.net.", comment: "Pairing error: the address is not a tailnet address")
     case .pairing(.malformedCode): String(localized: "The code is 8 letters and digits.", comment: "Pairing error: the code has the wrong length")

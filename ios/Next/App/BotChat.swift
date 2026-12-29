@@ -99,6 +99,17 @@ struct BotRoute: Hashable, Sendable, Identifiable {
         return route
     }
 
+    /// The tap that asked for an empty new chat with the bot (item 4410): its screen opens on the empty chat, whatever
+    /// chat the bot has, and another tap is another route, so the next chat starts empty too. `nil` for every other way in.
+    private(set) var newChat: UUID?
+
+    /// This route as an empty new chat, asked for by the tap `tap`. Pure.
+    func startingNew(_ tap: UUID) -> BotRoute {
+        var route: BotRoute = self
+        route.newChat = tap
+        return route
+    }
+
     init(bot: String, thread: String?, find: ChatFind?) {
         self.bot = bot
         self.thread = thread
@@ -109,13 +120,6 @@ struct BotRoute: Hashable, Sendable, Identifiable {
         self.init(bot: confirmedOwner ?? saved.bot, thread: saved.thread, find: nil)
         cachedRestoreThread = confirmedOwner == nil ? saved.thread : nil
     }
-}
-
-/// An ask for a bot's empty new chat (⇧⌘O for Dot, item 3556; the write picker for any bot, item 3573), counted so
-/// a repeat asks again; only the named bot's screen answers it.
-struct NewChatRequest: Equatable, Sendable {
-    let bot: String
-    let count: Int
 }
 
 /// A find of the home search a chat opens at: a message's find (item 3577) opens Find in chat on the search's
@@ -204,7 +208,7 @@ struct PushedBotChat: View {
     let back: () -> Void
 
     var body: some View {
-        BotChatScreen(route: route, back: back, noteShown: { _, _ in }, newChatRequest: NewChatRequest(bot: "", count: 0))
+        BotChatScreen(route: route, back: back, noteShown: { _, _ in })
     }
 }
 
@@ -213,7 +217,6 @@ struct BotChatScreen: View {
     let route: BotRoute
     let back: () -> Void
     let noteShown: (_ owner: String, _ thread: String?) -> Void
-    let newChatRequest: NewChatRequest
     @Environment(AppModel.self) private var model: AppModel
     @State private var presentation = LastChatPresentation()
 
@@ -223,7 +226,7 @@ struct BotChatScreen: View {
     }
 
     var body: some View {
-        BotChatContent(route: presentation.route(for: route), back: back, noteShown: noteShown, newChatRequest: newChatRequest)
+        BotChatContent(route: presentation.route(for: route), back: back, noteShown: noteShown)
             .onChange(of: confirmedOwner, initial: true) { _, owner in presentation.confirm(owner) }
     }
 }
@@ -233,14 +236,10 @@ private struct BotChatContent: View {
     let back: () -> Void
     /// Told the bot or team and the chat on screen, `nil` for the empty chat, each time it changes.
     let noteShown: (_ owner: String, _ thread: String?) -> Void
-    /// An empty new chat was asked for, counted (items 3556 and 3573).
-    let newChatRequest: NewChatRequest
     @Environment(AppModel.self) private var model: AppModel
     @State private var showsProfile: Bool = false
-    /// A new chat with the bot, pushed above its chat: ⇧⌘O's and the write picker's empty chat (items 3556 and 3573), and the menu's New
-    /// chat on a Mac from before Start fresh (issue 1861). Its composer takes the focus when ⇧⌘O pushed it.
+    /// A new chat with the bot, pushed above its chat: the menu's New chat on a Mac from before Start fresh (issue 1861).
     @State private var composing: Bool = false
-    @State private var composingFocuses: Bool = false
     @State private var renaming: Bool = false
     @State private var newName: String = ""
     @State private var deleting: Bot?
@@ -283,10 +282,10 @@ private struct BotChatContent: View {
                                 showsProfile = false
                             }).environment(\.botChat, header(bot)) }
                     }
-                    // The empty chat pushed (⇧⌘O, item 3556; an old Mac's New chat, issue 1861), whose first message
-                    // starts the chat it shows in place; back is the chat beneath.
+                    // The empty chat pushed (an old Mac's New chat, issue 1861), whose first message starts the chat it
+                    // shows in place; back is the chat beneath.
                     .navigationDestination(isPresented: $composing) {
-                        if let bot { PushedNewChat(botId: bot.id, header: header(bot), focusesComposer: composingFocuses) }
+                        if let bot { PushedNewChat(botId: bot.id, header: header(bot)) }
                     }
                     // The chat shown first is held from the moment the screen appears, before its chat's own screen does
                     // (item 1923's review: a newer chat landing in between must not be the one held).
@@ -328,23 +327,6 @@ private struct BotChatContent: View {
                 .background(Tone.ground)
             }
         }
-        .onChange(of: newChatRequest) { _, request in
-            // ⇧⌘O and the write picker (items 3556 and 3573): the bot's empty new chat pushed above its chat, its
-            // composer focused. Nothing is asked of the Mac and no main chat moves; sending there starts the chat.
-            // A profile pushed above goes first.
-            guard route.bot == request.bot, group == nil else { return }
-            if showsProfile {
-                showsProfile = false
-                Task {
-                    try? await Task.sleep(for: .milliseconds(400))
-                    composingFocuses = true
-                    composing = true
-                }
-            } else {
-                composingFocuses = true
-                composing = true
-            }
-        }
     }
 
     @ViewBuilder private func content(_ bot: Bot?) -> some View {
@@ -366,14 +348,15 @@ private struct BotChatContent: View {
         } else if let bot {
             // A bot with no main chat (none yet, or after Start fresh): the empty chat in place; its first message opens
             // the chat, which becomes the bot's main chat (item 2608).
-            BotNewChat(botId: bot.id, team: nil, opened: { chosen = $0 })
+            // One a tap asked for (item 4410) takes the composer's focus and leaves the main chat where it is.
+            BotNewChat(botId: bot.id, team: nil, opened: { chosen = $0 }, focusesComposer: route.newChat != nil)
         }
     }
 
     /// The chat the screen shows (`botChatThread`); `nil` for the bot's empty chat.
     private func shownThread(_ bot: Bot) -> String? {
         botChatThread(
-            chosen: chosen, route: route.thread, held: held, opens: bot.opens?.summary.id, fresh: fresh,
+            chosen: chosen, route: route.thread, held: held, opens: bot.opens?.summary.id, fresh: fresh || route.newChat != nil,
             // A chat being deleted is gone from the moment the delete is under way, not once its own stream says so (item
             // 1985: while twenty chats were deleted, Dot's screen opened the one it held and waited on it, "Syncing…").
             deleted: { model.goneChats.contains($0) || model.chat($0)?.freshness == .deleted })
@@ -414,7 +397,6 @@ private struct BotChatContent: View {
                 }
             }
         case .newChat:
-            composingFocuses = false
             composing = true
         case .startFresh:
             Task {

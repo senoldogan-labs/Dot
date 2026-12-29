@@ -816,7 +816,7 @@ async def _held_at_end(run_id: str) -> tuple[str, ...] | None:
 
 async def _start_side_tasks(runtime: Runtime, run: RunRecord, started: list[asyncio.Task[None]]) -> None:
     """Start the background tasks that accompany ``run`` while it works, recording each in ``started`` as it starts."""
-    if tells_first_words(run.source, run.parent_run_id, runtime.config.agent.first_words):
+    if tells_first_words(run.source, run.parent_run_id, runtime.assistant.first_words()):
         started.append(asyncio.create_task(tell_first_words(runtime, run)))
     if tells_work_words(run.source, run.parent_run_id, runtime.config.agent.work_words):
         started.append(asyncio.create_task(tell_work_words(runtime, run)))

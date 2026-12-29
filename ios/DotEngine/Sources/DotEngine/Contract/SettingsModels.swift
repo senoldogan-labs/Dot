@@ -10,18 +10,35 @@ public struct AssistantView: Codable, Sendable, Hashable {
     public let owner: String
     public let macName: String?
     public let developerMode: Bool?
+    /// Whether a task says a first line before its own words (item 4411); a Mac before the switch says nothing.
+    public let firstWords: Bool?
 
-    public init(name: String, owner: String, macName: String?, developerMode: Bool?) {
+    public init(name: String, owner: String, macName: String?, developerMode: Bool?, firstWords: Bool?) {
         self.name = name
         self.owner = owner
         self.macName = macName
         self.developerMode = developerMode
+        self.firstWords = firstWords
     }
 
     enum CodingKeys: String, CodingKey {
         case name, owner
         case macName = "mac_name"
         case developerMode = "developer_mode"
+        case firstWords = "first_words"
+    }
+}
+
+/// The body of `PUT /api/assistant` that switches a task's first line alone (item 4411); the rest stays as it is.
+public struct FirstWordsChange: Codable, Sendable, Hashable {
+    public let firstWords: Bool
+
+    public init(firstWords: Bool) {
+        self.firstWords = firstWords
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case firstWords = "first_words"
     }
 }
 

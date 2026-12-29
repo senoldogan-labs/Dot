@@ -28,6 +28,11 @@ extension DaemonAPI {
         try await send("PUT", "/api/assistant", body: Self.json(DeveloperModeChange(developerMode: on)))
     }
 
+    /// `PUT /api/assistant` with a task's first line alone (item 4411).
+    public func setFirstWords(_ on: Bool) async throws(DaemonRequestError) -> AssistantView {
+        try await send("PUT", "/api/assistant", body: Self.json(FirstWordsChange(firstWords: on)))
+    }
+
     /// `GET /api/health` (public; sent without the key).
     public func health() async throws(DaemonRequestError) -> HealthView {
         var built: URLRequest = request(method: "GET", path: "/api/health", query: [], body: nil)

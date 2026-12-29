@@ -61,6 +61,7 @@ _BELOW: dict[str, frozenset[str]] = {
             "Show what ran without asking",
             "Moving faces",
             "Show the day in a new chat",
+            "Say a first line at once",
         }
     ),
     "General": frozenset({"Voice", "Language", "Messages", "Problems", "Developer mode"}),

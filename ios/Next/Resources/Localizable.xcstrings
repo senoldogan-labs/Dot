@@ -335,6 +335,17 @@
         }
       }
     },
+    "%@ is not a .ts.net address. Copy the link in Dot Pair.": {
+      "comment": "Pairing error on a Mac: the address is not under ts.net; the argument is the host",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bir .ts.net adresi değil. Dot Pair'daki linki kopyala."
+          }
+        }
+      }
+    },
     "%@ is not a .ts.net address. Scan the QR code in Dot Pair.": {
       "comment": "Pairing error: the address is not under ts.net; the argument is the host",
       "localizations": {
@@ -4618,6 +4629,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "iOS Ayarları'nda Dot Next için başlıklar kapalı, bu yüzden bir bildirimi kaçırabilirsin."
+          }
+        }
+      }
+    },
+    "Before a task starts, a quick model call says in one line what Dot looks at first. It sees your message and the exchange before it, not Dot's tools. Off: you see Dot's own words first. Kept on your Mac.": {
+      "comment": "Description of the Say a first line at once switch (item 4411)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev başlamadan önce hızlı bir model çağrısı, Dot'un ilk neye baktığını tek cümleyle söyler. O çağrı mesajını ve bir önceki yazışmayı görür, Dot'un araçlarını görmez. Kapalıyken önce Dot'un kendi sözlerini görürsün. Mac'inde saklanır."
           }
         }
       }
@@ -12641,6 +12663,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inde Dot Pair'i aç ve “Bu Mac'te ayarla” bölümünden %@ uygulamasını bağla."
+          }
+        }
+      }
+    },
+    "In Dot Pair, choose Copy link and paste it here.": {
+      "comment": "Pairing screen on a Mac: where the address is",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot Pair'da Linki kopyala'yı seç ve buraya yapıştır."
           }
         }
       }
@@ -22390,6 +22423,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kaydediliyor…"
+          }
+        }
+      }
+    },
+    "Say a first line at once": {
+      "comment": "Settings switch: a quick line before a task's own words (item 4411)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hemen bir ilk cümle söyle"
           }
         }
       }

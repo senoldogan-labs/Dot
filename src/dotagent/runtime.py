@@ -918,7 +918,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         keys: PaymentKeys = PaymentKeys(payment_keys_path())
         approvals.prove_payments_with(partial(payment_proven, keys))
         approvals.name_waiting_keys_with(partial(phone_key_waits, keys))
-        assistant: Assistant = Assistant(config.assistant, owner_name)
+        assistant: Assistant = Assistant(config.assistant, owner_name, config.agent.first_words)
         main_model: MainModel = MainModel(config.models)
         runtime: Runtime = Runtime(
             config=config,
