@@ -645,7 +645,7 @@ final class AppModel {
 
     /// A choice the phone could not keep never reached the outbox to get an outcome.
     private func choiceNotKept(_ action: OutboxItem.Action) {
-        guard case .decision(let id, _, _, _, _, _) = action, choiceReply(id) == .attempted else { return }
+        guard let id: String = action.answers?.approval, choiceReply(id) == .attempted else { return }
         keepChoice(id, .retry)
         askPhases[id] = nil
     }
@@ -1396,13 +1396,13 @@ final class AppModel {
         }
     }
 
-    func perform(_ action: OutboxItem.Action) {
+    func perform(_ action: OutboxItem.Action, attachments: [OutgoingAttachment] = []) {
         guard let engine else {
             choiceNotKept(action)
             return
         }
         let choice: String? =
-            if case .decision(let id, _, _, _, _, _) = action, choiceReply(id) == .attempted { id } else { nil }
+            if let id: String = action.answers?.approval, choiceReply(id) == .attempted { id } else { nil }
         Task { [logger] in
             if let choice {
                 // In particular, a launch can have drawn the cached question before the outbox observer read its file.
@@ -1411,7 +1411,7 @@ final class AppModel {
                     !hasPendingChoice(choice, in: current) else { return }
             }
             do {
-                try await engine.perform(action)
+                try await engine.perform(action, attachments: attachments)
             } catch {
                 if self.engine?.outbox === engine.outbox { self.choiceNotKept(action) }
                 logger.error("a doing could not be kept error=\(String(describing: error), privacy: .public)")
@@ -1505,6 +1505,13 @@ extension AppModel {
         }
         if fixtureMac == nil { Task { await DeliveredNotices.remove(approval: ask.id) } }
         perform(.decision(approval: ask.id, run: ask.runId, thread: thread, approve: approve, note: note, remember: remember))
+    }
+
+    /// The answer to a question with the files that go with it (item 4423).
+    func answer(_ ask: Ask, note: String, files: [OutgoingAttachment], thread: String) {
+        noteAnswered(ask.id)
+        if fixtureMac == nil { Task { await DeliveredNotices.remove(approval: ask.id) } }
+        perform(.answer(approval: ask.id, run: ask.runId, thread: thread, note: note, images: [], uploaded: []), attachments: files)
     }
 
     /// A payment's yes (item 2339): Face ID signs the card's own message with this phone's Secure Enclave key, and the

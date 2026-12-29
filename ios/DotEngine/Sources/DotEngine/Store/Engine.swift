@@ -128,7 +128,12 @@ public struct Engine: Sendable {
 
     /// A doing that says the same twice (stop, queue change, rename, delete, an answer).
     public func perform(_ action: OutboxItem.Action) async throws {
-        try await outbox.enqueue(action, id: newMessageKey(), images: [])
+        try await perform(action, attachments: [])
+    }
+
+    /// A doing with files of its own, the answer to a question (item 4423).
+    public func perform(_ action: OutboxItem.Action, attachments: [OutgoingAttachment]) async throws {
+        try await outbox.enqueue(action, id: newMessageKey(), attachments: attachments)
     }
 
     /// Gives a secret a card asks for: sent at once over the key, never written to the outbox's file (a secret is kept

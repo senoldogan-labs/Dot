@@ -345,7 +345,7 @@ final class PhonePush {
         while true {
             do throws(DaemonRequestError) {
                 let record: ApprovalRecord = try await api.decide(
-                    approval: approval, approve: approve, note: "", remember: false)
+                    approval: approval, approve: approve, note: "", remember: false, attachments: [])
                 return Self.outcome(approve: approve, status: record.status)
             } catch {
                 guard let delay: Int = Self.retryDelay(attempt: attempt, error: error) else {

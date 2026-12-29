@@ -3095,6 +3095,17 @@
         }
       }
     },
+    "Add a photo or a file": {
+      "comment": "Ask dock: adds a photo or a file to the answer of a question",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğraf ya da dosya ekle"
+          }
+        }
+      }
+    },
     "Add a profile": {
       "comment": "Browser: create a profile",
       "localizations": {

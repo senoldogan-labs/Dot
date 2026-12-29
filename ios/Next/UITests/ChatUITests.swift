@@ -1968,6 +1968,39 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(app.buttons["ask.always"].exists, "a payment may not hold, so no Always allow (item 3620 slice C1)")
     }
 
+    /// Item 4423: a photo goes with an answer, and answers alone.
+    @MainActor
+    func testAPhotoGoesWithTheAnswerToAQuestion() throws {
+        let photo: Data = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        }
+        let app: XCUIApplication = XCUIApplication()
+        app.launchArguments = ["-DotNextScene", "n2-question", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments += asShipped(app.launchArguments)
+        app.launchEnvironment["DotNextTestPhoto"] = photo.base64EncodedString()
+        app.launch()
+        XCTAssertTrue(app.buttons["Fold what Dot asked"].waitForExistence(timeout: 10))
+        let hidePicture: XCUIElement = app.buttons["Hide the live picture"]
+        if hidePicture.waitForExistence(timeout: 3) { hidePicture.tap() }
+        let next: XCUIElement = app.buttons["ask.next"]
+        XCTAssertFalse(next.isEnabled, "nothing answered yet")
+        let attach: XCUIElement = app.buttons.matching(identifier: "ask.attach").firstMatch
+        for _ in 0..<4 where !attach.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        attach.tap()
+        let library: XCUIElement = app.buttons["Photos and videos"]
+        XCTAssertTrue(library.waitForExistence(timeout: 10), app.debugDescription)
+        library.tap()
+        XCTAssertTrue(app.otherElements["composer.photoTile"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(next.isEnabled, "the photo alone answers it")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "answer-photo"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.buttons["Remove Photo.jpg"].firstMatch.tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 3) && !next.isEnabled, "without it nothing answers")
+    }
+
     /// Item 2001, after another coding agent's question card: three questions page in one card ("1 / 3", never wrapped);
     /// a single-select pick is marked and leads to the next question by itself (item 4269), a multi-select one takes
     /// several and lets one go, an own answer is written; the main button is Next until every question has an answer,

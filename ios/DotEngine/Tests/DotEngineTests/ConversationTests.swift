@@ -485,6 +485,23 @@ final class ConversationTests: XCTestCase {
         XCTAssertFalse(quietIds.contains("s:11") || quietIds.contains("n:11"), "\(quietIds)")
     }
 
+    /// Item 4423: the files of an answer stand in the chat as the owner's, without the words the question's line has.
+    func testTheFilesOfAnAnswerAreDrawnAsTheOwners() throws {
+        let photo: JSONValue = .object([
+            "id": .string("att_1"), "name": .string("Label.jpg"), "kind": .string("image"), "size": .int(3),
+        ])
+        let answered: EventRecord = event(
+            11, "steer", ["text": .string("Answer to your question “Which port?”: This one"), "question_id": .string("apr_q"), "files": .array([photo])])
+        let live: ChatProjection = chat(status: "done", [
+            step(10, "Asking.", []), answered,
+            event(14, "run_finished", ["status": .string("done"), "result": .string("Plugged.")]),
+        ], pageEvents: nil)
+        let drawn: TranscriptItem = try XCTUnwrap(conversation(of: live, pending: [], streaming: true, context: .none).first { $0.id == "s:11" })
+        guard case .owner(_, let text, _, let files) = drawn else { return XCTFail("\(drawn)") }
+        XCTAssertEqual(text, "")
+        XCTAssertEqual(files.map(\.name), ["Label.jpg"])
+    }
+
     /// A `show_cards` products card (item 2123) stands where it was shown, after a chart of the same event, live and
     /// from the view's shown events after a cold open; an item with a link that is not https, a bad currency or a
     /// foreign image name is left out or loses the name, and the others are numbered again.

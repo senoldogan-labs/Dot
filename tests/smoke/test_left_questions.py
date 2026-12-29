@@ -328,7 +328,7 @@ async def test_an_answer_that_reaches_a_finishing_run_too_late_carries_the_work_
                 return
             # In the order ``decide`` keeps: the answer is handed over first and the card recorded after, so the late
             # answer must carry the owner's words itself, not read them off the card.
-            await keep_answers(run, status, [*unread, _answer_input(left[0], run, ANSWER, UI_SOURCE, False)])
+            await keep_answers(run, status, [*unread, _answer_input(left[0], run, ANSWER, UI_SOURCE, False, ())])
             await runtime.approvals.resolve(left[0].id, True, UI_SOURCE, ANSWER, None)
 
         monkeypatch.setattr(manager, "_keep_answers", answered_as_it_ends)

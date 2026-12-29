@@ -1131,6 +1131,31 @@ final class OutboxTests: XCTestCase {
         guard case .expired(_, "denied") = outcomes.all[1] else { return XCTFail("already decided on the Mac: \(outcomes.all[1])") }
     }
 
+    /// Item 4423: the files are on the Mac before the answer names them, also when the app was closed in between.
+    func testAnAnswerGoesWithItsFilesAfterAnOfflineRestart() async throws {
+        let link: LinkWatcher = LinkWatcher(initial: .down)
+        let first: Outbox = box(link, mayStartChat: { true })
+        let photo: OutgoingAttachment = OutgoingAttachment(name: "Label.jpg", mediaType: "image/jpeg", data: Data([0xFF, 0xD8, 0xFF]))
+        try await first.enqueue(
+            .answer(approval: "apr_ok", run: "run_1", thread: "thr_1", note: "This port", images: [], uploaded: []), id: newMessageKey(), attachments: [photo])
+        let kept: [OutboxItem] = await first.current
+        XCTAssertEqual(pendingChoice("apr_ok", in: kept), "This port")
+        await first.suspend()
+        let next: Outbox = box(link, mayStartChat: { true })
+        let outcomes: Collected = await collect(next)
+        link.report(.up)
+        await next.start()
+        try await outcomes.wait { $0.count == 1 }
+        guard case .answered(_, "approved") = outcomes.all[0] else { return XCTFail("answered: \(outcomes.all[0])") }
+        XCTAssertEqual(daemon.count("PUT", "/api/attachments/stream"), 1)
+        let sent: FakeDaemon.Seen = try XCTUnwrap(daemon.requests.first { $0.path == "/api/approvals/apr_ok/decision" })
+        let body: [String: JSONValue] = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(sent.body))
+        XCTAssertEqual(body["attachments"], .array([.string("att_1")]))
+        XCTAssertEqual(body["note"], .string("This port"))
+        let images: [String] = (try? FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "outbox-images").path)) ?? []
+        XCTAssertTrue(images.isEmpty, "the phone keeps no copy: \(images)")
+    }
+
     /// Item 4190: the Mac took the answer and its reply was lost, so the next try finds the card closed by this very answer.
     /// A card closed with other words meanwhile was closed by someone else.
     func testAnAnswerWhoseReplyWasLostIsThisPhonesOwn() async throws {

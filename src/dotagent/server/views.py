@@ -854,10 +854,12 @@ class SecretGiven(ApprovalRecord):
 
 
 class DecisionRequest(FrozenModel):
-    """Approve or deny. For a question the run asked, ``note`` carries the answer."""
+    """Approve or deny. For a question the run asked, ``note`` carries the answer and ``attachments`` the files that go
+    with it (item 4423), kept before as a message's are."""
 
     approve: bool
     note: str = Field(default="", max_length=_TEXT_CHARS)
+    attachments: list[str] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
     # With a yes, "don't ask again in this chat" (item 866): the yes holds for the step's kind in its chat.
     remember: bool = False
     # With a yes, a free hand on the site the step is on (item 4371): every step there goes in every chat, until the

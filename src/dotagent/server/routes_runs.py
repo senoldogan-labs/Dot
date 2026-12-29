@@ -842,6 +842,11 @@ async def _decide_approval(
             "a website's login is typed on its card, not sent as a message: save it there, or decline",
             {"approval_id": approval_id},
         )
+    if request.attachments:
+        if not request.approve or request.remember or request.site or request.allow_payment:
+            raise InvalidValueError("files go with the answer to a question alone", {"approval_id": approval_id})
+        files: tuple[StoredAttachment, ...] = await load_attachments(ctx.runtime.workspace, request.attachments)
+        return await ctx.manager.answer_with_files(approval_id, request.by, request.note, files)
     if request.site:
         return await _open_site(ctx, approval_id, request, phone)
     if not (request.approve and request.remember):

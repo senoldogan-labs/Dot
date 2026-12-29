@@ -86,7 +86,7 @@ public func choiceReceipt(_ outcome: OutboxOutcome) -> (id: String, reply: Choic
     case .refused(let sent, _): (item, reply) = (sent, .retry)
     default: return nil
     }
-    guard case .decision(let id, _, _, _, _, _) = item.action else { return nil }
+    guard let id: String = item.action.answers?.approval else { return nil }
     return (id, reply)
 }
 
@@ -97,7 +97,7 @@ public func hasPendingChoice(_ id: String, in outbox: [OutboxItem]) -> Bool { pe
 /// The words of the choice on its way to the Mac for the card `id`, "" for a dismissal; `nil` when none is.
 public func pendingChoice(_ id: String, in outbox: [OutboxItem]) -> String? {
     for item in outbox where item.phase != .failed {
-        if case .decision(let approval, _, _, _, let note, _) = item.action, approval == id { return note }
+        if let answer = item.action.answers, answer.approval == id { return answer.note }
     }
     return nil
 }

@@ -4102,7 +4102,8 @@ class Store:
             " JOIN events ON events.run_id = runs.id JOIN json_each(events.data, '$.files') AS file"
             " WHERE runs.thread_id IN (SELECT thread_id FROM lineage) AND runs.rewound_at IS NULL"
             " AND (events.kind = 'attachments' OR (events.kind = 'steer'"
-            " AND (json_extract(events.data, '$.vouches') IS NULL OR json_type(events.data, '$.owner_text') = 'text')))"
+            " AND (json_extract(events.data, '$.vouches') IS NULL OR json_type(events.data, '$.owner_text') = 'text'"
+            " OR json_type(events.data, '$.question_id') = 'text')))"
             " AND file.type = 'object' AND json_extract(file.value, '$.id') = ? LIMIT 1",
             (run_id, attachment_id),
         )
@@ -7864,7 +7865,9 @@ class Store:
         return record
 
     @_writing
-    async def add_queued_answer(self, asked: RunRecord, question_id: str, answer: str, source: str) -> QueuedMessage:
+    async def add_queued_answer(
+        self, asked: RunRecord, question_id: str, answer: str, source: str, attachments: Sequence[str]
+    ) -> QueuedMessage:
         """Put the owner's ``answer`` to the card ``question_id`` of the run ``asked`` at the end of that run's chat's
         queue (item 1984), with the choices of the run that asked: another run works there now, and the answer starts
         the continuation of the task that asked once that run has ended, as the queue's next message. The card is a
@@ -7875,7 +7878,7 @@ class Store:
             thread_id=asked.thread_id,
             position=position,
             text=answer,
-            attachments=(),
+            attachments=tuple(attachments),
             mode=asked.mode,
             model=asked.model,
             effort=asked.effort,

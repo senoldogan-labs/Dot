@@ -601,8 +601,28 @@ def _dismissed_input(question: ApprovalRecord) -> UserInput:
     )
 
 
+def _answer_files_input(question: ApprovalRecord, files: tuple[StoredAttachment, ...], source: str) -> UserInput:
+    """The files that go with the answer to the ``question`` a run waits on (item 4423): the run has the answer from its
+    call, and reads these before its next step. The words are Dot's, and clear no mark of outside content."""
+    return UserInput(
+        text=f"The user sent these with the answer to your question “{question.summary}”.",
+        files=files,
+        question_id=question.id,
+        vouches=False,
+        said="",
+        answers_question=True,
+        answer=question.note,
+        answered_by=source,
+    )
+
+
 def _answer_input(
-    question: ApprovalRecord, asked: RunRecord, answer: str, source: str, ended_tainted: bool
+    question: ApprovalRecord,
+    asked: RunRecord,
+    answer: str,
+    source: str,
+    ended_tainted: bool,
+    files: tuple[StoredAttachment, ...],
 ) -> UserInput:
     """The owner's ``answer`` to the ``question`` the run ``asked`` left, as the input of the run at work that takes it:
     the run that asked, or the run that goes on with its task (item 2280). The answer to one a run the owner watches
@@ -613,7 +633,7 @@ def _answer_input(
     told: OwnerAnswer = owner_answer(stored_options(question.args), answer)
     return UserInput(
         text=_answer_text(question, answer),
-        files=(),
+        files=files,
         question_id=question.id,
         vouches=vouches,
         taints=ended_tainted and not vouches,
@@ -5014,7 +5034,7 @@ class RunManager:
                         {"message_id": message_id, "thread_id": taken.thread_id, "approval_id": question.id},
                     )
                 try:
-                    await self._hand_answer(handle, question, asked, taken.text, taken.source)
+                    await self._hand_answer(handle, question, asked, taken)
                 except asyncio.QueueShutDown as exc:
                     raise RunConflict("the run is not active", {"run_id": handle.run_id}) from exc
             elif taken.follow_up is None:
@@ -5173,7 +5193,36 @@ class RunManager:
                 )
             # A request cancelled between the store and the delivery must not leave the answer with nobody.
             entered: StopMarks = self._entered_marks()
-            return await uncancelled(self._decide_left(entered, record, approve, source, note, proof))
+            return await uncancelled(self._decide_left(entered, record, approve, source, note, proof, ()))
+
+    async def answer_with_files(
+        self, approval_id: str, source: str, note: str, files: tuple[StoredAttachment, ...]
+    ) -> ApprovalRecord:
+        """Answer a question with ``note`` and the ``files`` that go with it (item 4423). To a question a run left they
+        go wherever its answer goes (:meth:`decide`); a run that waits on its question gets the answer from its call and
+        reads the files before its next step. A run of another process cannot be handed them, so it is refused."""
+        async with self._answering:
+            record: ApprovalRecord = await self._runtime.store.get_approval(approval_id)
+            if record.tool != ASK_USER_TOOL or record.kept_until is not None:
+                raise InvalidValueError("files go with the answer to a question alone", {"approval_id": approval_id})
+            if note.strip() == "":
+                raise InvalidValueError("the answer to the question is empty", {"approval_id": approval_id})
+            if record.status == "left":
+                entered: StopMarks = self._entered_marks()
+                return await uncancelled(self._decide_left(entered, record, True, source, note, None, files))
+            waiting: RunHandle | None = self._handles.get(record.run_id)
+            if waiting is None:
+                raise RunConflict(
+                    "the run that asked works in another process, which takes no files with an answer",
+                    {"approval_id": approval_id, "run_id": record.run_id},
+                )
+            answered: ApprovalRecord = await self._runtime.approvals.resolve(approval_id, True, source, note, None)
+            try:
+                waiting.inbox.put_nowait(_answer_files_input(answered, files, source))
+            except asyncio.QueueShutDown:
+                # Stopped as the answer came: it reads neither, and the files stay in the workspace.
+                log.warning("answer_files_not_read", approval_id=approval_id, run_id=record.run_id)
+            return answered
 
     async def _decide_left(
         self,
@@ -5183,9 +5232,10 @@ class RunManager:
         source: str,
         note: str,
         proof: PaymentProof | None,
+        files: tuple[StoredAttachment, ...],
     ) -> ApprovalRecord:
-        """The answer to the ``left`` card ``record``, as :meth:`decide` says. It runs in a task of its own, so it is
-        given ``entered``, the stops as :meth:`decide` read them (item 3722)."""
+        """The answer to the ``left`` card ``record``, as :meth:`decide` says, with its ``files``. It runs in a task of
+        its own, so it is given ``entered``, the stops as :meth:`decide` read them (item 3722)."""
         with self._entering(entered):
             if record.kept_until is not None:
                 return await self._decide_kept(record, approve, source, note, proof)
@@ -5194,11 +5244,11 @@ class RunManager:
                 carry = partial(self._carry_secret, record, source)
             elif record.severity == SECRET_SEVERITY and source == UI_SOURCE and note.strip():
                 # A code too short to hold, sent in words from the card (item 1073): the owner's answer to the run.
-                carry = partial(self._carry_on, record, source, note.strip())
+                carry = partial(self._carry_on, record, source, note.strip(), files)
             elif approve:
                 if note.strip() == "":
                     raise InvalidValueError("the answer to the question is empty", {"approval_id": record.id})
-                carry = partial(self._carry_on, record, source, note)
+                carry = partial(self._carry_on, record, source, note, files)
             elif record.args.get(MID_RUN_KEY) is True:
                 carry = partial(self._tell_dismissed, record)
             else:
@@ -6398,7 +6448,7 @@ class RunManager:
             # Another task works on the thread now: the answer is the task's that kept the step, so it waits in the
             # thread's queue and starts that task's continuation once the run at work has ended (:meth:`_start_answer`),
             # as the answer to one of its questions does (item 1984); the run that goes on with the task takes it.
-            waiting: QueuedMessage = await self._runtime.store.add_queued_answer(asked, record.id, said, source)
+            waiting: QueuedMessage = await self._runtime.store.add_queued_answer(asked, record.id, said, source, ())
             log.info(
                 "kept_step_handed_back",
                 approval_id=record.id,
@@ -6531,10 +6581,12 @@ class RunManager:
         log.info("question_dismissed", approval_id=question.id, run_id=active.run_id)
         return None
 
-    async def _carry_on(self, question: ApprovalRecord, source: str, answer: str) -> str | None:
-        """Deliver the answer to a question a run left (see :meth:`decide`). A run whose end is being recorded reads
-        nothing more: the answer waits until it has ended and then goes on as one that came after. It returns and raises
-        as :meth:`_carry_kept` does."""
+    async def _carry_on(
+        self, question: ApprovalRecord, source: str, answer: str, files: tuple[StoredAttachment, ...]
+    ) -> str | None:
+        """Deliver the answer to a question a run left (see :meth:`decide`), with its ``files``. A run whose end is
+        being recorded reads nothing more: the answer waits until it has ended and then goes on as one that came after.
+        It returns and raises as :meth:`_carry_kept` does."""
         asked: RunRecord = await self._runtime.store.get_run(question.run_id)
         if question.args.get(HOP_CARD_KEY) is not None and answer.strip().casefold() == HOP_CARD_ALLOW.casefold():
             # "Allow once": the owner's word begins a chain of its own. The run that asked and the run at work in its
@@ -6559,7 +6611,9 @@ class RunManager:
             # waits in the thread's queue and starts the asker's continuation once that run has ended, as its next
             # message, rather than steer a run it was not for. The run that goes on with the asker's task takes it
             # (item 2280): the first of several answers starts it, and the others reach it as it works.
-            waiting: QueuedMessage = await self._runtime.store.add_queued_answer(asked, question.id, answer, source)
+            waiting: QueuedMessage = await self._runtime.store.add_queued_answer(
+                asked, question.id, answer, source, [file.id for file in files]
+            )
             log.info(
                 "question_answered",
                 approval_id=question.id,
@@ -6571,10 +6625,10 @@ class RunManager:
         if active is not None:
             try:
                 tainted: bool = await self._ended_tainted(asked.id)
-                active.inbox.put_nowait(_answer_input(question, asked, answer, source, tainted))
+                active.inbox.put_nowait(_answer_input(question, asked, answer, source, tainted, files))
             except asyncio.QueueShutDown:
                 await active.finished.wait()
-                return await self._carry_on(question, source, answer)
+                return await self._carry_on(question, source, answer, files)
             log.info("question_answered", approval_id=question.id, run_id=active.run_id, delivered="steer")
             return None
         newest: RunRecord = (await self._runtime.store.list_runs(1, asked.thread_id))[0]
@@ -6584,15 +6638,23 @@ class RunManager:
                 "a run of another process is working on this thread; answer the question once it has ended",
                 {"approval_id": question.id, "thread_id": asked.thread_id, "run_id": newest.id},
             )
-        run: RunRecord = await self._launch_answer(question, asked, newest, source, answer, vouches)
+        run: RunRecord = await self._launch_answer(question, asked, newest, source, answer, vouches, files)
         log.info("question_answered", approval_id=question.id, run_id=run.id, delivered="run")
         return None
 
     async def _launch_answer(
-        self, question: ApprovalRecord, asked: RunRecord, newest: RunRecord, source: str, answer: str, vouches: bool
+        self,
+        question: ApprovalRecord,
+        asked: RunRecord,
+        newest: RunRecord,
+        source: str,
+        answer: str,
+        vouches: bool,
+        files: tuple[StoredAttachment, ...],
     ) -> RunRecord:
-        """Start the continuation of the run ``asked`` with the owner's ``answer`` to its ``question``, as a new run on
-        its thread, whose newest run is ``newest``: with the goal of the run that asked and its choices."""
+        """Start the continuation of the run ``asked`` with the owner's ``answer`` and its ``files`` to its
+        ``question``, as a new run on its thread, whose newest run is ``newest``: with the goal of the run that asked
+        and its choices."""
         text: str = _answer_text(question, answer)
         still: list[ApprovalRecord] = [
             left for left in await self._runtime.store.list_left_questions(asked.id) if left.tool == ASK_USER_TOOL
@@ -6616,7 +6678,7 @@ class RunManager:
             # as the run a kept step's answer starts does (item 482).
             RunOpening(
                 text=opening,
-                files=(),
+                files=files,
                 resumed=None,
                 once=asked.once,
                 carried=() if vouches else tuple(dict.fromkeys((asked.id, newest.id))),
@@ -6644,7 +6706,7 @@ class RunManager:
             and not await self._takes_answers_of(active, asked)
         ):
             # Another task works on the thread now: the task that asked goes on once it has ended (item 1984).
-            waiting: QueuedMessage = await self._runtime.store.add_queued_answer(asked, record.id, "", source)
+            waiting: QueuedMessage = await self._runtime.store.add_queued_answer(asked, record.id, "", source, ())
             log.info("secret_handed_back", approval_id=record.id, delivered="queue", message_id=waiting.id)
             return asked.thread_id
         if active is not None:
@@ -6748,7 +6810,8 @@ class RunManager:
             run = await self._launch_kept(card, asked, newest, message.source, message.text)
         else:
             vouches: bool = not can_ask_user(asked.source, asked.parent_run_id, asked.approvals)
-            run = await self._launch_answer(card, asked, newest, message.source, message.text, vouches)
+            files: tuple[StoredAttachment, ...] = await self._answer_files(message)
+            run = await self._launch_answer(card, asked, newest, message.source, message.text, vouches, files)
         # The run has started: a fault while the others are handed to it leaves them in the queue, where Send now or
         # the queue's next turn reaches them, and never reads as the run not started, which would start it again.
         try:
@@ -6778,20 +6841,25 @@ class RunManager:
             return await self._root_of(card.run_id)
         return await self._runtime.store.get_run(card.run_id)
 
+    async def _answer_files(self, message: QueuedMessage) -> tuple[StoredAttachment, ...]:
+        """The files of an answer that waited in the queue (item 4423)."""
+        return await load_attachments(self._runtime.workspace, message.attachments)
+
     async def _hand_answer(
-        self, handle: RunHandle, card: ApprovalRecord, asked: RunRecord, text: str, source: str
+        self, handle: RunHandle, card: ApprovalRecord, asked: RunRecord, message: QueuedMessage
     ) -> None:
         """Give the run at work ``handle``, which takes the answers of ``asked`` (:meth:`_takes_answers_of`), the
-        owner's answer ``text`` to ``card`` that waited in the queue: as the answer to a question of ``asked`` (item
+        owner's answer ``message`` to ``card`` that waited in the queue: as the answer to a question of ``asked`` (item
         2280), or as Dot's words of a step kept for them (:meth:`_hand_kept`), each with what it does to trust when it
         is given to the run at work at once. Raises :class:`asyncio.QueueShutDown` when the run reads nothing more."""
         if card.severity == SECRET_SEVERITY and card.status == "approved":
-            await self._hand_secret(handle, card, source)
+            await self._hand_secret(handle, card, message.source)
         elif card.kept_until is not None:
-            self._hand_kept(handle, card, text, source, await self._ended_tainted(asked.id))
+            self._hand_kept(handle, card, message.text, message.source, await self._ended_tainted(asked.id))
         else:
+            files: tuple[StoredAttachment, ...] = await self._answer_files(message)
             tainted: bool = await self._ended_tainted(asked.id)
-            handle.inbox.put_nowait(_answer_input(card, asked, text, source, tainted))
+            handle.inbox.put_nowait(_answer_input(card, asked, message.text, message.source, tainted, files))
 
     async def _hand_queued_answers(self, run: RunRecord, asked: RunRecord, started_by: str) -> None:
         """Hand the run ``run``, which a queued answer (``started_by``) to a card of the task of ``asked`` started, the
@@ -6815,7 +6883,7 @@ class RunManager:
                 log.info("queued_answer_not_handed", run_id=run.id, message_id=message.id, error=exc.message)
                 continue
             try:
-                await self._hand_answer(handle, card, asked, taken.text, taken.source)
+                await self._hand_answer(handle, card, asked, taken)
             except asyncio.QueueShutDown:
                 await store.put_back_queued(taken)
                 return
@@ -9424,7 +9492,7 @@ class RunManager:
             log.warning("late_answer_dropped", approval_id=question_id, reason="its card or run is gone")
             return
         waiting: QueuedMessage = await self._runtime.store.add_queued_answer(
-            asked, card.id, sent.answer, sent.answered_by
+            asked, card.id, sent.answer, sent.answered_by, [file.id for file in sent.files]
         )
         await self._queue_changed(asked.thread_id, None, None, None)
         log.warning("late_answer_queued", run_id=asked.id, approval_id=card.id, message_id=waiting.id)
