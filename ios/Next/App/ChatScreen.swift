@@ -1370,6 +1370,8 @@ struct ChatScreen: View {
     /// Bring the originating turn into the transcript, reading older pages through the existing history path.
     private func focusGallery(_ item: GalleryItem) async {
         defer { if galleryFocus == item { galleryFocus = nil } }
+        // Find in chat closes: as the chat came back its bar took the keyboard, which covered the message (item 4410).
+        finding = nil
         if let engine = model.engine {
             while !Task.isCancelled, let held = await engine.store.chat(thread), held.hasEarlier,
                 !held.heldRuns.contains(where: { $0.id == item.runId })
