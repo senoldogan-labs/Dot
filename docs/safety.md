@@ -1067,7 +1067,7 @@ checks hold for such a run, and neither asks you:
     rules on names and lengths and masked from that moment, first under the message's own id, where no chat's commands
     reach it, and from when a run reads the message in that run's chat, for 24 hours from then. The message, its queue
     and the chat's history carry the name, the run is told the name, and a message read later than a day after it was
-    written says that the value is gone.
+    written says that the value is gone. A secret taken off a message before it is sent waits out its 24 hours there.
   - **How short a value is masked.** A value a card holds is masked wherever it stands from 4 characters on in command
     output, tool results, events and streamed text (item 3782). A value a password manager or Dot's vault filled into a
     page, and a card's value in log lines, notes and approval summaries, is masked wherever it stands from 8 characters

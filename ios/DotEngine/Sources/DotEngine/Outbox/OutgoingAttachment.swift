@@ -48,6 +48,10 @@ public struct OutgoingAttachment: Codable, Sendable, Equatable {
         return String(decoding: id, as: UTF8.self)
     }
 
+    /// The size the Mac tells of an attachment of this type and byte count: a secret has none there, as what is counted
+    /// here is its id.
+    public static func sizeOnMac(mediaType: String, byteCount: Int) -> Int { mediaType == secretType ? 0 : byteCount }
+
     private static let secretType: String = "application/x-dot-secret"
 
     /// The same attachment kept in the outbox's folder as ``fileName``.

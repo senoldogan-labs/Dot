@@ -242,9 +242,9 @@ extension AppModel {
 
     /// A rewound message's files not already in a draft's manifest, by name and size, each held file standing for
     /// one of the message's (item 3578, as `rewindFilesNotInBox` counts the composer's picks).
-    private func missingRewindFiles(_ cut: RewindView, in held: PhoneDraft) -> [AttachedFile] {
+    func missingRewindFiles(_ cut: RewindView, in held: PhoneDraft) -> [AttachedFile] {
         var counts: [String: Int] = [:]
-        for file in held.files { counts["\(file.name)\u{1}\(file.count)", default: 0] += 1 }
+        for file in held.files { counts["\(file.name)\u{1}\(OutgoingAttachment.sizeOnMac(mediaType: file.type, byteCount: file.count))", default: 0] += 1 }
         var missing: [AttachedFile] = []
         for file in cut.files {
             let key: String = "\(file.name)\u{1}\(file.size)"

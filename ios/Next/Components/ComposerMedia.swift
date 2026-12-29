@@ -272,8 +272,9 @@ func rewoundFiles(
 func rewindFilesNotInBox(_ files: [AttachedFile], box: [ComposerAttachment]) -> [AttachedFile] {
     var held: [String: Int] = [:]
     for pick in box {
-        // The Mac tells a secret with no size (item 4421).
-        if let outgoing = pick.outgoing { held["\(outgoing.name)\u{1}\(outgoing.secretId == nil ? outgoing.byteCount : 0)", default: 0] += 1 }
+        if let outgoing = pick.outgoing {
+            held["\(outgoing.name)\u{1}\(OutgoingAttachment.sizeOnMac(mediaType: outgoing.mediaType, byteCount: outgoing.byteCount))", default: 0] += 1
+        }
     }
     return files.filter { file in
         let key: String = "\(file.name)\u{1}\(file.size)"

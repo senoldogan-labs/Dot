@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from PIL import Image
 from pytest import MonkeyPatch
 
-from dotagent.agent.attachments import attachment_summary, store_attachment
+from dotagent.agent.attachments import attachment_summary, store_attachment, store_secret
 from dotagent.core.errors import InvalidValueError, NotFoundError
 from dotagent.core.images import JpegPreview
 from dotagent.llm.types import ImageData
@@ -499,5 +499,28 @@ async def test_both_files_of_a_patch_stand_in_the_gallery(tmp_path: Path) -> Non
         assert {Path(record.path).name for record in records} == {"patch-one.txt", "patch-two.txt", "patch-legacy.txt"}
         page = await Gallery(store, workspace).list_gallery(ours.thread_id)
         assert {item.name for item in page.items} == {"patch-one.txt", "patch-two.txt", "patch-legacy.txt"}
+    finally:
+        await store.close()
+
+
+async def test_a_secret_is_no_file_of_its_chat(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    """Item 4421: a chat whose only attachment is a secret has no files, rather than files that are gone."""
+    monkeypatch.setenv("DOT_HOME", str(tmp_path / "home"))
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        run = await _run(store, "Deploy")
+        secret = store_secret(workspace, "DEPLOY_KEY", "made-up-4421-value")
+        await store.add_event(run.id, "attachments", {"files": attachment_summary([secret])})
+        assert (await Gallery(store, workspace).list_gallery(run.thread_id)).items == ()
+        assert await store.search_chat_files(["deploy_key"], 10) == []
+
+        note = store_attachment(workspace, "deploy_key.txt", "text/plain", b"where it is kept")
+        await store.add_event(run.id, "attachments", {"files": attachment_summary([secret, note])})
+        assert [item.name for item in (await Gallery(store, workspace).list_gallery(run.thread_id)).items] == [
+            note.name
+        ]
+        assert [hit.attachment_id for hit in await store.search_chat_files(["deploy_key"], 10)] == [note.id]
     finally:
         await store.close()

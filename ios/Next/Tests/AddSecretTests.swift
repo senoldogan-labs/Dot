@@ -43,9 +43,17 @@ final class AddSecretTests: XCTestCase {
     }
 
     func testARewoundSecretInTheBoxIsNotPutBackTwice() throws {
-        let file = AttachedFile(id: "att_1_ab", name: "API_KEY", kind: "secret", size: 0)
+        let cut: RewindView = try JSONDecoder().decode(
+            RewindView.self,
+            from: Data(#"{"thread_id":"t1","back_to":null,"text":"","files":[{"id":"att_1_ab","name":"API_KEY","kind":"secret","size":0}],"reverted":[],"left":[]}"#.utf8))
+        let file: AttachedFile = try XCTUnwrap(cut.files.first)
         let chip: ComposerAttachment = try XCTUnwrap(.restored(OutgoingAttachment(secret: file.name, id: file.id)))
         XCTAssertTrue(rewindFilesNotInBox([file], box: [chip]).isEmpty)
         XCTAssertEqual(rewindFilesNotInBox([file], box: []), [file])
+
+        let sent: OutgoingAttachment = try XCTUnwrap(chip.outgoing)
+        let kept = PhoneDraft(files: [PhoneDraft.File(id: chip.id, name: sent.name, type: sent.mediaType, count: sent.byteCount, streamed: false)])
+        XCTAssertTrue(AppModel().missingRewindFiles(cut, in: kept).isEmpty, "a draft that holds the secret has it back already")
+        XCTAssertEqual(AppModel().missingRewindFiles(cut, in: PhoneDraft()), cut.files)
     }
 }

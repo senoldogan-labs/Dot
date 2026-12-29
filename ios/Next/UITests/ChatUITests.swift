@@ -291,8 +291,8 @@ final class ChatUITests: XCTestCase {
         secret.tap()
         let value: XCUIElement = app.secureTextFields["secret.value"]
         XCTAssertTrue(value.waitForExistence(timeout: 10), app.debugDescription)
-        let add: XCUIElement = app.buttons["secret.add"]
-        XCTAssertFalse(add.isEnabled, "nothing to add yet")
+        let done: XCUIElement = app.buttons["secret.add"]
+        XCTAssertFalse(done.isEnabled, "nothing to add yet")
         value.tap()
         value.typeText("sk-ant-made-up-4421")
         XCTAssertEqual(app.textFields["secret.name"].value as? String, "ANTHROPIC_API_KEY", "a key of a known shape names itself")
@@ -300,7 +300,7 @@ final class ChatUITests: XCTestCase {
         shot.name = "add-secret"
         shot.lifetime = .keepAlways
         add(shot)
-        add.tap()
+        done.tap()
         XCTAssertTrue(app.staticTexts["ANTHROPIC_API_KEY"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(value.exists, "the sheet closed")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "made-up-4421")).firstMatch.exists)
