@@ -1883,8 +1883,7 @@ struct ChatScreen: View {
                     model.forgetLoop(in: thread)
                     model.keepSentFiles(key, sentFiles)
                     // Only what was sent goes: words typed since, and files attached since, are the owner's still.
-                    model.sentDraft(sentWords, quote: nil, files: sentFiles, in: thread)
-                    guard loadedDraft == thread else { return }
+                    guard takesSent(from: thread, sentWords, quote: nil, files: sentFiles) else { return }
                     if composer.text == sentWords { composer.text = "" }
                     let gone: Set<UUID> = Set(sentFiles.map(\.id))
                     attachments.removeAll { gone.contains($0.id) }
@@ -1920,8 +1919,7 @@ struct ChatScreen: View {
                     planFirst = false
                     once = nil
                 }
-                model.sentDraft(sentWords, quote: sentQuote, files: sentFiles, in: thread)
-                guard loadedDraft == thread else { return }
+                guard takesSent(from: thread, sentWords, quote: sentQuote, files: sentFiles) else { return }
                 if composer.text == sentWords { composer.text = "" }
                 if quoted == sentQuote { quoted = nil }
                 let ids = Set(sentFiles.map(\.id))
@@ -1929,6 +1927,16 @@ struct ChatScreen: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
         }
+    }
+
+    /// Takes what was sent out of the draft of the chat it was sent in, `sent`, and says whether the box still shows that
+    /// chat. A new chat may have got its own name from the Mac meanwhile: the draft and the box go by that name then, and
+    /// looked up by the old one the message stayed in both (item 4415).
+    private func takesSent(from sent: String, _ words: String, quote: String?, files: [ComposerAttachment]) -> Bool {
+        let named: String = model.startedChats[sent] ?? sent
+        let shown: Bool = loadedDraft == sent || loadedDraft == named
+        model.sentDraft(words, quote: quote, files: files, in: shown ? loadedDraft ?? sent : sent)
+        return shown
     }
 
     /// What the pickers offer (PLAN §22): the daemon's skills, agents, teams and accounts, every other chat by its title
