@@ -376,6 +376,8 @@ struct ChatScreen: View {
     @State private var findIndex: Int = 0
     /// The find of the home search this chat opened at, until its message is scrolled to or said missing.
     @State private var findAt: ChatFind?
+    /// The search's find was opened here: the chat coming back from its profile does not open it again (item 4410).
+    @State private var findTaken: Bool = false
     /// The block the home search found, ringed for a moment (2.4 s as the web's find ring).
     @State private var findGlow: String?
     /// How far a drag to the left slides the rows to show when each message was written (item 2450).
@@ -1162,8 +1164,9 @@ struct ChatScreen: View {
         }
         .task(id: thread) {
             // Opened from a find of the search: Find in chat on a message's words, or at a file's message.
-            guard let find else { return }
+            guard let find, !findTaken else { return }
             do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            findTaken = true
             findIndex = 0
             if find.file != nil {
                 pinned = false
@@ -1370,7 +1373,7 @@ struct ChatScreen: View {
     /// Bring the originating turn into the transcript, reading older pages through the existing history path.
     private func focusGallery(_ item: GalleryItem) async {
         defer { if galleryFocus == item { galleryFocus = nil } }
-        // Find in chat closes: as the chat came back its bar took the keyboard, which covered the message (item 4410).
+        // Find in chat closes: its bar takes the keyboard as the chat comes back, which covers the message (item 4410).
         finding = nil
         if let engine = model.engine {
             while !Task.isCancelled, let held = await engine.store.chat(thread), held.hasEarlier,

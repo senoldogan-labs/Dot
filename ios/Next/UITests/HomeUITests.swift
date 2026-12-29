@@ -110,6 +110,7 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the chat is back, the profile gone")
         let shown: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: answer)
         XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 10), .completed, "the message that carries the file is on screen")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the search's find is not opened again over it")
     }
 
     /// Item 3648: each root stands as it was left: the open page of Settings, and the search of Chats. A tap on Settings
