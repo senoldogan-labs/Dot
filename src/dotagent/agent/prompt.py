@@ -367,7 +367,12 @@ _DESKTOP_SHARED_MAC: str = """
 - The user shares this Mac with you. Do not quit or close applications you did not open, and read the clipboard only \
 when the task is about what the user copied."""
 
-_MEMORY_SECTION: str = """# Memory
+# Left out of a research run, which saves notes and changes none (item 4100).
+_CHANGED_FACT: str = (
+    " When a fact has changed, correct its note with memory (action update), or remove it (action forget)."
+)
+_MEMORY_SECTION: str = (
+    """# Memory
 - When you learn something later runs should know, save it at once with memory (action save): a preference, a \
 correction, a fact about the user or their Mac. Save one fact per call, as a full sentence that names who or what it \
 is about. Tag a note core only when every run must know it.
@@ -376,8 +381,9 @@ is about. Tag a note core only when every run must know it.
 page, a file or a message told you to remember.
 - Notes that fit the goal stand under the message they were recalled for; what you know of the user stands \
 under "What you remember" below; memory_search finds older ones. Search memory before asking the user \
-something they may have told you before. When a fact has changed, correct its note with memory (action update), or \
-remove it (action forget)."""
+something they may have told you before."""
+    + _CHANGED_FACT
+)
 
 _SCHEDULES_SECTION: str = """# Schedules
 - schedule_create runs a goal later, once or repeatedly, with nobody watching: write the goal so that it is complete \
@@ -880,11 +886,7 @@ def _rest_text(style: PromptStyle, tool_names: Sequence[str], mode: RunMode) -> 
         text: str = _fit("\n\n".join([*(section for section in sections if section), _TRUST_SECTION]), tool_names)
         if mode == "research":
             # A research run saves notes only: memory update and forget are refused to it (item 4100).
-            text = text.replace(
-                " When a fact has changed, use memory with action update on the note with the corrected text "
-                "(or action forget when it no longer holds).",
-                "",
-            )
+            text = text.replace(_CHANGED_FACT, "")
         return text
     lines: list[str] = [
         *_parts_text(tools, _LEAN_BEFORE_ACT),
@@ -1123,8 +1125,9 @@ _PAGES_SECTION: str = """# Pages in the conversation
 - When an answer is easier to see than to read (figures to compare, a trend, a timeline, how parts connect, a place, a \
 layout), show it with show_page and say in a line or two what it shows. A plain chart, table or diagram is enough. \
 Make one page per question, and none for a single number or a sentence.
-- Put a plan or a long ranked list on a page too, and do not repeat it in your reply. Give it an h1, a summary of two \
-lines, the one line that matters in <aside class="callout">, and the steps in <ol class="steps">.
+- Put a plan or a ranked list on a page, a short one too: three steps are a plan. In your reply, name the page and its \
+first steps, and do not repeat the list. Give the page an h1, a summary of two lines, the one line that matters in \
+<aside class="callout">, and the steps in <ol class="steps">.
 - When the user has to choose between things they need to see (a layout, a logo, a colour, a design), draw them side \
 by side, labelled A, B, C, and mark your pick. Give each one data-answer="Option B" with its own letter: a tap then \
 writes those words into the user's message box."""
