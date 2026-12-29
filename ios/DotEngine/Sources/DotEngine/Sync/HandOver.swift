@@ -46,17 +46,67 @@ struct HandOverHead: Equatable {
     let name: String?
     let ended: String?
 
+    /// Read by hand, not with a `Regex`: one took up to 1.6 ms a call, and a chat with 55 helpers opened a fifth slower.
     init?(_ text: String) {
         // A note on the plan's step may stand on the line before the head.
         for line in text.split(separator: "\n", maxSplits: 2).prefix(2) {
-            if let head = line.wholeMatch(of: /Delegated run (\S+) on \S+ (?:ended as (.+) after \d+ steps\.|keeps working in the background\.)/) {
-                (run, name, ended) = (String(head.1), nil, head.2.map(String.init))
-                return
+            guard let head = HandOverHead(line: line.prefix(HandOverHead.longest)) else { continue }
+            self = head
+            return
+        }
+        return nil
+    }
+
+    /// No head is longer: a name, a run's id and a few words of how it ended.
+    private static let longest: Int = 600
+
+    private init(run: Substring, name: Substring?, ended: Substring?) {
+        (self.run, self.name, self.ended) = (String(run), name.map(String.init), ended.map(String.init))
+    }
+
+    private init?(line: Substring) {
+        let plain: String = "Delegated run "
+        if line.hasPrefix(plain) {
+            // "Delegated run <id> on <model> ended as done after 41 steps."
+            let words: [Substring] = line.dropFirst(plain.count).split(separator: " ", maxSplits: 3, omittingEmptySubsequences: false)
+            guard words.count == 4, words[1] == "on" else { return nil }
+            if words[3] == "keeps working in the background." {
+                self.init(run: words[0], name: nil, ended: nil)
+            } else if let ended = HandOverHead.ended(words[3]) {
+                self.init(run: words[0], name: nil, ended: ended)
+            } else {
+                return nil
             }
-            if let head = line.prefixMatch(of: /(.+?) \(run (\S+)\) (?:ended as (.+) after \d+ steps\.|started on its part|is still working on its part)/) {
-                (run, name, ended) = (String(head.2), String(head.1), head.3.map(String.init))
-                return
+            return
+        }
+        // "Research Desk (run <id>) ended as done after 12 steps."
+        guard let open = line.range(of: " (run "), open.lowerBound > line.startIndex,
+            let close = line[open.upperBound...].firstIndex(of: ")")
+        else { return nil }
+        let run: Substring = line[open.upperBound..<close]
+        let said: Substring = line[close...].dropFirst(2)
+        guard !run.isEmpty, !run.contains(" ") else { return nil }
+        if said.hasPrefix("started on its part") || said.hasPrefix("is still working on its part") {
+            self.init(run: run, name: line[..<open.lowerBound], ended: nil)
+        } else if let ended = HandOverHead.ended(said) {
+            self.init(run: run, name: line[..<open.lowerBound], ended: ended)
+        } else {
+            return nil
+        }
+    }
+
+    /// How a run ended, of "ended as <how> after <n> steps."; `nil` for other words. How it ended may hold "after" itself.
+    private static func ended(_ said: Substring) -> Substring? {
+        let opens: String = "ended as "
+        guard said.hasPrefix(opens) else { return nil }
+        let rest: Substring = said.dropFirst(opens.count)
+        var within: Range<Substring.Index> = rest.startIndex..<rest.endIndex
+        while let after = rest.range(of: " after ", options: .backwards, range: within) {
+            let count: Substring = rest[after.upperBound...].prefix { $0.isNumber }
+            if !count.isEmpty, rest[count.endIndex...].hasPrefix(" steps."), after.lowerBound > rest.startIndex {
+                return rest[..<after.lowerBound]
             }
+            within = rest.startIndex..<after.lowerBound
         }
         return nil
     }
@@ -75,10 +125,9 @@ struct HandOverHead: Equatable {
 /// What Dot says in a helper's place when it brought nothing back.
 private let emptyReports: Set<String> = ["(the run reported nothing)", "(it replied nothing)"]
 
-/// How the work `entry` handed over stands. `helper` is its run in the chat's view, where that has it; `runOver`, whether
-/// the run that asked has ended, which then waits for nothing. Pure.
-func handOver(_ entry: ToolEntry, ask: HandOverAsk, helper: HelperView?, runOver: Bool) -> HandOver {
-    let head: HandOverHead? = HandOverHead(entry.output)
+/// How the work `entry` handed over stands. `head` is the head of what it brought back, `helper` its run in the chat's
+/// view, where that has it; `runOver`, whether the run that asked has ended, which then waits for nothing. Pure.
+func handOver(_ entry: ToolEntry, head: HandOverHead?, ask: HandOverAsk, helper: HelperView?, runOver: Bool) -> HandOver {
     // A coding CLI's own helper has no run of Dot's: its call is its work, and its result its words.
     let foreign: Bool = !handoffTools.contains(entry.tool)
     let said: HelperPhase? =
@@ -102,16 +151,16 @@ func handOver(_ entry: ToolEntry, ask: HandOverAsk, helper: HelperView?, runOver
 /// what. Pure.
 func withHandOvers(_ rows: [Built], asks: [String: HandOverAsk], helpers: [HelperView], runOver: Bool) -> [Built] {
     guard !asks.isEmpty else { return rows }
-    let calls: [(at: Int, entry: ToolEntry, ask: HandOverAsk)] = rows.indices.compactMap { at in
+    let calls: [(at: Int, entry: ToolEntry, ask: HandOverAsk, head: HandOverHead?)] = rows.indices.compactMap { at in
         guard case .tool(let entry) = rows[at].item, entry.state != .steered, let ask = asks[entry.id] else { return nil }
-        return (at, entry, ask)
+        return (at, entry, ask, HandOverHead(entry.output))
     }
-    let named: Set<String> = Set(calls.compactMap { HandOverHead($0.entry.output)?.run })
+    let named: Set<String> = Set(calls.compactMap { $0.head?.run })
     var free: [HelperView] = helpers.filter { !named.contains($0.runId) }.sorted { $0.startedAt < $1.startedAt }
     var told: [Built] = rows
-    for (at, entry, ask) in calls {
+    for (at, entry, ask, head) in calls {
         let helper: HelperView?
-        if let run: String = HandOverHead(entry.output)?.run {
+        if let run: String = head?.run {
             helper = helpers.first { $0.runId == run }
         } else if entry.state == .running {
             let fitting: [HelperView] = free.filter { ask.fits($0, since: entry.startedAt) }
@@ -120,7 +169,7 @@ func withHandOvers(_ rows: [Built], asks: [String: HandOverAsk], helpers: [Helpe
         } else {
             helper = nil
         }
-        told[at].item = .tool(entry.handing(handOver(entry, ask: ask, helper: helper, runOver: runOver)))
+        told[at].item = .tool(entry.handing(handOver(entry, head: head, ask: ask, helper: helper, runOver: runOver)))
     }
     return told
 }

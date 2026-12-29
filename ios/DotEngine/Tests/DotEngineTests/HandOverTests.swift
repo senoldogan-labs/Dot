@@ -75,6 +75,20 @@ final class HandOverTests: XCTestCase {
             HandOver(name: nil, job: "Check the free slots", run: "run_h1", phase: nil, startedAt: nil, endedAt: nil, report: ""))
     }
 
+    /// The heads as the Mac writes them, read without a pattern: how it ended may hold brackets and an "after" of its own.
+    func testTheHeadOfWhatCameBackIsReadAsTheMacWritesIt() {
+        func read(_ text: String) -> [String?]? { HandOverHead(text).map { [$0.run, $0.name, $0.ended] } }
+        XCTAssertEqual(read(released), ["run_h1", nil, nil])
+        XCTAssertEqual(read("Delegated run run_h2 on claude_code:opus ended as done after 41 steps.\nThe report."), ["run_h2", nil, "done"])
+        XCTAssertEqual(read("Plan step 2 is closed.\nResearch Desk (run run_h3) ended as failed after 2 steps. Its report:"), ["run_h3", "Research Desk", "failed"])
+        let unsure: String = "not verified (its work may stand: look after 3 acts before you send it again)"
+        XCTAssertEqual(read("Scout (run run_h4) ended as \(unsure) after 12 steps."), ["run_h4", "Scout", unsure])
+        XCTAssertEqual(read("Scout (run run_h5) is still working on its part."), ["run_h5", "Scout", nil])
+        for other in ["", "started run_h6", "Scout (run run_h7) said hello", "Delegated run run_h8 was refused", " (run run_h9) started on its part"] {
+            XCTAssertNil(read(other), other)
+        }
+    }
+
     func testABotAskedIsNamedAndItsReportStandsWithoutDotsNote() {
         let part: [String: String] = ["agent": "scout", "message": "Read the three reviews"]
         let sent: String = "Scout (run run_h1) started on its part and works at the same time as the other agents. Its reply will reach this chat."
