@@ -137,12 +137,19 @@ class _Mouse:
         self.events.append("up")
 
 
+class _MousePage:
+    """A page that is only its mouse; who watches a page is kept by the page itself, so it is no plain namespace."""
+
+    def __init__(self, mouse: _Mouse) -> None:
+        self.mouse = mouse
+
+
 async def test_a_press_travels_to_its_pixel_over_eight_to_twelve_points(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pointer, "_BETWEEN_S", (0.0, 0.0))
     random.seed(4071)
     for _ in range(100):
         mouse = _Mouse()
-        await pointer.press_at(cast(Any, SimpleNamespace(mouse=mouse)), 200.0, 320.0)
+        await pointer.press_at(cast(Any, _MousePage(mouse)), 200.0, 320.0)
 
         assert 8 <= len(mouse.moves) <= 12
         assert mouse.moves[-1] == (200.0, 320.0)
@@ -157,7 +164,7 @@ async def test_a_drag_holds_the_button_while_it_travels(monkeypatch: pytest.Monk
     monkeypatch.setattr(pointer, "_BETWEEN_S", (0.0, 0.0))
     mouse = _Mouse()
 
-    await pointer.drag(cast(Any, SimpleNamespace(mouse=mouse)), (50.0, 60.0), (250.0, 60.0))
+    await pointer.drag(cast(Any, _MousePage(mouse)), (50.0, 60.0), (250.0, 60.0))
 
     down: int = mouse.events.index("down")
     assert mouse.moves[down - 1] == (50.0, 60.0)
