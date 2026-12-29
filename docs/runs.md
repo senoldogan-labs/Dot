@@ -92,8 +92,8 @@ and their step's end makes them the message when it calls nothing, or nothing bu
 Nothing is said that the run is not doing: while it writes a message the line is not there.
 
 A step that waits on something is said on a quiet line of its own in the line's place (item 1909): the terminal's mark,
-“Waiting · pull request #554 is merged”, **Details**, which opens what it waits on under the line, and **Stop**, which ends
-the wait and not the run (item 4413). Neither line stops the run (item 2982, the owner's decision of 2026-12-09: the composer's send is the run's **Stop** while the run works and the
+“Waiting · pull request #554 is merged”, **Details**, which opens what it waits on under the line, and **Stop** on a
+`wait_until`, which ends the wait and not the run (item 4413). Neither line stops the run (item 2982, the owner's decision of 2026-12-09: the composer's send is the run's **Stop** while the run works and the
 box is empty, and the Send again as soon as there are words, which steer the run; `/stop` stops the run from the box
 too). Once the run is over, **Show all** and **Hide successful** fold its steps under “Worked for 2m 14s”, how long it
 took, pressed to show the steps and again to fold them back (items 1904 and 2662); **Hide all** draws that line only

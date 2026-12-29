@@ -897,12 +897,13 @@ itself. A step's own words stand when they
 say what it waits on; a generic line such as "Working" is ignored and what the wait checks names it — the command,
 address or file, cut to 90 characters from the middle — or **Waiting for a condition** when it names none (item 3559).
 **Details**, or a tap on the line, opens a card for each thing under it, hung from the line: its name, that it runs and
-for how long, and its command in colour, with **Show more** past four lines; **Hide** folds them back. **Stop** closes the
-background commands and ends a `wait_until` at work, whose task goes on (item 2754); of several things each card has a
-Stop of its own. A Stop the Mac refused says why under the line. The mark, the words, Details and Stop stand centred on
-one row at usual text sizes (item 3559); at accessibility text sizes the words wrap in full, with Details and Stop on a
-row beneath them. When the cards open, the chat scrolls its end above the composer and what floats over it, so the last
-of them stays clear of both at every text size (item 3569).
+for how long, and its command in colour, with **Show more** past four lines; **Hide** folds them back. **Stop** closes
+the background commands and ends a `wait_until` at work, whose task goes on (item 2754); of several things each card has
+a Stop of its own. A Stop the Mac refused says why under the line. The mark, the words, Details and Stop stand centred
+on one row at usual text sizes (item 3559); at accessibility text sizes one thing's words wrap in full, and several
+stand on at most four lines, each name cut to 60 characters, with Details and Stop on a row beneath them. When the cards
+open, the chat scrolls its end above the composer and what floats over it, so the last of them stays clear of both at
+every text size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot (item 3009, [Runs](runs.md)): the character at
 64 pt, standing 28 pt lower so its whole animation shows clear of the status bar and the Dynamic Island (the **Size**

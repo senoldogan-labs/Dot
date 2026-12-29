@@ -679,7 +679,7 @@ async def test_a_run_that_started_first_is_left_to_tell_the_end_at_its_first_ste
 async def test_the_chats_view_names_a_command_by_its_models_words_beside_the_command(login_env: dict[str, str]) -> None:
     """Item 4413: the chat's line says "Waiting · Build the site", not the command; one with no words goes by itself."""
     opened: ScriptedTurn = ScriptedTurn(text="", calls=(_titled(_LONG, " Build\n the site "), _titled("sleep 29", "")))
-    async with _served(login_env, ScriptedProvider(_PROVIDER, [opened, _FINISH])) as (_runtime, manager, address):
+    async with _served(login_env, ScriptedProvider(_PROVIDER, [opened, _FINISH])) as (runtime, manager, address):
         run: RunRecord = await _start(manager)
         assert (await _ended(manager, run.id)).status == "done"
         async with httpx.AsyncClient(base_url=address, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
@@ -689,6 +689,13 @@ async def test_the_chats_view_names_a_command_by_its_models_words_beside_the_com
                 (one["kind"], one["title"], one["command"]) for one in view.json()["background"]
             ]
             assert sorted(named) == [("command", "Build the site", _LONG), ("command", "sleep 29", "sleep 29")]
+            # The page is sent the words and the command as the log may hold them, a secret masked, not as they ran.
+            for session in runtime.terminals.sessions(run.thread_id):
+                session.title, session.shown = "", "masked"
+            again: httpx.Response = await client.get(f"/api/threads/{run.thread_id}/view")
+            assert {(one["title"], one["command"]) for one in again.json()["background"]} == {("masked", "masked")}
+            listed: httpx.Response = await client.get(f"/api/threads/{run.thread_id}/terminals")
+            assert {one["command"] for one in listed.json()} == {"masked"}
 
 
 async def test_a_chats_sessions_are_listed_and_one_stopped_by_hand_tells_nothing(login_env: dict[str, str]) -> None:

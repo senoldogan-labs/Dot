@@ -76,7 +76,8 @@ struct WaitingLine: View {
     @State private var revealedAtStart: Bool = false
     /// The things whose Stop the owner pressed; one leaves the line when the Mac says it ended.
     @State private var stopping: Set<String> = []
-    @State private var failure: String?
+    /// Why the Mac refused to stop a thing (its id), said while that thing is still waited on.
+    @State private var refused: (item: String, words: String)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
@@ -107,16 +108,14 @@ struct WaitingLine: View {
                 .padding(.bottom, Space.xs)
                 .transition(.opacity)
             }
-            if let failure {
-                Text(failure).textRole(.footnote).foregroundStyle(Tone.failure)
+            if let refused, items.contains(where: { $0.id == refused.item }) {
+                Text(refused.words).textRole(.footnote).foregroundStyle(Tone.failure)
                     .fixedSize(horizontal: false, vertical: true)
                     .iconSlotIndent()
                     .accessibilityIdentifier("waiting.failure")
             }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
-        // Why a Stop was refused says nothing of what is waited on next.
-        .onChange(of: items.map(\.id)) { _, _ in failure = nil }
         .onAppear {
             guard startsOpen, !revealedAtStart else { return }
             revealedAtStart = true
@@ -224,7 +223,7 @@ struct WaitingLine: View {
     private func stop(_ asked: [WaitItem]) {
         let these: [WaitItem] = asked.filter { !stopping.contains($0.id) }
         stopping.formUnion(these.map(\.id))
-        failure = nil
+        refused = nil
         Task {
             for item in these {
                 let outcome: Result<Void, SettingsFailureBox>
@@ -235,7 +234,7 @@ struct WaitingLine: View {
                 }
                 if case .failure(let box) = outcome {
                     stopping.remove(item.id)
-                    failure = failureWords(box.failure)
+                    refused = (item.id, failureWords(box.failure))
                 }
             }
         }
