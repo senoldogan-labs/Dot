@@ -94,6 +94,12 @@ class _Recorder:
         return None
 
 
+def _config(home: Path) -> AppConfig:
+    """The config of ``home`` with the notes embedded by Ollama, which these tests ask for real vectors."""
+    config: AppConfig = load_config(home / "config.toml")
+    return config.model_copy(update={"memory": config.memory.model_copy(update={"embed_provider": "ollama"})})
+
+
 def _without_embeddings(config: AppConfig) -> AppConfig:
     return config.model_copy(update={"memory": config.memory.model_copy(update={"embed_enabled": False})})
 
@@ -123,14 +129,14 @@ async def _opened(tmp_path: Path, config: AppConfig) -> AsyncIterator[MemoryInde
 @pytest_asyncio.fixture(loop_scope="module")
 async def memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[MemoryIndex]:
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
-    async with _opened(tmp_path, load_config(tmp_path / "config.toml")) as index:
+    async with _opened(tmp_path, _config(tmp_path)) as index:
         yield index
 
 
 @pytest_asyncio.fixture(loop_scope="module")
 async def words_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[MemoryIndex]:
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
-    async with _opened(tmp_path, _without_embeddings(load_config(tmp_path / "config.toml"))) as index:
+    async with _opened(tmp_path, _without_embeddings(_config(tmp_path))) as index:
         yield index
 
 
@@ -252,7 +258,7 @@ async def test_a_failing_embedder_saves_the_note_without_a_vector(
 ) -> None:
     """A provider that cannot be reached does not lose the note: it is stored with no vector, for backfill."""
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
-    config: AppConfig = load_config(tmp_path / "config.toml")
+    config: AppConfig = _config(tmp_path)
     broken: AppConfig = config.model_copy(
         update={
             "providers": config.providers.model_copy(
@@ -274,9 +280,7 @@ async def test_the_openai_embedder_gets_the_vectors_of_the_native_route_over_the
 ) -> None:
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
     monkeypatch.setenv(COMPAT_KEY_ENV, "ollama-ignores-this")
-    config: AppConfig = _with_openai_embeddings(
-        load_config(tmp_path / "config.toml"), f"{OLLAMA_ROOT}/v1", COMPAT_KEY_ENV
-    )
+    config: AppConfig = _with_openai_embeddings(_config(tmp_path), f"{OLLAMA_ROOT}/v1", COMPAT_KEY_ENV)
     over_openai: OpenAIEmbedder = await build_openai_embedder(config)
     native = await build_ollama_embedder(config)
     try:
@@ -299,9 +303,7 @@ async def test_the_openai_provider_setting_drives_the_whole_memory(
 ) -> None:
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
     monkeypatch.setenv(COMPAT_KEY_ENV, "ollama-ignores-this")
-    config: AppConfig = _with_openai_embeddings(
-        load_config(tmp_path / "config.toml"), f"{OLLAMA_ROOT}/v1", COMPAT_KEY_ENV
-    )
+    config: AppConfig = _with_openai_embeddings(_config(tmp_path), f"{OLLAMA_ROOT}/v1", COMPAT_KEY_ENV)
     async with _opened(tmp_path, config) as index:
         assert isinstance(index.embedder, OpenAIEmbedder)
         await _save_all(index, [DOG, LAPTOP, TEA])
@@ -315,9 +317,7 @@ async def test_the_openai_provider_without_a_key_is_an_error_and_never_a_change_
 ) -> None:
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
     monkeypatch.delenv(UNSET_KEY_ENV, raising=False)
-    config: AppConfig = _with_openai_embeddings(
-        load_config(tmp_path / "config.toml"), "https://api.openai.com/v1", UNSET_KEY_ENV
-    )
+    config: AppConfig = _with_openai_embeddings(_config(tmp_path), "https://api.openai.com/v1", UNSET_KEY_ENV)
     with pytest.raises(ConfigError) as caught:
         await build_embedder(config)
     assert caught.value.context["name"] == UNSET_KEY_ENV
@@ -330,7 +330,7 @@ async def test_the_real_openai_api_refuses_a_made_up_key_with_a_typed_error(
 ) -> None:
     """Proves the URL paths and the error mapping of the OpenAI embedder against the real service; no credential."""
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
-    openai = load_config(tmp_path / "config.toml").providers.openai
+    openai = _config(tmp_path).providers.openai
     embedder: OpenAIEmbedder = OpenAIEmbedder(openai, MADE_UP_KEY, None, None, OPENAI_EMBED_MODEL)
     try:
         with pytest.raises(ProviderAuthError) as embedding:
@@ -382,7 +382,7 @@ async def runtime(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Run
     patch: pytest.MonkeyPatch = pytest.MonkeyPatch()
     home: Path = tmp_path_factory.mktemp("home")
     patch.setenv("DOT_HOME", str(home))
-    built: Runtime = await build_runtime(load_config(home / "config.toml"))
+    built: Runtime = await build_runtime(_config(home))
     try:
         yield built
     finally:
@@ -508,7 +508,7 @@ async def test_a_note_that_holds_a_secret_is_refused_and_nothing_is_saved(
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
     daemon_key: str = "dot-daemon-key-0123456789"
     env_file_path().write_text(f"DOT_TEST_MEMORY_KEY={daemon_key}\n", encoding="utf-8")
-    built: Runtime = await build_runtime(load_config(tmp_path / "config.toml"))
+    built: Runtime = await build_runtime(_config(tmp_path))
     try:
         for content in (f"The OpenAI key is {KEY_LIKE}", f"The daemon key is {daemon_key}"):
             refused, _ = await _call(built, "memory_save", {"content": content})
@@ -527,7 +527,7 @@ async def test_a_run_that_corrects_a_note_for_a_while_moves_its_time_and_keeps_a
     lasting note stays lasting and a timed one keeps its day. A pinned note keeps its time, as when its words are saved
     again."""
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
-    built: Runtime = await build_runtime(_without_embeddings(load_config(tmp_path / "config.toml")))
+    built: Runtime = await build_runtime(_without_embeddings(_config(tmp_path)))
     try:
         day: float = 86400.0
         old_clock: float = time.time() + day

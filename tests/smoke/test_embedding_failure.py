@@ -111,7 +111,7 @@ async def test_a_run_whose_embeddings_fail_finds_its_notes_and_skills_by_their_w
         config: AppConfig = base.model_copy(
             update={
                 "providers": base.providers.model_copy(update={"ollama": ollama}),
-                "memory": base.memory.model_copy(update={"embed_enabled": True}),
+                "memory": base.memory.model_copy(update={"embed_enabled": True, "embed_provider": "ollama"}),
                 # Fewer listed than offered, so the skills are picked by meaning.
                 "skills": base.skills.model_copy(update={"listed": 1}),
             }

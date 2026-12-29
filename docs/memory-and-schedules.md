@@ -213,8 +213,17 @@ dotx memory reindex      # embed every note again, for example after changing [m
   by their words that once, without a warning, while they are made behind it. Before, the first run after each start
   waited for all of them in one call, half a minute and more, and one call with hundreds of texts broke Ollama's model
   runner.
-- `dotx setup` writes `[memory] embed_enabled = false` when it sets up the models of a provider other than Ollama and
-  the Ollama of this Mac does not serve the embedding model (item 558): `dotx doctor` then passes, and no run waits
+- Dot runs the embedding model itself (item 4420, `[memory] embed_provider = "builtin"`), with nothing else installed.
+  The daemon fetches `bge-m3` once from huggingface.co (two files, 574 MB, of one pinned revision) into `models/` of
+  its home, uses a file only when its SHA-256 is the pinned one, and tries again every hour after a failure; until it
+  is there, notes and skills are found by their words. The model runs in a process of its own, `model_worker`, which
+  starts with the first text (some two seconds) and ends after five minutes without one, because it holds about a
+  gigabyte. That process reaches no network (`sandbox-exec`). Its vectors are those Ollama's `bge-m3` gives to within a hundredth or two, so notes embedded before stay
+  as they are. `embed_provider = "ollama"` asks the Ollama of this Mac as before; so does any other `embed_model`, and a
+  Mac with an Intel processor, which cannot run the model. `DOT_MEMORY_MODEL_URL` names another place to fetch it from,
+  and an empty one fetches nothing (the tests do so).
+- `dotx setup` writes `[memory] embed_enabled = false` when Ollama embeds the notes, it sets up the models of another
+  provider and the Ollama of this Mac does not serve the embedding model (item 558): `dotx doctor` then passes, and no run waits
   out an embedder that is not there. It says how to switch the embeddings on again.
 - A fact that changed replaces its older note (item 1729). memory save takes a `subject`, a short name for what the
   note is about when the fact has one current value (`user-city`, `standup-time`, `nordic-pines-status`; the store keeps

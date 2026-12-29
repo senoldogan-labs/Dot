@@ -255,6 +255,8 @@ def pytest_configure(config: pytest.Config) -> None:
     os.environ["DOT_KEYCHAIN"] = MISSING_KEYCHAIN
     # No daemon of a test fetches the public price list (item 1856): a test reaches nothing outside this Mac.
     os.environ["DOT_PRICES_URL"] = ""
+    # Nor the memory's model, 574 MB (item 4420).
+    os.environ["DOT_MEMORY_MODEL_URL"] = ""
 
 
 KEYCHAIN_PASSWORD: str = "dot-test"

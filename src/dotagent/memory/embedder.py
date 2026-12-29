@@ -1,5 +1,6 @@
 """Connectors to embedding endpoints: text in, unit vectors out.
 
+``OwnEmbedder`` (:mod:`dotagent.memory.own_model`) runs the memory's own model on this Mac.
 ``OllamaEmbedder`` speaks to ``/api/embed`` of an Ollama server (local, or ollama.com with an API key) and
 ``OpenAIEmbedder`` to ``/embeddings`` of the OpenAI API. :func:`build_embedder` makes the one that
 ``[memory] embed_provider`` names; a failing call is never answered by the other provider, because the vectors of two
@@ -13,7 +14,7 @@ from typing import Protocol
 import httpx
 from pydantic import JsonValue
 
-from dotagent.config import AppConfig, OllamaConfig, OpenAIConfig
+from dotagent.config import AppConfig, EmbedProvider, MemoryConfig, OllamaConfig, OpenAIConfig
 from dotagent.core.errors import ProviderProtocolError
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import JsonObject
@@ -22,6 +23,7 @@ from dotagent.llm.http import build_client, request_context
 from dotagent.llm.openai import request_headers
 from dotagent.llm.provider_errors import classify_ollama, classify_openai
 from dotagent.llm.wire import get_str
+from dotagent.memory.own_model import OWN_MODEL, build_own_embedder, runs_here
 from dotagent.memory.ranking import Vector, unit_vector
 from dotagent.secrets import optional_secret, require_secret
 
@@ -201,9 +203,19 @@ async def build_openai_embedder(config: AppConfig) -> OpenAIEmbedder:
     return OpenAIEmbedder(openai, api_key, organization, project, config.memory.embed_model)
 
 
+def embeds_with(memory: MemoryConfig) -> EmbedProvider:
+    """Who embeds the notes: ``[memory] embed_provider``, but Ollama for what Dot cannot run itself (item 4420), another
+    model than its own or any on an Intel Mac. Ollama was the default before, so such a Mac keeps working."""
+    if memory.embed_provider == "builtin" and (memory.embed_model != OWN_MODEL or not runs_here()):
+        return "ollama"
+    return memory.embed_provider
+
+
 async def build_embedder(config: AppConfig) -> Embedder:
-    """The connector ``[memory] embed_provider`` names."""
-    match config.memory.embed_provider:
+    """The connector to who embeds the notes (:func:`embeds_with`)."""
+    match embeds_with(config.memory):
+        case "builtin":
+            return build_own_embedder()
         case "ollama":
             return await build_ollama_embedder(config)
         case "openai":

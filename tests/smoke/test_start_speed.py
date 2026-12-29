@@ -108,7 +108,9 @@ async def test_a_start_finds_its_notes_by_their_words_once_the_embedding_service
         config: AppConfig = base.model_copy(
             update={
                 "providers": base.providers.model_copy(update={"ollama": ollama}),
-                "memory": base.memory.model_copy(update={"embed_enabled": True, "start_recall_s": _DEADLINE_S}),
+                "memory": base.memory.model_copy(
+                    update={"embed_enabled": True, "embed_provider": "ollama", "start_recall_s": _DEADLINE_S}
+                ),
                 "skills": base.skills.model_copy(update={"listed": 1}),
             }
         )

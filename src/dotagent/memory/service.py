@@ -2,12 +2,13 @@
 
 A search runs two rankers over the same notes - BM25 over the words and cosine similarity over the embeddings - and
 merges their rankings with reciprocal rank fusion, so a name or an identifier is found as reliably as a paraphrase.
-Embeddings come from Ollama or from the OpenAI API (``[memory] embed_provider``); with ``embed_enabled = false`` only
-the words are searched, and a failing provider is never answered by the other one. Saving a note, rewriting one and
-searching go on when the embedding service fails (:class:`~dotagent.core.errors.ProviderError`, item 1254): the failure
-is logged, the note is stored without a vector and the search returns what the words found. A search or a save embeds
-at most one batch of notes that have no vector, then uses the vectors already stored and the words (item 1263); the
-searches and saves that come while that pass runs await it instead of embedding the same notes again (item 3715).
+Embeddings come from Dot's own model, from Ollama or from the OpenAI API (``[memory] embed_provider``); with
+``embed_enabled = false`` only the words are searched, and a failing provider is never answered by the other one.
+Saving a note, rewriting one and searching go on when the embedding service fails
+(:class:`~dotagent.core.errors.ProviderError`, item 1254): the failure is logged, the note is stored without a vector
+and the search returns what the words found. A search or a save embeds at most one batch of notes that have no vector,
+then uses the vectors already stored and the words (item 1263); the searches and saves that come while that pass runs
+await it instead of embedding the same notes again (item 3715).
 :func:`backfill` embeds the rest, and the daemon's scheduler runs that pass in the background. A caller that must hear
 the failure (the notes a run starts with, a lesson checked by meaning) still gets the error. Any other error still
 fails the call.

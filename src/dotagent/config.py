@@ -812,7 +812,7 @@ class RecapConfig(FrozenModel):
     every_steps: int = Field(ge=1)
 
 
-type EmbedProvider = Literal["ollama", "openai"]
+type EmbedProvider = Literal["builtin", "ollama", "openai"]
 
 
 class MemoryConfig(FrozenModel):

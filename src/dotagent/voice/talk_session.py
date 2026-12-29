@@ -26,6 +26,7 @@ Intel Mac, which goes without it, and ``POST /api/voice/sessions`` says so befor
 import asyncio
 import dataclasses
 import json
+import os
 import statistics
 import time
 from collections.abc import Awaitable, Callable
@@ -47,6 +48,10 @@ if TYPE_CHECKING:
     from cadence.local.turn_end import Judge
 
 log = get_logger(__name__)
+
+# Cadence brings the runtime of its small models, which reports its use to its maker unless it is told not to before it
+# is first loaded (item 4420).
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 FIRST_MESSAGE_S: float = 5.0
 MOST_FRAME: int = 16 * 1024

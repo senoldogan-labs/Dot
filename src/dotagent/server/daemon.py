@@ -29,7 +29,7 @@ from dotagent.channels.service import Channels
 from dotagent.config import ApnsConfig, AppConfig
 from dotagent.core.errors import ConfigError, DotError, RunConflict
 from dotagent.core.logs import get_logger
-from dotagent.core.paths import db_path, dot_home, phones_path, pid_path, running_mark_path, token_path
+from dotagent.core.paths import db_path, dot_home, models_dir, phones_path, pid_path, running_mark_path, token_path
 from dotagent.doctor import run_quick_checks
 from dotagent.events import (
     DAEMON_READY_EVENT,
@@ -44,6 +44,8 @@ from dotagent.launchd import inspect_job, service_runs
 from dotagent.llm.price_list import keep_prices
 from dotagent.loop_watch import LoopWatch
 from dotagent.mcp.hub import rest_unused
+from dotagent.memory.embedder import embeds_with
+from dotagent.memory.own_model import keep_own_model
 from dotagent.memory_watch import watch_memory
 from dotagent.notify.apns import ApnsSender, HttpTransport, apns_set, read_key
 from dotagent.notify.apns_watch import APNS_KINDS, ApnsWatch, wake_phones, watch_apns
@@ -290,6 +292,14 @@ def _log_watch_end(watcher: asyncio.Task[None]) -> None:
     if watcher.cancelled() or watcher.exception() is None:
         return
     log.error("command_watch_ended", error=repr(watcher.exception()))
+
+
+async def _find_by_meaning(runtime: Runtime, stopping: asyncio.Event) -> None:
+    """Bring what finds notes and skills by meaning in place: the memory's own model, fetched once where Dot runs it
+    itself (item 4420), then the skills' embeddings (item 404), so that the first run finds them."""
+    if runtime.memory.embedder is not None and embeds_with(runtime.config.memory) == "builtin":
+        await keep_own_model(models_dir(), stopping)
+    await warm_help_vectors(runtime)
 
 
 def _log_warm_end(task: "asyncio.Task[None]") -> None:
@@ -712,8 +722,7 @@ async def run_daemon(config: AppConfig) -> int:
             )
             cleanup.push_async_callback(_cancelled, revoking)
             await _start_apns(cleanup, runtime, manager, config.apns, phone, preview_keys, stopping)
-            # The skills' embeddings are made now, in the background, so that the first run finds them (item 404).
-            warming: asyncio.Task[None] = asyncio.create_task(warm_help_vectors(runtime), name="help-vectors")
+            warming: asyncio.Task[None] = asyncio.create_task(_find_by_meaning(runtime, stopping), name="help-vectors")
             warming.add_done_callback(_log_warm_end)
             cleanup.push_async_callback(_cancelled, warming)
             # A restart fence left by the waiter that restarted Dot (item 3439) lifts now, at this daemon's own

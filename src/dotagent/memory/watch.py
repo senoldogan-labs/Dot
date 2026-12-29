@@ -8,7 +8,7 @@ has answered once and failed anew."""
 
 from collections.abc import Sequence
 
-from dotagent.core.errors import DotError, ProviderError
+from dotagent.core.errors import DotError, EmbedderNotReadyError, ProviderError
 from dotagent.core.logs import get_logger
 from dotagent.events import EventBus
 from dotagent.memory.embedder import Embedder
@@ -53,6 +53,8 @@ class WatchedEmbedder:
             return await self._inner.embed(texts)
         try:
             vectors: list[Vector] = await self._inner.embed(texts)
+        except EmbedderNotReadyError:
+            raise
         except ProviderError as error:
             await self._failed(error)
             raise

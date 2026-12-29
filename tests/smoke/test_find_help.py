@@ -128,7 +128,7 @@ async def test_with_the_embeddings_a_goal_and_a_need_in_turkish_find_the_skills_
         config: AppConfig = base.model_copy(
             update={
                 "skills": base.skills.model_copy(update={"listed": 2}),
-                "memory": base.memory.model_copy(update={"embed_enabled": True}),
+                "memory": base.memory.model_copy(update={"embed_enabled": True, "embed_provider": "ollama"}),
             }
         )
         runtime: Runtime = await open_runtime(config, login_env)

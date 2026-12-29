@@ -58,21 +58,31 @@ def _file(home: Path) -> str:
     return (home / "config.toml").read_text(encoding="utf-8")
 
 
-async def test_the_notes_are_found_by_their_words_where_this_mac_has_no_embedder(home: Path) -> None:
+_WITH_OLLAMA: str = '[models]\nmain = "openai:gpt-5.5"\n\n[memory]\nembed_provider = "ollama"\n'
+
+
+async def test_setup_says_that_dot_fetches_the_notes_model_and_asks_no_ollama(home: Path) -> None:
     config: AppConfig = _config(home, '[models]\nmain = "openai:gpt-5.5"\n')
+    said: str | None = await cli_setup._keep_notes_working(config, "openai", None)
+    assert said is not None and "574 MB from huggingface.co" in said
+    assert load_config(home / "config.toml").memory.embed_enabled
+
+
+async def test_the_notes_are_found_by_their_words_where_this_mac_has_no_embedder(home: Path) -> None:
+    config: AppConfig = _config(home, _WITH_OLLAMA)
     assert config.memory.embed_enabled and config.memory.embed_provider == "ollama"
     said: str | None = await cli_setup._keep_notes_working(config, "openai", None)
     assert said is not None and "no Ollama answers on this Mac" in said and "embed_enabled = false" in said
     assert not load_config(home / "config.toml").memory.embed_enabled
     # Ollama answers without the embedding model: its name is in the way back.
-    config = _config(home, '[models]\nmain = "openai:gpt-5.5"\n')
+    config = _config(home, _WITH_OLLAMA)
     said = await cli_setup._keep_notes_working(config, "anthropic", ("llama3:8b",))
     assert said is not None and "Ollama has no bge-m3" in said and "ollama pull bge-m3" in said
     assert not load_config(home / "config.toml").memory.embed_enabled
 
 
 async def test_the_notes_stay_with_ollama_where_it_serves_them_or_the_models_are_its_own(home: Path) -> None:
-    config: AppConfig = _config(home, '[models]\nmain = "openai:gpt-5.5"\n')
+    config: AppConfig = _config(home, _WITH_OLLAMA)
     for provider, installed in (("openai", ("bge-m3:latest",)), ("ollama", None)):
         assert await cli_setup._keep_notes_working(config, provider, installed) is None
     assert load_config(home / "config.toml").memory.embed_enabled

@@ -1,5 +1,6 @@
 """Pure helpers of :mod:`dotagent.voice.talk_session` extracted from ``_talk`` (item 3291)."""
 
+import os
 from typing import Literal
 
 import pytest
@@ -111,3 +112,7 @@ def test_ended_fields_combines_duration_lag_and_tally_counts() -> None:
     assert fields["verdict"] == "talked"
     assert fields["heard_s"] == 1.2
     assert fields["said_s"] == 1.0
+
+
+def test_the_runtime_of_the_voice_models_reports_nothing_to_its_maker() -> None:
+    assert os.environ["ORT_DISABLE_TELEMETRY"] == "1"
