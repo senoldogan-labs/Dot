@@ -128,7 +128,7 @@ final class ConversationTests: XCTestCase {
             let items: [TranscriptItem] = transcript(of: chat(status: "done", letter, pageEvents: nil), pending: [], mode: mode, streaming: true, context: .none)
             XCTAssertEqual(items.map(\.id), ["u:run_a", "a:3", "r:run_a"], "\(mode)")
         }
-        let mail: String = String(repeating: "A line of the mail. ", count: 30)
+        let mail: String = String(repeating: "A line of the mail. ", count: 25)
         let ask: String = "The mail to the clinic is written, with both times and your number in it. Shall I send it now, or do you want to change something first?"
         let mailed: [EventRecord] = [step(3, mail, [])] + finish(4, ask, ok: true)
             + [event(6, "run_finished", ["status": .string("done"), "result": .string(ask)])]
