@@ -360,6 +360,7 @@ busy_parallel = true
 # it looks at first, written from your message alone while the task gets ready and takes its first step,
 # unless the task has spoken by then (item 2018). The line costs one short call of the main model a task and nothing of
 # the task's own steps; a schedule's, a helper's or a review's task has none. false: no first words.
+# Settings › Chat › Say a first line at once switches it live.
 first_words = true
 # The live line beside Dot's face says what a task you start in a chat is doing in a few words of your language, written
 # by the main model from your message and the task's newest steps ("Gistsmith için kanal araştırıyor"),

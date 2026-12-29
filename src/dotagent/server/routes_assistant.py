@@ -1,5 +1,6 @@
 """Routes of who Dot is to its owner (item 420): the name the owner calls it by and the owner's own name, read and
-changed live and kept in the config file, and developer mode (item 3020), which the web and the phone read from here.
+changed live and kept in the config file, with developer mode (item 3020) and the switch of a task's first line (item
+4411), which the phone reads from here.
 A name is never logged."""
 
 import asyncio
@@ -37,7 +38,7 @@ def assistant_router(ctx: ServerContext) -> APIRouter:
     @router.put("/assistant")
     async def change_assistant(request: AssistantRequest) -> AssistantView:
         """Change what the request gives, each written to the config file before it is used, from the next run (a
-        name) or the next read of the web or the phone (developer mode) on; what it leaves out stays as it is."""
+        name, the first line) or the phone's next read (developer mode) on; what it leaves out stays as it is."""
         held: Assistant = ctx.runtime.assistant
         async with changing:
             if request.name is not None:
@@ -51,11 +52,15 @@ def assistant_router(ctx: ServerContext) -> APIRouter:
                     set_setting, config_path(), "assistant", "developer_mode", request.developer_mode
                 )
                 held.set_developer_mode(request.developer_mode)
+            if request.first_words is not None:
+                await asyncio.to_thread(set_setting, config_path(), "agent", "first_words", request.first_words)
+                held.set_first_words(request.first_words)
         log.info(
             "assistant_changed",
             name=request.name is not None,
             owner=request.owner is not None,
             developer_mode=request.developer_mode,
+            first_words=request.first_words,
         )
         return held.view()
 

@@ -160,15 +160,16 @@ class AgentWelcomeRequest(FrozenModel):
 
 
 class AssistantRequest(FrozenModel):
-    """A change of who Dot is to its owner (item 420), or of developer mode (item 3020); what is left out stays as it
-    is. A name is stripped and a blank one refused; a blank owner forgets the name given, and the owner's account on
-    this Mac names them again."""
+    """A change of who Dot is to its owner (item 420), of developer mode (item 3020) or of the first line's switch (item
+    4411); what is left out stays as it is. A name is stripped and a blank one refused; a blank owner forgets the name
+    given, and the owner's account on this Mac names them again."""
 
     name: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24, pattern=SHOWN_NAME)] | None
     ) = None
     owner: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40, pattern=SHOWN_NAME)] | None = None
     developer_mode: bool | None = None
+    first_words: bool | None = None
 
 
 # The first steps of a Dot that has just started with an empty store (item 811): the owner's name, the passwords of the

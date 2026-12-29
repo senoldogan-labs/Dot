@@ -70,6 +70,24 @@ final class SettingsUITests: XCTestCase {
         }
     }
 
+    /// Item 4411: the Mac's switch of a task's first line stands in Settings › Chat, and what it is switched to stays
+    /// after the Mac's answer.
+    func testTheFirstLineIsSwitchedOffInChatSettings() {
+        let app: XCUIApplication = launch("settings-chat")
+        let line: XCUIElement = app.switches["settings.firstWords"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the row stands once the Mac said how it is")
+        for _ in 0..<4 where !line.isHittable { app.swipeUp() }
+        XCTAssertEqual(line.value as? String, "1")
+        line.tap()
+        let off: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == '0' AND isEnabled == true"), object: line)
+        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed, "the Mac took it")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "chat-first-line"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Item 3566: each reaction's choice is a menu row (the emoji and name, the chosen value on the right), opened
     /// at the Reactions section by its scene; an edited choice lasts after the page reloads.
     func testAnEditedReactionChoiceLastsAfterThePageReloads() {
