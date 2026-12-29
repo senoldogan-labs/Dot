@@ -1062,6 +1062,12 @@ checks hold for such a run, and neither asks you:
     of them and in more than one of these ways at once, is found as well (item 3850). A form not listed is not found (a
     value escaped twice in an address, say), and base64 forms under 8 characters are left, as a short run of a picture's
     base64 would stand by chance.
+  - **A secret you add to a message (item 4421).** You need not wait for a card: **+**, **Secret** in the chat's composer
+    gives a value and its name with your message (`POST /api/attachments/secret`). It is held as a card's is, with the same
+    rules on names and lengths and masked from that moment, first under the message's own id, where no chat's commands
+    reach it, and from when a run reads the message in that run's chat, for 24 hours from then. The message, its queue
+    and the chat's history carry the name, the run is told the name, and a message read later than a day after it was
+    written says that the value is gone.
   - **How short a value is masked.** A value a card holds is masked wherever it stands from 4 characters on in command
     output, tool results, events and streamed text (item 3782). A value a password manager or Dot's vault filled into a
     page, and a card's value in log lines, notes and approval summaries, is masked wherever it stands from 8 characters

@@ -3095,6 +3095,17 @@
         }
       }
     },
+    "Add a secret": {
+      "comment": "Composer: the sheet that adds a key or a password to a message",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gizli bilgi ekle"
+          }
+        }
+      }
+    },
     "Add an app by address": {
       "comment": "Connect apps: opens the form for adding a custom connection by its address",
       "localizations": {
@@ -3234,6 +3245,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mevcut göreve ekle"
+          }
+        }
+      }
+    },
+    "Add to message": {
+      "comment": "Add a secret: puts it on the message",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesaja ekle"
           }
         }
       }
@@ -9524,6 +9546,17 @@
         }
       }
     },
+    "Dot's commands read the value by this name.": {
+      "comment": "Add a secret: what the name is for",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un komutları değeri bu adla okur."
+          }
+        }
+      }
+    },
     "Dot's daemon is started with CADENCE_SMART_TURN set, a voice model Dot cannot check. Remove it and restart Dot.": {
       "comment": "Talk: the daemon's environment names an unchecked voice model",
       "localizations": {
@@ -12352,6 +12385,17 @@
         }
       }
     },
+    "Hide the value": {
+      "comment": "VoiceOver: hides the secret being typed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değeri gizle"
+          }
+        }
+      }
+    },
     "Hides the message": {
       "comment": "VoiceOver hint of an unfolded routine row",
       "localizations": {
@@ -13136,6 +13180,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rapor Mac'inde kalır; senden başka bir şey gerekmiyor."
+          }
+        }
+      }
+    },
+    "It stays out of the chat. Your Mac holds it for 24 hours, for this chat's commands alone.": {
+      "comment": "Add a secret: what happens to the value",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbete yazılmaz. Mac'in onu 24 saat yalnızca bu sohbetin komutları için tutar."
           }
         }
       }
@@ -15474,7 +15529,7 @@
       }
     },
     "Name": {
-      "comment": "New group chat: the field of its name\nRename alert: the field of the chat's new name\nSchedule edit: the name\nThis Mac: the Mac's name",
+      "comment": "Add a secret: the field of the name its commands read it by\nNew group chat: the field of its name\nRename alert: the field of the chat's new name\nSchedule edit: the name\nThis Mac: the Mac's name",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -19363,6 +19418,17 @@
         }
       }
     },
+    "Paste the secret": {
+      "comment": "Add a secret: the value field's placeholder",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gizli bilgiyi yapıştır"
+          }
+        }
+      }
+    },
     "Pattern": {
       "comment": "Rules detail: the pattern an action must match",
       "localizations": {
@@ -22878,6 +22944,17 @@
         }
       }
     },
+    "Secret": {
+      "comment": "Composer + menu: adds a key or a password the chat's commands can read\nOn the chip of a secret a message carries, under its name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gizli bilgi"
+          }
+        }
+      }
+    },
     "Secrets it asks for": {
       "comment": "A waiting plugin server: the names of the secrets it would be given",
       "localizations": {
@@ -23979,6 +24056,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Canlı görüntüyü göster"
+          }
+        }
+      }
+    },
+    "Show the value": {
+      "comment": "VoiceOver: shows the secret being typed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değeri göster"
           }
         }
       }
@@ -28280,6 +28368,17 @@
         }
       }
     },
+    "This message already carries a secret of this name.": {
+      "comment": "Add a secret: the name is taken",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu mesajda bu adla bir gizli bilgi zaten var."
+          }
+        }
+      }
+    },
     "This message is already being taken back.": {
       "comment": "Edit from here or Retry while the same rewind is already in flight",
       "localizations": {
@@ -29753,7 +29852,7 @@
       }
     },
     "Value": {
-      "comment": "VoiceOver: the value of a chart's point",
+      "comment": "Add a secret: the field of the key or password itself\nVoiceOver: the value of a chart's point",
       "localizations": {
         "tr": {
           "stringUnit": {

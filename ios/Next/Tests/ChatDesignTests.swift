@@ -9,13 +9,13 @@ final class ChatDesignTests: XCTestCase {
     func testTheAttachMenuListsCameraPhotosFilesAndScan() {
         XCTAssertEqual(
             composerAttachActions(camera: true, scan: true, paste: false).map(\.id),
-            ["camera", "photos", "files", "scan"])
+            ["camera", "photos", "files", "scan", "secret"])
     }
 
     func testTheAttachMenuLeavesOutWhatThisPhoneCannotDoAndAddsPasteWhenTheClipboardHoldsAPicture() {
-        XCTAssertEqual(composerAttachActions(camera: false, scan: false, paste: false).map(\.id), ["photos", "files"])
-        XCTAssertEqual(composerAttachActions(camera: true, scan: false, paste: true).map(\.id), ["camera", "photos", "files", "paste"])
-        XCTAssertEqual(composerAttachActions(camera: false, scan: true, paste: true).map(\.id), ["photos", "files", "scan", "paste"])
+        XCTAssertEqual(composerAttachActions(camera: false, scan: false, paste: false).map(\.id), ["photos", "files", "secret"])
+        XCTAssertEqual(composerAttachActions(camera: true, scan: false, paste: true).map(\.id), ["camera", "photos", "files", "paste", "secret"])
+        XCTAssertEqual(composerAttachActions(camera: false, scan: true, paste: true).map(\.id), ["photos", "files", "scan", "paste", "secret"])
     }
 
     func testAMessageAlreadyOnScreenWhenTheChatOpensDoesNotRise() {

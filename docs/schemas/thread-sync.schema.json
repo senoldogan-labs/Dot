@@ -389,7 +389,8 @@
         "office",
         "text",
         "video",
-        "audio"
+        "audio",
+        "secret"
       ],
       "type": "string"
     },

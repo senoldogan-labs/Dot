@@ -462,8 +462,9 @@ extension DaemonAPI {
 
     /// Keeps a file for a message to come and answers its id: the raw body of `PUT /api/attachments/stream`, written to the
     /// daemon's disk as it arrives (item 1933), from memory for a photo or a document and read from the disk as it is sent
-    /// for a video or a sound. ``folder`` is where a `kept` file is found.
+    /// for a video or a sound. ``folder`` is where a `kept` file is found. A secret is on the Mac already.
     public func uploadAttachment(_ attachment: OutgoingAttachment, folder: URL, progress: @escaping @Sendable (Int) -> Void) async throws(DaemonRequestError) -> String {
+        if let id: String = attachment.secretId { return id }
         switch attachment.content {
         case .bytes(let bytes):
             return try await streamAttachment(attachment) { session, request in
@@ -474,6 +475,13 @@ extension DaemonAPI {
         case .kept(let name):
             return try await streamAttachment(attachment, from: folder.appending(path: name), progress: progress)
         }
+    }
+
+    /// Holds a secret for a message to come (`POST /api/attachments/secret`, item 4421): the value is sent once, now, and
+    /// kept nowhere on the phone; the message carries what this answers.
+    public func addSecret(name: String, value: String) async throws(DaemonRequestError) -> OutgoingAttachment {
+        let stored: StoredAttachmentId = try await send("POST", "/api/attachments/secret", body: Self.json(SecretAnswer(name: name, value: value)))
+        return OutgoingAttachment(secret: name, id: stored.id)
     }
 
     private func streamAttachment(_ attachment: OutgoingAttachment, from file: URL, progress: @escaping @Sendable (Int) -> Void) async throws(DaemonRequestError) -> String {

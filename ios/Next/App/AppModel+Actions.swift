@@ -263,6 +263,8 @@ extension AppModel {
             return ([], files)
         }
         return await rewoundFiles(files, room: room) { file in
+            // A secret goes along by its id: the Mac holds its value for a day and gives it to nobody (item 4421).
+            if file.kind == "secret" { return ComposerAttachment.restored(OutgoingAttachment(secret: file.name, id: file.id)) }
             do {
                 if file.kind == "video" || file.kind == "audio" {
                     let held: URL = FileManager.default.temporaryDirectory

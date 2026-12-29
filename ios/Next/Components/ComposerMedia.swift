@@ -59,6 +59,7 @@ struct ComposerAttachment: Identifiable, Equatable {
     var size: String {
         let bytes: Int
         switch content {
+        case .ready(let file) where file.secretId != nil: return secretWords()
         case .ready(let file): bytes = file.byteCount
         case .needsTrim(_, _, let count): bytes = count
         case .exporting: return ""
@@ -87,6 +88,8 @@ struct ComposerAttachment: Identifiable, Equatable {
     /// release the message, so the file stays in the outbox, not lost.
     static func restored(_ file: OutgoingAttachment) -> ComposerAttachment? {
         switch file.content {
+        case .bytes where file.secretId != nil:
+            return secret(file)
         case .bytes(let data):
             let type: UTType? = UTType(mimeType: file.mediaType)
             let isImage: Bool = type?.conforms(to: .image) == true
@@ -108,6 +111,11 @@ struct ComposerAttachment: Identifiable, Equatable {
             composerLogger.warning("A kept file was not resolved for Edit name=\(file.name, privacy: .public)")
             return nil
         }
+    }
+
+    /// A secret the Mac holds for the message (item 4421): a chip with its name.
+    static func secret(_ sent: OutgoingAttachment) -> ComposerAttachment {
+        ComposerAttachment(id: UUID(), content: .ready(sent), preview: nil, duration: nil, icon: "lock")
     }
 
     /// A file of a rewound message as the composer holds it again (item 3535): Edit from here and a Retry left in the
@@ -264,7 +272,8 @@ func rewoundFiles(
 func rewindFilesNotInBox(_ files: [AttachedFile], box: [ComposerAttachment]) -> [AttachedFile] {
     var held: [String: Int] = [:]
     for pick in box {
-        if let outgoing = pick.outgoing { held["\(outgoing.name)\u{1}\(outgoing.byteCount)", default: 0] += 1 }
+        // The Mac tells a secret with no size (item 4421).
+        if let outgoing = pick.outgoing { held["\(outgoing.name)\u{1}\(outgoing.secretId == nil ? outgoing.byteCount : 0)", default: 0] += 1 }
     }
     return files.filter { file in
         let key: String = "\(file.name)\u{1}\(file.size)"
@@ -467,6 +476,11 @@ struct ComposerAttachmentChip: View {
         .padding(.vertical, Space.xxs)
         .background(Tone.nested, in: rounded(Radius.inner))
     }
+}
+
+/// Under a secret's name, where a file has its size.
+func secretWords() -> String {
+    String(localized: "Secret", comment: "On the chip of a secret a message carries, under its name")
 }
 
 func attachmentMessage() -> String {

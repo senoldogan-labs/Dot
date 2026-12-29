@@ -277,6 +277,7 @@ POST /api/agents/{agent_id}/welcome
 POST /api/approvals/{approval_id}/decision
 POST /api/approvals/{approval_id}/secret
 POST /api/attachments
+POST /api/attachments/secret
 POST /api/away/read
 POST /api/browser/debug-port
 POST /api/browser/enabled

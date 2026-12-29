@@ -36,6 +36,20 @@ public struct OutgoingAttachment: Codable, Sendable, Equatable {
         self.byteCount = byteCount
     }
 
+    /// A secret added to the message (item 4421). Its value went to the Mac as it was typed and is nowhere on the phone:
+    /// what travels here is the id the Mac gave for it, so the draft and the outbox keep it as they keep a file.
+    public init(secret name: String, id: String) {
+        self.init(name: name, mediaType: Self.secretType, data: Data(id.utf8))
+    }
+
+    /// The Mac's id of a secret, or `nil` for a file.
+    public var secretId: String? {
+        guard mediaType == Self.secretType, case .bytes(let id) = content else { return nil }
+        return String(decoding: id, as: UTF8.self)
+    }
+
+    private static let secretType: String = "application/x-dot-secret"
+
     /// The same attachment kept in the outbox's folder as ``fileName``.
     func kept(as fileName: String) -> OutgoingAttachment {
         OutgoingAttachment(name: name, mediaType: mediaType, kept: fileName, byteCount: byteCount)
