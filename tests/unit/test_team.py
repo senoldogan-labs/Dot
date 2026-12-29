@@ -82,7 +82,7 @@ def _prompt_for(agent: AgentBrief | None, tool_names: list[str], team: tuple[Age
 
 def test_the_prompt_offers_to_make_a_teammate_when_the_run_may_and_says_so_without_any() -> None:
     alone: str = _prompt([MESSAGE_AGENT_TOOL, CREATE_AGENT_TOOL], ())
-    assert "# Team" in alone and "no team yet" in alone and "make the teammates it needs with create_agent" in alone
+    assert "# Team" in alone and "no team yet" in alone and "teammate with create_agent" in alone
     assert "  - Scout" not in alone
     together: str = _prompt([MESSAGE_AGENT_TOOL, CREATE_AGENT_TOOL], TEAM)
     assert "  - Scout: Finds and checks sources" in together and "Make a new teammate with create_agent" in together

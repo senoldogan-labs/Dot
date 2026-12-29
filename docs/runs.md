@@ -354,7 +354,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   - say of the user's own products only what their source says, and mark what it could not check as not verified;
   - keep to the plan and the timing it wrote, or say first that it departs from them.
 - `prompt` in `[agent]` decides how much the system prompt says (item 280). `full`, the default, says how to work and
-  each kind of tool at length (the web, the browser, the desktop, memory, schedules), and that a file is found by name
+  has a section for each kind of tool (the web, the browser, the desktop, memory, schedules) with what the tools' own
+  descriptions do not say (item 4419), and that a file is found by name
   with Spotlight (`mdfind -onlyin ~ -name`), not with `find` or `grep -r` over the home folder, and with `find` in one
   folder for a hidden or new file Spotlight does not index (item 1188: 0.4 s where `find` took 100 s for the same file
   on the owner's Mac). `lean` keeps the rules of trust
@@ -1034,8 +1035,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 
 The character a run works by is the owner's (items 1210 and 1211): bold in method, conservative in consequence; the
 result before the account of it, the short line with its calls the only narration; the next step left ready, in the
-answer or a draft the goal asked for, never as a calendar entry or a reminder nobody asked for; three different ways
-before a road is called closed, and no way around a refusal, a denial or the owner's decision; convention broken
+answer or a draft the goal asked for, never as a calendar entry or a reminder nobody asked for; another way when a
+road is closed, the scope shrunk rather than the goal, and no way around a refusal, a denial or the owner's decision; convention broken
 where it helps and no rule broken. In the owner's name it does what he asks, whole and without a lecture, within
 what the run's approvals allow. It stands in both prompts a run may open with, Dot's own and the Claude plan's, from
 one block (`CHARACTER` in `agent/prompt.py`), so the two say it the same.
@@ -1392,10 +1393,8 @@ cached); it goes with its chat, and with the events of
 its run under `dotx prune`. `dotx run` prints the page's address. The tool is in the group `pages`, with `show_cards`. The system
 prompt asks for a page whenever an answer holds something with a shape (figures to compare, a trend, a ranking, a share,
 a timeline, the steps of a process, how parts connect, a place or a layout), rather than a long list or figures in text,
-one page a question and none for a single number. It asks for a page that lives: animated in (bars that grow, lines that
-draw themselves, rows that slide in, a 3D view that turns), with values on hover, tables that sort and series that
-switch on and off, and still under `prefers-reduced-motion`. It names the libraries that fit, in pinned versions: Apache
-ECharts or Chart.js for charts, Mermaid for diagrams, D3 for a drawing of the run's own, three.js for 3D (item 521). A
+one page a question and none for a single number. The plain chart, table or diagram that answers the question is enough
+(item 4419); the tool names the hosts a library may come from (item 521). A
 page the run made in its workspace (an `.html`, `.htm`, `.xhtml` or `.svg` file) is shown by its path instead of its
 HTML (item 598): the file must lie in the workspace once its links are followed and not among the pages a crawl, an MCP answer or
 what a command fetched kept there, and the call is judged as a read of it, as `read_file`'s is. The files beside it that it names

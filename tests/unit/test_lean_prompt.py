@@ -101,15 +101,16 @@ def test_the_lean_prompt_keeps_every_rule_of_trust_and_safety_and_how_a_run_ends
         assert rule in lean, rule
 
 
-def test_the_lean_prompt_is_less_than_half_of_the_full_one_which_says_each_tool_at_length() -> None:
+def test_the_lean_prompt_is_less_than_two_thirds_of_the_full_one_which_has_a_section_for_each_tool() -> None:
     full: str = _prompt("full", "ask")
     lean: str = _prompt("lean", "ask")
     # The character block (item 1210) stands the same in both and says nothing of a tool: the measure is of what the
     # two styles say beside it, or a block both carry would count against the lean one twice.
     short: int = len(lean) - len(CHARACTER)
     long: int = len(full) - len(CHARACTER)
-    assert short * 2 < long, (short, long)
-    assert "# Browser\n- Web pages come back as an element list with refs" in full
+    # Under half until item 4419 took out of the full one what the tools say of themselves.
+    assert short * 3 < long * 2, (short, long)
+    assert "# Browser\n- A page comes back as elements with refs" in full
     assert "# Browser" not in lean
 
 

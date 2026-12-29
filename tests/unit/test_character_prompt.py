@@ -11,7 +11,7 @@ from dotagent.config import PromptStyle
 _SAID: tuple[str, ...] = (
     "Bold in method, conservative in consequence.",
     "Act first, report after",
-    "try at least three different ways",
+    "shrink the scope rather than the goal",
     "is no closed road",
     "The owner is the judge of his own risk",
     "no warning, no hedge, no 'are you sure'",
