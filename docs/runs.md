@@ -1765,9 +1765,10 @@ with the evidence of each closed step, the files it wrote or edited, the newest 
 failed calls it left unresolved or resolved, at most 3000 characters. The parent need not write that down in the goal,
 and the child starts from it instead of reading the same files and running the same checks again.
 
-**A wait that is cut (item 4406).** A call of `delegate` or `message_agent` that waits can be cut while its run goes on:
-it meets its own time limit (four hours, one hour), or the program that drives a run of the Claude plan is killed and
-started again. The helper is not stopped. It works on in the background, the run is told so in one note ("The call that
+**A wait that is cut (item 4406).** A call of `delegate` or `message_agent` that waits, or of `update_plan` that waits for
+the helpers it handed the plan's steps to, can be cut while its run goes on: it meets its own time limit (four hours, one
+hour), or the program that drives a run of the Claude plan is killed and started again. The helper is not stopped, and a
+plan's step stays in progress until the run marks it. It works on in the background, the run is told so in one note ("The call that
 waited was cut, not the work: ..."), and the report comes when the helper ends, as below. A run that ends done without
 having read that note, its call still open, takes the helper with it: its answer does not wait for the part, and nobody
 would want the report. A run that is stopped or fails stops its helpers as always, and so does the daemon's own stop.

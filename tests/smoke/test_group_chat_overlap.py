@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 import pytest
 import pytest_asyncio
 
+from dotagent.agent.group_talk import MOST_NOTES_TAKEN_IN
 from dotagent.agent.helper_reports import HELPER_SOURCE
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_default_config
@@ -382,7 +383,13 @@ async def test_no_words_go_to_an_agent_that_asks_the_owner_less(login_env: dict[
         assert manager._handles[reader.id].inbox.qsize() == 1
         runtime.approvals.switch_free(False)
         manager._handles[reader.id].gate._approval_mode = "ask"
-        assert await manager.tell_part(lead.id, reader.id, "Take the numbers of 2026.")
+        # Sent together, the lead's notes keep the limit of what a run takes in, the answer above among them.
+        sent: list[bool | BaseException] = await asyncio.gather(
+            *(manager.tell_part(lead.id, reader.id, f"Take the numbers of {year}.") for year in range(2000, 2015)),
+            return_exceptions=True,
+        )
+        assert sum(one is True for one in sent) == MOST_NOTES_TAKEN_IN - 1
+        assert all(one is True or isinstance(one, RunConflict) for one in sent)
         _let_them_end()
         await _settled(runtime, thread.id)
 

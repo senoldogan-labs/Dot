@@ -2538,11 +2538,10 @@ class RunManager:
         )
 
     async def _keep_followed(self, helper: RunHandle, entry: DetachedHelper) -> None:
-        """Keep ``entry``, in memory and in the store, and follow its helper to its end (:meth:`_follow_helper`). Run to
-        its end whatever becomes of the caller (:func:`uncancelled`), so no kept helper is left unfollowed. It counts
-        against the chat's room at once; when the store refuses it, it is forgotten again, the helper is stopped and
-        the store's error is raised."""
-        self._detached[helper.run_id] = entry
+        """Keep ``entry``, which its caller put among :attr:`_detached`, in the store too, and follow its helper to its
+        end (:meth:`_follow_helper`). Run to its end whatever becomes of the caller (:func:`uncancelled`), so no kept
+        helper is left unfollowed. When the store refuses it, it is forgotten again, the helper is stopped and the
+        store's error is raised."""
         try:
             await keep_detached(self._runtime.store, entry)
         except Exception:
@@ -3100,6 +3099,7 @@ class RunManager:
             log.warning("helper_resume_failed", run_id=old.id, error=exc.message, context=exc.context)
             return f"resuming it failed: {exc.message}"
         resumed: DetachedHelper = entry.model_copy(update={"helper_run_id": run.id, "resumed_from": old.id})
+        self._detached[run.id] = resumed
         await uncancelled(self._keep_followed(handle, resumed))
         await forget_detached(store, [old.id])
         await self._runtime.bus.emit(
@@ -3458,7 +3458,7 @@ class RunManager:
                 {"run_id": from_run_id, "agent": names},
             )
         tainted: bool = (held := self._handles.get(from_run_id)) is not None and held.gate.tainted
-        # Counted before the note goes, so that notes sent together keep the limit.
+        # Counted before the note goes, so that notes sent together keep the limit; one that finds the run ended counts.
         self._peers.sent(from_run_id, to_agent_id, target.id)
         await self.peer_note(from_run_id, target.id, message_note(writer, text), tainted)
         log.info("agent_told", run_id=from_run_id, to_run_id=target.id, chat_id=member[0])
