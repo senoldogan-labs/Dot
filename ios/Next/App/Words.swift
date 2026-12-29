@@ -31,8 +31,15 @@ func durationWords(_ seconds: Int, locale: Locale) -> String {
     return String(localized: "\(parts.seconds)s", bundle: bundle, locale: locale, comment: "A duration of seconds, e.g. 14s")
 }
 
-/// The fold's line: "Worked for 2m 14s", no counts (item 1904: the owner reads how long, the steps are a tap away).
+/// The fold's line: "Worked for 2m 14s", no counts (item 1904: the owner reads how long, the steps are a tap away); of the
+/// answers before the last, how many (item 4416).
 func foldWords(_ fold: WorkFold, locale: Locale) -> String {
+    if fold.versions == 1 {
+        return String(localized: "Previous version", bundle: wordsBundle(locale), locale: locale, comment: "Chat: a line over an answer; a tap opens the answer Dot wrote before it")
+    }
+    if fold.versions > 1 {
+        return String(localized: "\(fold.versions) previous versions", bundle: wordsBundle(locale), locale: locale, comment: "Chat: a line over an answer; a tap opens the answers Dot wrote before it; the argument is how many, two or more")
+    }
     let took: String = durationWords(fold.seconds, locale: locale)
     return String(localized: "Worked for \(took)", bundle: wordsBundle(locale), locale: locale, comment: "Work fold: how long a stretch of work took; the argument is a duration")
 }

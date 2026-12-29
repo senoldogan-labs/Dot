@@ -2432,7 +2432,7 @@ func streamItems(_ items: [TranscriptItem]) -> [TranscriptItem] {
         case .decision(let anchor) where ownerAllowedStep(anchor): return nil
         case .ended(_, waitingEnd, let needs) where needs.isEmpty: return nil
         case .work(let fold):
-            return .work(WorkFold(id: fold.id, seconds: fold.seconds, tally: fold.tally, items: streamItems(fold.items), startsOpen: fold.startsOpen))
+            return .work(WorkFold(id: fold.id, seconds: fold.seconds, tally: fold.tally, items: streamItems(fold.items), startsOpen: fold.startsOpen, versions: fold.versions))
         default: return item
         }
     }

@@ -1552,6 +1552,17 @@
         }
       }
     },
+    "%lld previous versions": {
+      "comment": "Chat: a line over an answer; a tap opens the answers Dot wrote before it; the argument is how many, two or more",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki %lld hâli"
+          }
+        }
+      }
+    },
     "%lld pt": {
       "comment": "Appearance: the body text's size in points",
       "localizations": {
@@ -20064,6 +20075,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önceki soru"
+          }
+        }
+      }
+    },
+    "Previous version": {
+      "comment": "Chat: a line over an answer; a tap opens the answer Dot wrote before it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki hâli"
           }
         }
       }

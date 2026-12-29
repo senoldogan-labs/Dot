@@ -203,20 +203,24 @@ public struct WorkTally: Sendable, Equatable, Hashable {
 /// A finished stretch of work folded to one line (plan §4.1): "Worked for 2m 14s · read 3 files, ran 2 commands".
 /// `startsOpen`: whether it is drawn open — with Fold steps off (item 3575), or as one with a failed step is in Show
 /// all and Hide successful; Hide all draws one only with the working-time switch on (items 2572 and 3541), Zen and
-/// "Show steps" off draw none (item 2128).
+/// "Show steps" off draw none (item 2128). One of `versions` holds no work: the answers the run wrote before its last
+/// (`withEarlierVersions`), in every way of showing the steps but Zen.
 public struct WorkFold: Sendable, Equatable {
     public let id: String
     public let seconds: Int
     public let tally: WorkTally
     public let items: [TranscriptItem]
     public let startsOpen: Bool
+    /// How many earlier answers it holds; 0 for a stretch of work.
+    public let versions: Int
 
-    public init(id: String, seconds: Int, tally: WorkTally, items: [TranscriptItem], startsOpen: Bool) {
+    public init(id: String, seconds: Int, tally: WorkTally, items: [TranscriptItem], startsOpen: Bool, versions: Int = 0) {
         self.id = id
         self.seconds = seconds
         self.tally = tally
         self.items = items
         self.startsOpen = startsOpen
+        self.versions = versions
     }
 
     public var hasFailure: Bool { tally.failed > 0 }
@@ -909,6 +913,8 @@ enum Category: Equatable {
     case firstWords
     case images
     case compaction
+    /// An answer the run wrote before its last, or the line of several: in the chat in every mode but Zen (item 4416).
+    case version
 }
 
 /// A row with what the filter and the fold need: its category and when it began and ended.
@@ -1587,8 +1593,43 @@ private func settledRunItems(
                 items[at].item = .answer(id: id, text: text, writing: false, endedAt: ended)
             }
         }
+        return withEarlierVersions(items)
     }
     return items
+}
+
+/// From how many characters words said right before the answer are an answer of their own, not a word on the way.
+private let versionChars: Int = 200
+
+/// `rows` of an ended run with the answers it wrote before its last as one line over it (item 4416). A model can answer,
+/// be told to finish, and answer again: Hide all showed every one of them under the other, and Show all hid all but the
+/// last among the steps, so that one chat read as two on two devices. An answer the last one is short beside, a letter
+/// under "it is written, shall I send it?", is no version of it: it stands as Dot's message. Only what the run said
+/// after its last step is read so. Pure.
+func withEarlierVersions(_ rows: [Built]) -> [Built] {
+    guard let last: Int = rows.lastIndex(where: { $0.category == .answer(final: true) }), case .answer(_, let answer, _, _) = rows[last].item
+    else { return rows }
+    var from: Int = last
+    while from > 0, rows[from - 1].category == .thought || rows[from - 1].category == .answer(final: false) { from -= 1 }
+    var out: [Built] = Array(rows[..<from])
+    var earlier: [Built] = []
+    for row in rows[from..<last] {
+        guard case .answer(_, let text, _, _) = row.item, text.count >= versionChars else {
+            out.append(row)
+            continue
+        }
+        if answer.count * 4 >= text.count {
+            earlier.append(row)
+        } else {
+            out.append(Built(item: row.item, category: .version, start: row.start, end: row.end))
+        }
+    }
+    if let first: Built = earlier.first {
+        let fold: WorkFold = WorkFold(
+            id: "v:\(first.item.id)", seconds: 0, tally: .of([]), items: earlier.map(\.item), startsOpen: false, versions: earlier.count)
+        out.append(Built(item: .work(fold), category: .version, start: first.start, end: first.end))
+    }
+    return out + rows[last...]
 }
 
 /// An ask's line: a question's own words, the site of a human check, else its summary.
