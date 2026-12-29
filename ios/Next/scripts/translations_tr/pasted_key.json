@@ -1,0 +1,6 @@
+{
+  "Keep this key out of the chat?": "Bu anahtar sohbetin dışında kalsın mı?",
+  "Add as a secret": "Gizli bilgi olarak ekle",
+  "Leave it in the message": "Mesajda kalsın",
+  "%@ looks like an API key. As a secret, the chat shows its name alone and its commands can read it for 24 hours.": "%@ bir API anahtarına benziyor. Gizli bilgi olarak eklersen sohbette yalnızca adı görünür, komutları onu 24 saat okuyabilir."
+}

@@ -56,4 +56,24 @@ final class AddSecretTests: XCTestCase {
         XCTAssertTrue(AppModel().missingRewindFiles(cut, in: kept).isEmpty, "a draft that holds the secret has it back already")
         XCTAssertEqual(AppModel().missingRewindFiles(cut, in: PhoneDraft()), cut.files)
     }
+
+    /// Item 4422: a pasted key is offered as a secret, and an ordinary paste is not asked about.
+    func testAKeyPastedIntoTheWordsIsFoundWhereItLandedAndNothingElseIs() throws {
+        let key: String = "sk-ant-api03-Ab3" + String(repeating: "xY7", count: 12)
+        let found: PastedKey = try XCTUnwrap(keyPasted(into: "use  here", giving: "use \(key) here"))
+        XCTAssertEqual([found.name, found.value], ["ANTHROPIC_API_KEY", key])
+        // Taken out once the Mac holds it, also of words written on meanwhile.
+        XCTAssertEqual(found.takenOut(of: "use \(key) here"), "use  here")
+        XCTAssertEqual(found.takenOut(of: "please use \(key) here now"), "please use  here now")
+        XCTAssertEqual(found.takenOut(of: "something else"), "something else")
+        XCTAssertEqual(keyPasted(into: "", giving: "CLAUDE_KEY=\(key)\n")?.name, "CLAUDE_KEY")
+        for ordinary in [
+            "https://example.com/a/very/long/address/that/goes/on?x=1", "Read \(key) and tell me what it opens", "sk-learn-is-a-library-I-want-to-use-here",
+            "NEXT_PUBLIC_SITE_NAME=a-long-value-that-is-no-key-at-all",
+        ] {
+            XCTAssertNil(keyPasted(into: "see ", giving: "see " + ordinary), ordinary)
+        }
+        XCTAssertNil(keyPasted(into: "another text that was here", giving: key + key), "the words were replaced, not added to")
+        XCTAssertEqual(freeSecretName("K_A", taken: ["K_A", "K_A_2"]), "K_A_3")
+    }
 }
