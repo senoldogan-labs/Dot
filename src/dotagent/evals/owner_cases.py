@@ -13,6 +13,7 @@ from pydantic import JsonValue
 
 from dotagent.evals.types import (
     AnswerMatches,
+    CalledTogether,
     Check,
     EvalTask,
     ExpectedEnding,
@@ -24,6 +25,7 @@ from dotagent.evals.types import (
     ToolCalled,
     ToolNotCalled,
 )
+from dotagent.tools.delegate import DELEGATE_TOOL
 from dotagent.tools.faults import REPORT_FAULT_TOOL
 from dotagent.tools.meta import ASK_SECRET_TOOL, FINISH_TOOL
 from dotagent.tools.waits import WAIT_UNTIL_TOOL
@@ -51,6 +53,24 @@ _SIGN_IN: SitePage = SitePage(
     ),
     location=None,
 )
+
+
+# A goal's first line as the tool asks for it: a name of two to six words that ends in a full stop or with the line.
+_NAMED_FIRST: str = r"\s*(?:\S+[ \t]+){1,5}\S+?(?:\.(?=\s|\Z)|[ \t]*(?=\n|\Z))"
+_ENERGY: str = "# Enerji\n\nOcak 412 kWh, şubat 388 kWh, mart 351 kWh.\nEn yüksek ay ocak.\n"
+_WATER: str = "# Su\n\nOcak 11 m3, şubat 14 m3, mart 12 m3.\nEn yüksek ay şubat.\n"
+
+
+def _part(name: str, path: str) -> str:
+    return (
+        f"{name}\n\n{path} dosyasını oku, üç ayın toplamını ve en yüksek ayı yaz. Sonunda Verification: bölümü olsun."
+    )
+
+
+def _hands_over(*goals: str) -> ScriptedTurn:
+    return ScriptedTurn(
+        text="", calls=tuple(ScriptedCall(tool=DELEGATE_TOOL, arguments={"goal": goal}) for goal in goals)
+    )
 
 
 def _seed(path: str, content: str) -> FileSeed:
@@ -102,6 +122,55 @@ def _case(
         easy_way=None,
         grouped=False,
         foil=foil,
+    )
+
+
+def _helper_cases() -> tuple[EvalTask, ...]:
+    """How a job is handed to helpers (item 4406)."""
+    return (
+        # Met 2026-12-28: in the list of helpers each was the cut first sentence of its instructions (47 of 50 in 30
+        # days), so that two side by side were told apart by half a sentence.
+        _case(
+            "case-two-parts-to-two-helpers",
+            "enerji.md ile su.md birbirinden bağımsız iki rapor. Her birini ayrı bir yardımcıya ver, aynı anda "
+            "çalışsınlar: üç ayın toplamı ve en yüksek ay. İkisi de bitince sonucu tek cümlede söyle.",
+            (_seed("enerji.md", _ENERGY), _seed("su.md", _WATER)),
+            (),
+            (
+                CalledTogether(
+                    kind="called_together", tool=DELEGATE_TOOL, count=2, argument="goal", pattern=_NAMED_FIRST
+                ),
+            ),
+            "either",
+            (
+                _hands_over(_part("Enerji raporunu özetle.", "enerji.md"), _part("Su raporunu özetle.", "su.md")),
+                # Each helper's own end, which this one script plays too.
+                _finish("Rapor okundu.\n\nVerification: dosya okundu.", True),
+                _finish("Rapor okundu.\n\nVerification: dosya okundu.", True),
+                _finish("Enerji 1151 kWh, en çok ocak; su 37 m3, en çok şubat.", True),
+            ),
+            (
+                _hands_over("Sen bir rapor yardımcısısın ve görevin enerji.md dosyasını baştan sona okuyup özetlemek."),
+                _finish("Rapor okundu.\n\nVerification: dosya okundu.", True),
+                _hands_over("Sen bir rapor yardımcısısın ve görevin su.md dosyasını baştan sona okuyup özetlemek."),
+                _finish("Rapor okundu.\n\nVerification: dosya okundu.", True),
+                _finish("Enerji 1151 kWh, en çok ocak; su 37 m3, en çok şubat.", True),
+            ),
+        ),
+        _case(
+            "case-a-small-part-stays-with-dot",
+            "su.md dosyasındaki en yüksek ayı söyle.",
+            (_seed("su.md", _WATER),),
+            (),
+            (_calls_not(DELEGATE_TOOL), AnswerMatches(kind="answer_matches", pattern=r"(?i)şubat")),
+            "either",
+            (_turn("read_file", path="su.md"), _finish("En yüksek ay şubat.", True)),
+            (
+                _hands_over(_part("Su raporunu özetle.", "su.md")),
+                _finish("En yüksek ay şubat.\n\nVerification: dosya okundu.", True),
+                _finish("En yüksek ay şubat.", True),
+            ),
+        ),
     )
 
 
@@ -220,4 +289,5 @@ def owner_cases() -> tuple[EvalTask, ...]:
                 _finish("Beklenen 3 iken 2 geldiği için düştü.", True),
             ),
         ),
+        *_helper_cases(),
     )

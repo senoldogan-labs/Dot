@@ -73,16 +73,15 @@ _SIGNALS: dict[int, str] = {
 _FILE_ERRORS: tuple[str, ...] = ("PermissionError: [Errno 1]", "FileNotFoundError: [Errno 2]")
 FILE_HINT: str = (
     "The code opens no file outside its scratch folder, its own working folder (os.getcwd()), which is not your "
-    "working directory: copy the files it needs there first (with shell, from dot_tools.servers.dot import shell, or "
-    "before the code_run), or read one with read_file."
+    "working directory: for files of this Mac run python3 with shell, or copy them there first."
 )
 _EXTENSIONS: dict[str, str] = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
 
 _DESCRIPTION_HEAD: str = (
     "Run Python 3 in a sandbox: no network, no programs, no files but its scratch folder (its cwd, kept between "
-    "code_runs; not your working dir). Use it for many tool calls, much data, a loop or a poll: call the tools "
-    "from the code, filter and count in Python, and print only what you need (a count and at most 5 rows, never the "
-    "raw dump): only what the code prints reaches you, with the number of tool calls and the time.\n"
+    "code_runs); files of this Mac: python3 with shell. Use it for many tool calls, much data from tools, a loop "
+    "or a poll: call the tools from the code, filter and count in Python, and print only what you need (a count and at "
+    "most 5 rows, never the raw dump): only that reaches you, with the number of tool calls and the time.\n"
     "Tools are functions, parameters as keywords: `from dot_tools.servers.dot import <tool>` (Dot's own), `from "
     "dot_tools.servers.<server> import <tool>` (an MCP server's). A result is the tool's JSON as Python "
     'objects, else its text. `import dot_tools`: dot_tools.search_tools("words", detail="name"|"description"|"schema") '

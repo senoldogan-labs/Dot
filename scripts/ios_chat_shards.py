@@ -91,6 +91,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testWithStreamingOffTheOpenStepsKeepOneThinkingLine",
         "testTheApprovedAndWorkingTimeLinesShowWithTheirSwitchesOn",
         "testTheWaitingLineNamesItsCommandAndOpensItInPlace",
+        "testCommandsInTheBackgroundStandAsOneLineThatOpensTheirCards",
         "testStepsOpenedFromTheLiveLineFoldBackWhenTheRunEnds",
     ),
     "chat3": (

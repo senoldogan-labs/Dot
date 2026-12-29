@@ -22,7 +22,7 @@ INITIATIVE_LOOK_GOAL: str = "On my own initiative: look for work that helps the 
 # Dot's words.
 REPLY_SOURCE: str = "reply"
 # The runs Dot starts by itself, which nobody watches: a schedule's, a watcher's, one of Dot's own initiative and a
-# reply's. Every rule of a run nobody watches (no question waits for the owner, no window of theirs is taken, no
-# reaction to words they never wrote, the line that says so in the prompt) reads this one set, with what else it
-# counts, so that a new such source is one line here (the fourth pre-push review of item 926 found four lists).
+# reply's. Every rule of a run nobody watches (no question waits for the owner, no window of theirs is taken, the line
+# that says so in the prompt) reads this one set, with what else it counts, so that a new such source is one line here
+# (the fourth pre-push review of item 926 found four lists).
 UNWATCHED_SOURCES: frozenset[str] = frozenset({SCHEDULE_SOURCE, WATCHER_SOURCE, INITIATIVE_SOURCE, REPLY_SOURCE})

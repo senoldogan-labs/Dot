@@ -288,10 +288,10 @@ async def test_a_command_in_the_background_runs_unread_and_its_end_alone_is_told
         # The command in the background runs until the file is there. It opens before the idle one, so the reaper's
         # round that takes the idle one finds it unused for longer than the idle time, and leaves it.
         left: TerminalSession = await terminals.open(
-            "chat", "while [ ! -f go ]; do sleep 0.05; done; echo done", (), workspace_dir(), True, "run_test"
+            "chat", "while [ ! -f go ]; do sleep 0.05; done; echo done", (), workspace_dir(), True, "run_test", ""
         )
-        idle: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
-        stopped: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), True, "run_test")
+        idle: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test", "")
+        stopped: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), True, "run_test", "")
         await terminals.close("chat", stopped.id)
         # The reaper looks every half of the idle time: wait for it to take the idle one, not a fixed span (item 3985).
         async with asyncio.timeout(10.0):
@@ -333,12 +333,28 @@ async def test_the_reaper_keeps_running_after_a_terminal_watcher_fails(runtime: 
     terminals.watch(watcher)
     try:
         with capture_logs() as logs:
-            await terminals.open("first", "sleep 30", (), workspace_dir(), False, "run_test")
+            await terminals.open("first", "sleep 30", (), workspace_dir(), False, "run_test", "")
             await asyncio.wait_for(watcher.failed.wait(), 10)
-            await terminals.open("second", "sleep 30", (), workspace_dir(), False, "run_test")
+            await terminals.open("second", "sleep 30", (), workspace_dir(), False, "run_test", "")
             await asyncio.wait_for(watcher.reaped.wait(), 10)
         assert any(entry["event"] == "terminal_idle_reap_failed" for entry in logs)
         assert terminals.sessions("second") == []
+    finally:
+        await terminals.aclose()
+
+
+async def test_the_page_shows_a_command_and_its_words_with_no_secret(runtime: Runtime) -> None:
+    """Item 4413: the chat's page draws the command now, so a key in it, or in the words its model gave it, is masked
+    there as in the log; the command runs as it was written."""
+    terminals: Terminals = Terminals(4, 60.0, runtime.shell_env)
+    key: str = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"
+    try:
+        session: TerminalSession = await terminals.open(
+            "chat", f"sleep 30; echo {key}", (), workspace_dir(), False, "run_test", f"Try {key}"
+        )
+        assert key in session.command
+        assert key not in session.shown and session.shown.startswith("sleep 30; echo ")
+        assert key not in session.title and session.title.startswith("Try ")
     finally:
         await terminals.aclose()
 
@@ -351,9 +367,9 @@ async def test_the_end_of_a_command_in_the_background_is_taken_once(runtime: Run
     watcher: _Watcher = _Watcher()
     terminals.watch(watcher)
     try:
-        ended: TerminalSession = await terminals.open("chat", "exit 3", (), workspace_dir(), True, "run_test")
-        plain: TerminalSession = await terminals.open("chat", "exit 4", (), workspace_dir(), False, "run_test")
-        running: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), True, "run_test")
+        ended: TerminalSession = await terminals.open("chat", "exit 3", (), workspace_dir(), True, "run_test", "")
+        plain: TerminalSession = await terminals.open("chat", "exit 4", (), workspace_dir(), False, "run_test", "")
+        running: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), True, "run_test", "")
         assert await asyncio.wait_for(watcher.ended.get(), 10.0) == ("chat", ended.id, 3)
         # The plain session's program ended too, and it is no command in the background.
         async with asyncio.timeout(10.0):
@@ -381,7 +397,7 @@ async def test_a_close_cancelled_while_it_waits_still_releases_the_terminal(runt
     terminals: Terminals = Terminals(3, 1.0, runtime.shell_env)
     try:
         stubborn: TerminalSession = await terminals.open(
-            "chat", "trap '' TERM; echo trapped; sleep 30", (), workspace_dir(), False, "run_test"
+            "chat", "trap '' TERM; echo trapped; sleep 30", (), workspace_dir(), False, "run_test", ""
         )
         # Let the shell set its trap first, so that the close waits out its grace.
         await _trap_is_set(stubborn)
@@ -403,9 +419,9 @@ async def test_closing_every_terminal_passes_over_one_another_close_took_meanwhi
     terminals: Terminals = Terminals(3, 60.0, runtime.shell_env)
     try:
         first: TerminalSession = await terminals.open(
-            "chat", "trap '' TERM; echo trapped; sleep 30", (), workspace_dir(), False, "run_test"
+            "chat", "trap '' TERM; echo trapped; sleep 30", (), workspace_dir(), False, "run_test", ""
         )
-        second: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
+        second: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test", "")
         # Let the shell set its trap first, so that closing it waits out its grace.
         await _trap_is_set(first)
         closing_all: asyncio.Task[int] = asyncio.create_task(terminals.close_all())
@@ -430,6 +446,7 @@ async def test_the_log_line_of_an_opened_terminal_masks_a_key_in_its_command(run
                 workspace_dir(),
                 False,
                 "run_test",
+                "",
             )
         opened: list[str] = [str(line["command"]) for line in logs if line["event"] == "terminal_opened"]
         assert opened == ["MYSQL_PASSWORD=*** true --api-key ***"]
@@ -471,7 +488,7 @@ async def test_a_program_that_ends_at_once_leaves_what_it_printed_and_its_sessio
             await asyncio.gather(
                 *(
                     terminals.open(
-                        f"chat{index}", "echo said-$((40 + 2)) >&2; exit 3", (), workspace_dir(), False, "run_test"
+                        f"chat{index}", "echo said-$((40 + 2)) >&2; exit 3", (), workspace_dir(), False, "run_test", ""
                     )
                     for index in range(40)
                 )
@@ -498,6 +515,7 @@ async def test_a_session_closed_while_its_program_prints_on_its_way_out_closes_i
             workspace_dir(),
             False,
             "run_test",
+            "",
         )
         # Let the shell set its trap first.
         await _trap_is_set(talker)
@@ -562,10 +580,10 @@ async def test_a_command_in_the_background_needs_a_chat_to_tell(runtime: Runtime
 async def test_a_chat_keeps_its_limit_of_sessions_and_an_idle_session_is_closed(runtime: Runtime) -> None:
     terminals: Terminals = Terminals(1, 1.0, runtime.shell_env)
     try:
-        first: str = (await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")).id
+        first: str = (await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test", "")).id
         with pytest.raises(ToolInputError, match="the most it may have"):
-            await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
-        await terminals.open("another chat", "sleep 30", (), workspace_dir(), False, "run_test")
+            await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test", "")
+        await terminals.open("another chat", "sleep 30", (), workspace_dir(), False, "run_test", "")
         # The reaper looks every half of the idle time: wait for it to take the first one.
         async with asyncio.timeout(10.0):
             while terminals.sessions("chat") != []:  # noqa: ASYNC110 - polls the sessions
@@ -581,11 +599,11 @@ async def test_a_session_whose_program_ended_leaves_room_for_another(runtime: Ru
     three of them refused a fourth for half an hour; the ended one stays to be read, its exit status with it."""
     terminals: Terminals = Terminals(1, 60.0, runtime.shell_env)
     try:
-        done: TerminalSession = await terminals.open("chat", "echo built", (), workspace_dir(), False, "run_test")
+        done: TerminalSession = await terminals.open("chat", "echo built", (), workspace_dir(), False, "run_test", "")
         await asyncio.wait_for(done.finished.wait(), 10.0)
-        server: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
+        server: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test", "")
         with pytest.raises(ToolInputError, match=f"1 terminal sessions running \\({server.id}\\)"):
-            await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
+            await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test", "")
         assert [session.id for session in terminals.sessions("chat")] == [done.id, server.id]
         assert (await done.read(0.0)).strip() == "built" and await done.exit_code() == 0
     finally:
@@ -597,8 +615,8 @@ async def test_the_emergency_stop_closes_every_terminal_and_drops_what_waits_to_
     running would go on; the stop closes every session of every chat."""
     terminals: Terminals = Terminals(3, 60.0, runtime.shell_env)
     try:
-        first: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
-        second: TerminalSession = await terminals.open("other", "cat", (), workspace_dir(), False, "run_test")
+        first: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test", "")
+        second: TerminalSession = await terminals.open("other", "cat", (), workspace_dir(), False, "run_test", "")
         second.send("x" * 20_000 + "\n")
         assert await terminals.close_all() == 2
         assert terminals.sessions("chat") == [] and terminals.sessions("other") == []

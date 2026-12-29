@@ -92,7 +92,7 @@ async def test_a_word_that_ends_a_hold_whose_answer_is_being_written_carries_the
 
 
 async def test_a_message_that_came_before_the_reply_began_ends_it_as_it_begins() -> None:
-    follow: Any = _writing(owner=SimpleNamespace(sent=lambda written: None, taken=lambda: None))
+    follow: Any = _writing(owner=SimpleNamespace(sent=lambda whose, written: None, taken=lambda whose: None))
     follow.__dict__.update(step=None, weigh_session=lambda tokens: None)
     await follow.steer(_input("and the tide"))
     assert _sent(follow) == [f"and the tide\n\n{_MEANWHILE}"]

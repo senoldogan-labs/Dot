@@ -227,18 +227,18 @@ final class StreamingLiveUITests: XCTestCase {
         sleep(1)
     }
 
-    /// Item 2677, on the real engine: a run that starts a helper (`delegate`) draws no row of it in the stream; the
-    /// ⋯ menu's Helpers line counts it and its sheet lists it.
+    /// Items 2677 and 4407, on the real engine: a run that starts a helper (`delegate`) draws no row of it among its
+    /// messages; the helper stands under the chat while it works, and the ⋯ menu's Helpers line opens the sheet that lists it.
     func testAHelperIsNoRowAndTheMenuHoldsIt() throws {
         let app: XCUIApplication = try launch(scene: "live-chat")
         type(app, "helper: group")
         chatMenuLine(app, "chat.helpers").tap()
-        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "wait for the test")).firstMatch
+        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'helper.row' AND label BEGINSWITH[c] %@", "wait for the test")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the Helpers sheet lists the helper once it started")
         shot(app, "helpers-live-agents")
         // Asked once the helper is there: before it started, no row says nothing.
         app.navigationBars["Helpers"].buttons["Close"].tap()
         XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10), "the chat is back")
-        XCTAssertFalse(app.buttons["helpers.group"].exists, "no helpers' row in the stream")
+        XCTAssertTrue(app.buttons["chat.helper.row"].firstMatch.exists, "the helper stands under the chat while it works")
     }
 }

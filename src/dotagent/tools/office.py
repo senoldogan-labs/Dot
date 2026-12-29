@@ -4,11 +4,11 @@ understood). The tools of the group ``chats``, which read but for ``send_to_chat
 
 - ``agents_now``: Dot and every agent, each with its role, its teams and what it does now (working on a goal, waiting
   for the owner, free), so a run knows whom a name or a team means.
-- ``read_agent_chat``: the newest messages of an agent's newest chat (or Dot's), with what its run does now, so a run
-  sent to help can see where the other stands before it messages it (``message_agent``).
 - ``chats`` (item 953): the chats of this Mac, the owner's, the agents' and Dot's own, newest first, found by the words
   of their titles, each with whose it is and where it stands, so a run knows where a thing was talked about.
-- ``read_chat`` (item 953): the newest messages of one of them, by its id, as ``read_agent_chat`` reads an agent's.
+- ``read_chat`` (items 890 and 953): the newest messages of one of them, with what its run does now, by its id, a
+  run's id, or the name of an agent (or Dot) for its newest chat, so a run sent to help can see where the other stands
+  before it messages it (``message_agent``).
 - ``send_to_chat`` (item 957): a note to the run at work in one of them, which it reads before its next step: Dot's
   words, never the owner's, that start nothing (:meth:`dotagent.agent.manager.RunManager.note_chat`).
 
@@ -19,13 +19,14 @@ are masked. None of the reading tools changes anything, and every chat is its ow
 of Dot's may already be shown by the owner."""
 
 import asyncio
+import contextlib
 import secrets
 import time
 from collections.abc import Sequence
 
 from pydantic import Field
 
-from dotagent.core.errors import ToolExecutionError, ToolInputError
+from dotagent.core.errors import NotFoundError, ToolExecutionError, ToolInputError
 from dotagent.core.text import redact_known, truncate_tail, unclosing
 from dotagent.llm.types import Message
 from dotagent.policy.types import ActionInfo
@@ -46,10 +47,9 @@ from dotagent.tools.base import (
 )
 from dotagent.tools.context import ChatNote, Spawner, ToolContext
 from dotagent.tools.delegate import DELEGATE_SOURCE
-from dotagent.tools.team import TEAM_SOURCE
+from dotagent.tools.team import TEAM_SOURCE, find_agent
 
 AGENTS_NOW_TOOL: str = "agents_now"
-READ_AGENT_CHAT_TOOL: str = "read_agent_chat"
 CHATS_TOOL: str = "chats"
 READ_CHAT_TOOL: str = "read_chat"
 SEND_TO_CHAT_TOOL: str = "send_to_chat"
@@ -58,6 +58,8 @@ _MOST_NOTES: int = 6
 _NOTE_CHARS: int = 2000
 # The most chats ``chats`` lists.
 _MOST_CHATS: int = 50
+# The most agents a refusal names.
+_MOST_NAMED: int = 12
 _TITLE_CHARS: int = 100
 # Whose a chat is, by the source of its thread, when no agent works in it.
 _WHOSE: dict[str, str] = {
@@ -126,7 +128,7 @@ def render_message(message: Message) -> str | None:
 async def read_thread(store: Store, newest: RunRecord, name: str, messages: int) -> ToolResult:
     """The newest ``messages`` messages of the chat of ``newest`` (its newest run), headed by what ``name`` does now:
     fenced and marked untrusted when one of its runs read content third parties can author (item 243), the secrets
-    Dot holds masked. ``read_agent_chat`` and ``read_chat`` (item 953) read a chat so."""
+    Dot holds masked."""
     # Whether a run of the chat ever read such content, not whether one ended so (item 974): the owner's later words
     # clear a run's taint, not what it read, which the chat's history keeps and a reader takes; nor do the words of a
     # run deleted since with the chat it came from (item 952), nor those of a run older than the newest twenty.
@@ -147,12 +149,6 @@ async def read_thread(store: Store, newest: RunRecord, name: str, messages: int)
 
 class AgentsNowArgs(ToolArgs):
     pass
-
-
-class ReadAgentChatArgs(ToolArgs):
-    agent: str = Field(min_length=1, description='Its name, or "Dot".')
-    messages: int = Field(default=20, ge=1, le=_MOST_MESSAGES, description="How many newest messages.")
-    run: str | None = Field(default=None, description="One of its runs, to read that run's chat, not its newest.")
 
 
 async def _waiting_runs(store: Store) -> set[str]:
@@ -194,8 +190,8 @@ def _agents_now_tool() -> RegisteredTool:
         held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         listing = redact_known(listing, held)
         head: str = (
-            "The agents of this Mac and what each does now. read_agent_chat shows where one stands; message_agent "
-            "sends it work or help."
+            "The agents of this Mac and what each does now. read_chat shows where one stands, by its name; "
+            "message_agent sends it work or help."
         )
         if tainted:
             return mark_untrusted(ok(f"{head}\n{_fence(listing, secrets.token_hex(_NONCE_BYTES), 'all')}"))
@@ -213,64 +209,15 @@ def _agents_now_tool() -> RegisteredTool:
     )
 
 
-def _read_agent_chat_tool() -> RegisteredTool:
-    def classify(args: ReadAgentChatArgs, _ctx: ToolContext) -> ActionInfo:
-        name: str = truncate_tail(args.agent.strip(), 60)
-        return ActionInfo(
-            tool=READ_AGENT_CHAT_TOOL, kind="read", risk="safe", summary=f"Read {name}'s chat", target=name, flags=()
-        )
-
-    async def run(args: ReadAgentChatArgs, ctx: ToolContext) -> ToolResult:
-        store: Store = ctx.runtime.store
-        wanted: str = args.agent.strip()
-        newest: RunRecord | None
-        name: str
-        owner: str | None = None
-        if wanted.casefold() == DOT_NAME.casefold():
-            newest, name = await store.latest_dot_run(), DOT_NAME
-        else:
-            agents: list[AgentRecord] = await store.list_agents()
-            agent: AgentRecord | None = next(
-                (found for found in agents if found.id == wanted or found.name.casefold() == wanted.casefold()), None
-            )
-            if agent is None:
-                raise ToolInputError(
-                    "no agent has that name",
-                    {"agent": wanted, "agents": ", ".join([DOT_NAME, *(found.name for found in agents)])},
-                )
-            newest, name, owner = (await store.latest_agent_runs()).get(agent.id), agent.name, agent.id
-        if args.run is not None and args.run.strip() != "":
-            # A run of its own named (item 902: the helper the owner sends reads the work it helps, not the newest
-            # chat, which may be another of the same agent's).
-            named: RunRecord = await store.get_run(args.run.strip())
-            if named.agent_id != owner:
-                raise ToolInputError("that run is not one of this agent's", {"agent": name, "run": named.id})
-            newest = named
-        if newest is None:
-            return ok(f"{name} has no chat yet: it has not worked.")
-        if newest.thread_id == ctx.thread_id:
-            return ok(f"{name}'s chat asked for is this one: what it says is above.")
-        return await read_thread(store, newest, name, args.messages)
-
-    return make_tool(
-        name=READ_AGENT_CHAT_TOOL,
-        description="Read an agent's newest chat, or one run's, and what it does now, before you help it.",
-        args_model=ReadAgentChatArgs,
-        modes=ALL_MODES,
-        parallel_safe=True,
-        timeout_s=15.0,
-        classify=classify,
-        run=run,
-    )
-
-
 class ChatsArgs(ToolArgs):
     words: str = Field(default="", description="Words of its title; empty: the newest.")
     limit: int = Field(default=15, ge=1, le=_MOST_CHATS)
 
 
 class ReadChatArgs(ToolArgs):
-    chat: str = Field(min_length=1, description="Its id, from chats.")
+    chat: str = Field(
+        min_length=1, description="Its id, from chats; or an agent's name or \"Dot\" for its newest; or a run's id."
+    )
     messages: int = Field(default=20, ge=1, le=_MOST_MESSAGES)
 
 
@@ -362,6 +309,37 @@ def _chats_tool() -> RegisteredTool:
     )
 
 
+async def _chat_by_name(store: Store, asked: str, agents: Sequence[AgentRecord]) -> tuple[str, RunRecord | None] | None:
+    """The name of Dot or of the agent that ``asked`` means and the newest run of its newest chat (``None`` before it
+    worked); ``None`` when ``asked`` names neither."""
+    if asked.casefold() == DOT_NAME.casefold():
+        return DOT_NAME, await store.latest_dot_run()
+    agent: AgentRecord | None = find_agent(list(agents), asked)
+    return None if agent is None else (agent.name, (await store.latest_agent_runs()).get(agent.id))
+
+
+async def _chat_by_id(store: Store, asked: str, agents: Sequence[AgentRecord]) -> tuple[str, RunRecord | None]:
+    """What the chat ``asked`` is called and its newest run (``None`` before its first): ``asked`` is the chat's id, or
+    that of one of its runs (item 902: a helper reads the work it was sent to help, not that agent's newest chat)."""
+    chat: str = asked
+    if asked.startswith("run_"):
+        with contextlib.suppress(NotFoundError):
+            chat = (await store.get_run(asked)).thread_id
+    if await store.chats_gone([chat]):
+        names: list[str] = [DOT_NAME, *(agent.name for agent in agents)]
+        more: str = f" and {len(names) - _MOST_NAMED} more, which agents_now lists" if len(names) > _MOST_NAMED else ""
+        raise ToolInputError(
+            "no chat has that id and no agent that name; chats finds a chat's id. The agents: "
+            f"{', '.join(names[:_MOST_NAMED])}{more}",
+            {"chat": asked},
+        )
+    newest: list[RunRecord] = await store.list_runs(1, chat)
+    if not newest:
+        return f"The chat {chat}", None
+    whose_it_is: str = whose(await store.get_thread(chat), newest[0], {agent.id: agent.name for agent in agents})
+    return f"The chat {chat} ({whose_it_is})", newest[0]
+
+
 def _read_chat_tool() -> RegisteredTool:
     def classify(args: ReadChatArgs, _ctx: ToolContext) -> ActionInfo:
         chat: str = truncate_tail(args.chat.strip(), 60)
@@ -371,21 +349,19 @@ def _read_chat_tool() -> RegisteredTool:
 
     async def run(args: ReadChatArgs, ctx: ToolContext) -> ToolResult:
         store: Store = ctx.runtime.store
-        chat: str = args.chat.strip()
-        if chat == ctx.thread_id:
+        asked: str = args.chat.strip()
+        agents: list[AgentRecord] = await store.list_agents()
+        by_name: tuple[str, RunRecord | None] | None = await _chat_by_name(store, asked, agents)
+        name, newest = by_name if by_name is not None else await _chat_by_id(store, asked, agents)
+        if newest is None:
+            return ok(f"{name} has no chat yet: it has not worked." if by_name else f"{name} has no message yet.")
+        if newest.thread_id == ctx.thread_id:
             return ok("That chat is this one: what it says is above.")
-        newest_runs: list[RunRecord] = await store.list_runs(1, chat)
-        if not newest_runs:
-            await store.get_thread(chat)
-            return ok("That chat has no message yet.")
-        thread: ThreadRecord = await store.get_thread(chat)
-        names: dict[str, str] = {agent.id: agent.name for agent in await store.list_agents()}
-        named: str = f"The chat {chat} ({whose(thread, newest_runs[0], names)})"
-        return await read_thread(store, newest_runs[0], named, args.messages)
+        return await read_thread(store, newest, name, args.messages)
 
     return make_tool(
         name=READ_CHAT_TOOL,
-        description="Read a chat's newest messages and what it does now.",
+        description="Read a chat's newest messages and what it does now, as before you help an agent.",
         args_model=ReadChatArgs,
         modes=ALL_MODES,
         parallel_safe=True,
@@ -472,4 +448,4 @@ def _send_to_chat_tool() -> RegisteredTool:
 
 
 def build_office_tools() -> tuple[RegisteredTool, ...]:
-    return (_agents_now_tool(), _read_agent_chat_tool(), _chats_tool(), _read_chat_tool(), _send_to_chat_tool())
+    return (_agents_now_tool(), _chats_tool(), _read_chat_tool(), _send_to_chat_tool())

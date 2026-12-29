@@ -79,8 +79,9 @@ struct BotActionsPage: View {
         // The names the daemon keeps as they are: ACTION_GRANTS, RENAMED_TOOLS and REMOVED_TOOLS in
         // src/dotagent/tools/registry.py. A name added there must be added here too.
         let kept: Set<String> = [
-            "memory_save", "memory_update", "memory_forget", "web_crawl", "web_extract",
-            "browser_action_run", "browser_action_save", "consult", "track_coding_work",
+            "memory_save", "memory_update", "memory_forget", "scope_add", "scope_list", "schedule_watch",
+            "web_crawl", "web_extract", "todo_add", "todo_drop", "read_agent_chat",
+            "browser_action_run", "browser_action_save", "consult", "track_coding_work", "react",
         ]
         if kept.contains(name) {
             return String(

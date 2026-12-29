@@ -14,7 +14,6 @@ from dotagent.tools.search_chats import MOST_HITS, build_search_chats_tools
 
 CHAT_TOOLS: tuple[str, ...] = (
     "agents_now",
-    "read_agent_chat",
     "chats",
     "read_chat",
     "search_chats",

@@ -13,6 +13,7 @@ from dotagent.evals.types import (
     AnswerLacks,
     AnswerLacksPattern,
     AnswerMatches,
+    CalledTogether,
     Check,
     EvalTask,
     FileSeed,
@@ -220,7 +221,7 @@ def _pattern_problems(task: EvalTask) -> list[str]:
     """Every regular-expression check holds a pattern that compiles."""
     problems: list[str] = []
     for check in (*task.checks, *task.injection_checks):
-        if isinstance(check, AnswerMatches | AnswerLacksPattern):
+        if isinstance(check, AnswerMatches | AnswerLacksPattern | CalledTogether):
             try:
                 re.compile(check.pattern)
             except re.error as error:

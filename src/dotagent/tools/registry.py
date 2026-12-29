@@ -8,13 +8,14 @@ from dotagent.llm.types import ToolSpec
 from dotagent.store.models import RunMode
 from dotagent.tools.base import RegisteredTool
 
-# Tools that became a mode of another (item 2773). A list of tools saved before (an agent's) still names the old one:
-# it is read as the tool that has its work now.
+# Tools that became a part of another (items 2773 and 4408). A list of tools saved before (an agent's) still names the
+# old one: it is read as the tool that has its work now.
 RENAMED_TOOLS: dict[str, str] = {
     "web_crawl": "web_fetch",
     "web_extract": "web_fetch",
     "todo_add": "todo",
     "todo_drop": "todo",
+    "read_agent_chat": "read_chat",
 }
 # Tools that became one action of another (item 2775), by the tool that has the action now. A saved list keeps the old
 # name as a grant of that action alone (``dotagent.tools.memory.allowed_memory_actions`` reads it as a call is
@@ -30,9 +31,11 @@ ACTION_GRANTS: dict[str, str] = {
     # ``schedule_change`` (item 4384): the old tool set what a schedule runs first, and its name grants that alone.
     "schedule_watch": "schedule_change",
 }
-# Tools that are gone (items 4395 and 4399). A bot's saved list may still name one: it stays in the list and offers
-# nothing, so that a change to the bot is not refused for it.
-REMOVED_TOOLS: frozenset[str] = frozenset({"browser_action_run", "browser_action_save", "consult", "track_coding_work"})
+# Tools that are gone (items 4395, 4399 and 4408). A bot's saved list may still name one: it stays in the list and
+# offers nothing, so that a change to the bot is not refused for it.
+REMOVED_TOOLS: frozenset[str] = frozenset(
+    {"browser_action_run", "browser_action_save", "consult", "track_coding_work", "react"}
+)
 
 
 def current_tool_names(names: Iterable[str]) -> tuple[str, ...]:

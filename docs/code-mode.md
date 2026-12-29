@@ -18,8 +18,8 @@ footer with the number of tool calls and the seconds: `[3 tool calls, 1.2 s]`. A
 printed is told so. A code that fails is an error result with the end of its traceback, in which Dot's own paths are said
 short (`<tools>`, `<scratch>`, `<python>`, `<dot home>`, `~`) and the lines of the code are shown; one whose traceback
 ends on a file it could not open (`PermissionError` from the sandbox, `FileNotFoundError`) is told after it that the code
-opens only its scratch folder, which is not the run's working directory, and to copy the files it needs there first or
-read one with `read_file` (item 2066). One that is stopped (its own time, its memory, its calls, its output, its scratch folder, the run's Stop) is an error that says which and what
+opens only its scratch folder, which is not the run's working directory, and to run `python3` with `shell` for files of this Mac or
+copy them there first (items 2066 and 4408). One that is stopped (its own time, its memory, its calls, its output, its scratch folder, the run's Stop) is an error that says which and what
 to do about it, with what it printed before.
 
 The code calls tools as functions of `dot_tools` (see "The tools as files" below), parameters as keywords. A result is the
@@ -90,8 +90,8 @@ code waits (the wait is not its time). A refusal, by the policy, your rules, you
 and marks the result of the `code_run`.
 
 What a code cannot call: `code_run` (no code starts code, and a call made from code is handed no way to make calls either),
-`finish`, `ask_user`, `ask_secret`, `close_question`, `browser_captcha`, `browser_handoff`, `use_tools`, the plan and the reaction (`update_plan`,
-`mark_plan_step`, `react`), the tools that start or steer another run, agent or chat (`delegate`,
+`finish`, `ask_user`, `ask_secret`, `close_question`, `browser_captcha`, `browser_handoff`, `use_tools`, the plan (`update_plan`,
+`mark_plan_step`), the tools that start or steer another run, agent or chat (`delegate`,
 `message_agent`, `assign_work`, `work_orders`, `review_work`, `create_agent`, `create_team`, `send_to_chat`,
 `pass_reply`, `schedule_create`), `wait_until` (poll with `time.sleep`), and the families `terminal_*`
 and `phone_*`. The code is told which, and why, and the gate is not asked. Everything else the run's mode and

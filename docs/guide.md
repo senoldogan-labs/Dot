@@ -80,7 +80,7 @@ The iPhone reaches your Mac through **Tailscale**, a free app that links your ow
 
 ### Your first chat
 
-1. In Dot Next, on **Chats**, tap the write button (the pencil). Your chat with Dot opens.
+1. In Dot Next, on **Chats**, tap the write button (the pencil), then **Dot**. An empty chat with Dot opens.
 2. In the box **Message Dot**, type "Make a packing list for a weekend away" and send it.
 3. Dot may ask a question first; answer it on the card. While it works, tap the line under your message to see its
    steps.
@@ -211,7 +211,7 @@ website. You can also ask Dot in a chat: "Every weekday at 7:30, tell me today's
 A **bot** is a helper you set up once: a name, a job, instructions and the actions it may use. It keeps one
 conversation with you, so it builds on what you told it before.
 
-1. On **Chats**, press and hold the write button, then tap **New bot**.
+1. On **Chats**, tap the write button, then **New bot**.
 2. Give it a **Name**, and answer **What should it do?** in one line: "Watch my inbox each morning and tell me what
    needs an answer."
 3. Leave **Instructions** empty and tap **Create**: Dot writes them. Read them, then tap **Create** again.

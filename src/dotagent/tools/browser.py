@@ -1651,7 +1651,9 @@ def _eval_tool() -> RegisteredTool:
             tuple(args.refs or ()),
             lambda address: same_page_origin(authorized.target, address),
         )
-        rendered: str = render_script_run(script_run, waited_s, _nonce(), _body_budget(ctx), "browser_act")
+        # As much as the result holds, not a snapshot's limit: code that asked for the value reads it whole (item 4408).
+        room: int = text_room(ctx.output_chars, _HEADROOM_CHARS)
+        rendered: str = render_script_run(script_run, waited_s, _nonce(), room, "browser_act")
         # The value is the page's: the run reads it as untrusted, whatever it says.
         failed: bool = script_run.end in ("error", "timeout") or script_run.stopped_presses > 0
         return mark_untrusted(fail(rendered) if failed else ok(rendered))

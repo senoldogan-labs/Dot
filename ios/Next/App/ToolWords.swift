@@ -46,10 +46,36 @@ func dotToolWords(_ tool: String) -> String? {
     case "todo": String(localized: "To-do list", comment: "Tool row of Dot's own tool: a to-do added or dropped")
     case "todo_add": String(localized: "Add to-do", comment: "Tool row of Dot's own tool: a to-do added")
     case "todo_drop": String(localized: "Drop to-do", comment: "Tool row of Dot's own tool: a to-do dropped")
-    case "react": String(localized: "React to your message", comment: "Tool row of Dot's own tool: a reaction on the owner's message")
     case "wait_until": String(localized: "Wait", comment: "Tool row of Dot's own tool: a wait until a condition holds")
     default: tool.hasPrefix("objective") ? toolName(tool) : nil
     }
+}
+
+/// What heads the row of work handed over (item 4407): the bot asked, else the job, else that a helper has it. Pure.
+func handOverName(_ handed: HandOver) -> String {
+    if let name = handed.name { return name }
+    return handed.job.isEmpty ? String(localized: "Handed to a helper", comment: "Tool row of Dot's own tool: a part handed to a helper (never 'delegate')") : handed.job
+}
+
+/// How work handed over stands: the word of the helper's own state, and no more than that it was handed over while the
+/// phone knows none. Pure.
+func handOverState(_ handed: HandOver) -> String {
+    handed.phase?.word ?? String(localized: "Handed over", comment: "Tool row: work given to a helper or another bot, and the phone does not know how it stands")
+}
+
+/// The quiet line under the row of work handed over: the first words of what the helper brought back once it is done, else
+/// the job of a bot, whose name heads the row. Pure.
+func handOverDetail(_ handed: HandOver) -> String {
+    let said: String = handed.phase == .done ? handed.report.split(whereSeparator: \.isNewline).first.map { plainWords(String($0)) } ?? "" : ""
+    if !said.isEmpty { return said }
+    return handed.name == nil ? "" : handed.job
+}
+
+/// What an opened step shows as its answer: of work handed over the helper's own words, never Dot's note to the model
+/// around them; a call that failed before a helper began keeps what it says. Pure.
+func stepOutput(_ entry: ToolEntry) -> String {
+    guard let handed = entry.handOver else { return entry.output }
+    return handed.run == nil && entry.state == .failed ? entry.output : handed.report
 }
 
 /// Whether a call is one of Dot's own tools, which wears Dot's mark; a task handed to a helper wears the hammer, as the

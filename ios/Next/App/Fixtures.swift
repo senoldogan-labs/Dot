@@ -125,10 +125,16 @@
         /// Two posted posts and two reply drafts, each row after Dot's line naming it (item 2188): the post cards' rows,
         /// the thread of a reply and "Use this draft" (`UITests/ChatUITests.swift`).
         case postCards = "n2-post-cards"
-        /// The main run has stopped and only waits for a helper it delegated to (its newest step's one open call is a
-        /// delegate): the capsule's people segment counts 1/2 with no waiting words beside it (item 3780; the wait is in its
-        /// VoiceOver label). In `n2-chat` the run works beside its helper.
+        /// Two helpers at work under a run that waits for one of them (item 4407): a bot, whose row has its name over its
+        /// job, and a plain helper, headed by its job, which the live line says too. With `-showSteps YES -toolCallMode
+        /// showAll` the steps that asked for them are not drawn beside their rows. Checked in Turkish, light and dark.
         case helpersWait = "n2-helpers"
+        /// The same two helpers at work after the run that asked for them ended (item 4407): the chat has no live line and
+        /// still shows who works for it.
+        case helpersFree = "n2-helpers-free"
+        /// Two commands left to run in the background after their run ended (item 4413): one with its model's words and a
+        /// long command, one with none.
+        case background = "n2-background"
         /// A refused secret card over a run that ended waiting on the owner (item 3783): both notices begin
         /// where the messages' words do (item 4269), plain, no filled bar and no icon, the question card still in the dock.
         case notices = "n2-notices"
@@ -507,7 +513,7 @@
             switch self {
             case .failed, .failedEnds, .runEnds: "failed"
             case .stoppedAsk: "cancelled"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .check, .queueIdle, .editedFile, .recovered, .lines, .notices, .quote:
+            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .check, .queueIdle, .editedFile, .recovered, .lines, .notices, .quote, .helpersFree, .background:
                 "done"
             default: "running"
             }
@@ -651,7 +657,7 @@
                     #"{"id":7,"run_id":"run_b","ts":\#(at + 40),"kind":"tool_result","data":{"call_id":"d3","ok":false,"text":"1 test failed"}}"#,
                     #"{"id":8,"run_id":"run_b","ts":\#(at + 42),"kind":"assistant","data":{"text":"","thinking":"The test compares today with a fixed date. A frozen clock fixes it.","step":3}}"#,
                     #"{"id":9,"run_id":"run_b","ts":\#(at + 44),"kind":"tool_call","data":{"call_id":"d4","tool":"delegate","args":{"goal":"Check the other date tests"}}}"#,
-                    #"{"id":10,"run_id":"run_b","ts":\#(at + 46),"kind":"tool_result","data":{"call_id":"d4","ok":true,"text":"started"}}"#,
+                    #"{"id":10,"run_id":"run_b","ts":\#(at + 46),"kind":"tool_result","data":{"call_id":"d4","ok":true,"text":"Delegated run run_d4 on claude_code:opus keeps working in the background.\nYou asked for no wait."}}"#,
                     #"{"id":11,"run_id":"run_b","ts":\#(at + 50),"kind":"tool_call","data":{"call_id":"d5","tool":"write_file","args":{"path":"~/Projects/site/Tests/CalendarTests.swift"}}}"#,
                     #"{"id":12,"run_id":"run_b","ts":\#(at + 52),"kind":"tool_result","data":{"call_id":"d5","ok":true,"text":"written"}}"#,
                     #"{"id":13,"run_id":"run_b","ts":\#(at + 60),"kind":"tool_call","data":{"call_id":"d6","tool":"shell","args":{"command":"swift test","description":"Running the unit tests"}}}"#,
@@ -786,6 +792,12 @@
                 {"run":\(secondRun),"title":"Dentist and the website","active":\(runB == "running"),"held":false,"choices":null}
                 """
                 : "null"
+            // A helper outlives the run that asked for it only where the scene is about that, and the waiting line's scene
+            // is about that line alone.
+            let botEnded: Bool = self == .waiting || (runB != "running" && self != .helpersFree)
+            let twoAtWork: Bool = self == .helpersWait || self == .helpersFree
+            let botStep: String = #"{"tool":"browser_open","target":"https://dentist.example/booking","line":"","at":\#(now - 20)}"#
+            let plainStep: String = twoAtWork ? #"{"tool":"shell","target":"icalbuddy eventsFrom:today to:+7","line":"","at":\#(now - 5)}"# : "null"
             let json = """
                 {"revision":7,
                  "thread":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"agent_id":null},
@@ -798,16 +810,23 @@
                  "queue":{"held":false,"messages":\(queue),"beside_run_id":"run_b","beside_thread_id":null},
                  "asks":\(asks),
                  "helpers":[
-                   {"run_id":"run_h1","parent_run_id":"run_b","thread_id":"thr_h1","agent_id":"agent_clinic","agent_name":"Clinic Scheduler","title":"Check the dentist's free slots on their booking page","status":"running","started_at":\(now - 2475),"finished_at":null,"provider":"claude_code","model":"opus","effort":"medium","step":{"tool":"browser_open","target":"https://dentist.example/booking","line":"","at":\(now - 20)},"blocking":\(self == .helpersWait),"stop":"/api/runs/run_h1/cancel"},
-                   {"run_id":"run_h2","parent_run_id":"run_b","thread_id":"thr_h2","agent_id":null,"title":"Read the calendar for next week","status":"done","started_at":\(now - 2400),"finished_at":\(now - 2380),"provider":"claude_code","model":"sonnet","effort":"low","step":null,"blocking":false,"stop":"/api/runs/run_h2/cancel"}
+                   {"run_id":"run_h1","parent_run_id":"run_b","thread_id":"thr_h1","agent_id":"agent_clinic","agent_name":"Clinic Scheduler","title":"Check the dentist's free slots on their booking page","status":"\(botEnded ? "done" : "running")","started_at":\(now - 2475),"finished_at":\(botEnded ? "\(now - 1200)" : "null"),"provider":"claude_code","model":"opus","effort":"medium","step":\(botEnded ? "null" : botStep),"blocking":false,"stop":"/api/runs/run_h1/cancel"},
+                   {"run_id":"run_h2","parent_run_id":"run_b","thread_id":"thr_h2","agent_id":null,"title":"Read the calendar for next week","status":"\(twoAtWork ? "running" : "done")","started_at":\(now - 2400),"finished_at":\(twoAtWork ? "null" : "\(now - 2380)"),"provider":"claude_code","model":"sonnet","effort":"low","step":\(plainStep),"blocking":\(self == .helpersWait),"stop":"/api/runs/run_h2/cancel"}
                  ],
-                 "background":[],
+                 "background":\(self == .background ? Self.backgroundJSON(now: now) : "[]"),
                  "reactions":[{"run_id":"run_a","message":"answer","reaction":"good"}],
                  "drafts":[],
                  "schedules":\(schedules),
                  "tasks":\(tasks)\(self == .workOrders ? Self.ordersJSON(now: now) : "")}
                 """
             return json
+        }
+
+        private static func backgroundJSON(now: Double) -> String {
+            #"""
+            [{"kind":"command","id":"t4","title":"Build the site and run every page's checks","command":"cd ~/Projects/site && npm run build && npm test -- --reporter dot \u003e /tmp/site.log\ngit add -A && git commit -m \"The booking page loads on a slow phone\"\nfor page in home booking contact prices; do\n  curl -fsS \"https://site.example/$page\" \u003e /dev/null || echo \"$page fails\"\ndone","started_at":\#(now - 134)},
+             {"kind":"command","id":"t5","title":"gh pr checks 554 --watch","command":"gh pr checks 554 --watch","started_at":\#(now - 42)}]
+            """#
         }
 
         private func eventsJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
@@ -853,8 +872,8 @@
                 ###"{"id":9,"run_id":"run_a","ts":\###(a + 134),"kind":"run_finished","data":{"status":"done","result":"## Fixed\nThe build failed because **Node 18** was pinned on CI while the lock file needs Node 22.\n\n| Agent | Job |\n|---|---|\n| Invention Scout | Checks a lost invention against two independent sources and lists the Commons images with their licences → `research/<date>-<slug>.md` |\n| Story Scripter | Writes 9 scenes of 130–145 words in English to `script.json` (the hook in the first 3 s, an ironic close) |\n| Channel Analyst | Measures the weekly views |\n\n```yaml\n- uses: actions/setup-node@v4\n  with:\n    node-version: 22\n```\n\nhttps://github.com/example/site/pull/1012 merged, see [Node's release notes](https://nodejs.org/en/blog) for 22. The notes are in `~/Desktop/ci-notes.md`."}}"###,
                 #"{"id":19,"run_id":"run_b","ts":\#(b + 1),"kind":"first_words","data":{"text":"Looking at next week's calendar first.","model":"fast"}}"#,
                 #"{"id":20,"run_id":"run_b","ts":\#(b + 2),"kind":"plan","data":{"steps":[{"text":"Read next week's calendar","status":"done"},{"text":"Find free afternoon slots at the dentist","status":"in_progress"},{"text":"Book the slot you choose","status":"pending"}]}}"#,
-                #"{"id":21,"run_id":"run_b","ts":\#(b + 3),"kind":"tool_call","data":{"call_id":"b1","tool":"delegate","args":{"goal":"Check the dentist's free slots"}}}"#,
-                #"{"id":22,"run_id":"run_b","ts":\#(b + 4),"kind":"tool_result","data":{"call_id":"b1","ok":true,"text":"started"}}"#,
+                #"{"id":21,"run_id":"run_b","ts":\#(b + 3),"kind":"tool_call","data":{"call_id":"b1","tool":"message_agent","args":{"agent":"Clinic Scheduler","message":"Check the dentist's free slots on their booking page"}}}"#,
+                #"{"id":22,"run_id":"run_b","ts":\#(b + 4),"kind":"tool_result","data":{"call_id":"b1","ok":true,"text":"Clinic Scheduler (run run_h1) started on its part and works at the same time as the other agents. Its reply will reach this chat as a note from Dot."}}"#,
                 #"{"id":23,"run_id":"run_b","ts":\#(b + 30),"kind":"tool_call","data":{"call_id":"b2","tool":"browser_click","args":{"url":"https://dentist.example/booking"}}}"#,
                 #"{"id":24,"run_id":"run_b","ts":\#(b + 34),"kind":"tool_result","data":{"call_id":"b2","ok":true,"text":"clicked Next week","images":[]}}"#,
                 #"{"id":25,"run_id":"run_b","ts":\#(b + 40),"kind":"tool_call","data":{"call_id":"b3","tool":"shell","args":{"command":"icalbuddy eventsFrom:today to:+7"}}}"#,
@@ -956,11 +975,22 @@
                     #"{"id":34,"run_id":"run_b","ts":\#(b + 49),"kind":"steer","data":{"text":"[group chat] X Radar finished its part and said this in the group.\n<peer_message nonce=\"b7\" from=\"X Radar\">\n**8 aday** hazır, en iyi ikisi:\n1. [@not_sacke](https://x.com): iki ajana aynı hata\n2. [@0xfflock](https://x.com): körlemesine prompt\n</peer_message nonce=\"b7\">\nUse it.","files":[],"vouches":false,"reaction":"quiet","of_dot":true,"of_peer":true}}"#,
                     #"{"id":35,"run_id":"run_b","ts":\#(b + 50),"kind":"steer","data":{"text":"[group chat] X Editor, an agent of the team, wrote to you in the group while you work.\n<peer_message nonce=\"b8\" from=\"X Editor\">\nİlk taslak 08:45'ten önce gitmeli.\n</peer_message nonce=\"b8\">\nGo on.","files":[],"vouches":false,"reaction":"quiet","of_dot":true,"of_peer":true}}"#,
                 ])
-            case .helpersWait:
+            case .helpersWait, .helpersFree:
                 events.append(contentsOf: [
                     #"{"id":29,"run_id":"run_b","ts":\#(b + 44),"kind":"tool_result","data":{"call_id":"b4","ok":true,"text":"ready"}}"#,
                     #"{"id":30,"run_id":"run_b","ts":\#(b + 45),"kind":"assistant","data":{"text":"","step":5,"tool_calls":["delegate"]}}"#,
-                    #"{"id":31,"run_id":"run_b","ts":\#(b + 46),"kind":"tool_call","data":{"call_id":"b5","tool":"delegate","args":{"goal":"Check the dentist's free slots"}}}"#,
+                    #"{"id":31,"run_id":"run_b","ts":\#(b + 46),"kind":"tool_call","data":{"call_id":"b5","tool":"delegate","args":{"goal":"Read the calendar for next week. Say which afternoons are free."}}}"#,
+                ])
+                if self == .helpersFree {
+                    events.append(contentsOf: [
+                        #"{"id":32,"run_id":"run_b","ts":\#(b + 77),"kind":"tool_result","data":{"call_id":"b5","ok":true,"text":"Delegated run run_h2 on claude_code:sonnet keeps working in the background.\nYou asked for no wait. It was not stopped."}}"#,
+                        #"{"id":33,"run_id":"run_b","ts":\#(b + 80),"kind":"run_finished","data":{"status":"done","result":"The slots and your calendar are being checked. I will tell you which afternoon suits both."}}"#,
+                    ])
+                }
+            case .background:
+                events.append(contentsOf: [
+                    #"{"id":29,"run_id":"run_b","ts":\#(b + 44),"kind":"tool_result","data":{"call_id":"b4","ok":true,"text":"ready"}}"#,
+                    #"{"id":33,"run_id":"run_b","ts":\#(b + 80),"kind":"run_finished","data":{"status":"done","result":"The build and the checks run in the background. I will tell you when they end."}}"#,
                 ])
             case .restated:
                 events.append(contentsOf: [
@@ -1498,7 +1528,7 @@
                 #"{"id":32,"run_id":"run_b","ts":\#(b + 66),"kind":"tool_result","data":{"call_id":"c5","ok":true,"text":"picture","images":["live-dark.png","live-sheet.png"]}}"#,
                 #"{"id":33,"run_id":"run_b","ts":\#(b + 70),"kind":"plan","data":{"steps":[{"text":"Build the page","status":"done"},{"text":"Look at it in light and dark","status":"in_progress"},{"text":"Publish it","status":"pending"}]}}"#,
                 #"{"id":34,"run_id":"run_b","ts":\#(b + 72),"kind":"tool_call","data":{"call_id":"c6","tool":"delegate","args":{"goal":"Fresh look at the booking page"}}}"#,
-                #"{"id":35,"run_id":"run_b","ts":\#(b + 231),"kind":"tool_result","data":{"call_id":"c6","ok":true,"text":"The dark picture reads well; the price row is too pale in light."}}"#,
+                #"{"id":35,"run_id":"run_b","ts":\#(b + 231),"kind":"tool_result","data":{"call_id":"c6","ok":true,"text":"Delegated run run_h3 on claude_code:opus ended as done after 9 steps.\nThe dark picture reads well; the price row is too pale in light.\nNo Verification section was reported; treat the report as a claim and check the work before you rely on it."}}"#,
                 #"{"id":36,"run_id":"run_b","ts":\#(b + 232),"kind":"assistant","data":{"text":"","thinking":"The price row needs more contrast in light. I'll darken it and build again.","step":3}}"#,
                 #"{"id":37,"run_id":"run_b","ts":\#(b + 233),"kind":"tool_call","data":{"call_id":"c7","tool":"shell","args":{"command":"\#(command)","title":"Set up the build and install the test browser"}}}"#,
                 #"{"id":38,"run_id":"run_b","ts":\#(b + 234),"kind":"tool_result","data":{"call_id":"c7","ok":true,"text":"[exit 0 in 1.0s]\nDownloading Chrome Headless Shell\n100% of 103 MiB\ndownloaded to ~/Library/Caches/ms-playwright\nok"}}"#,
@@ -1552,7 +1582,7 @@
                 add(run, start + 45, "tool_result", #"{"call_id":"c\#(turn)c","ok":true,"text":"opened"}"#)
                 if turn == turns - 1 {
                     add(run, start + 46, "tool_call", #"{"call_id":"c\#(turn)d","tool":"delegate","args":{"goal":"Check the links of every page"}}"#)
-                    add(run, start + 47, "tool_result", #"{"call_id":"c\#(turn)d","ok":true,"text":"started"}"#)
+                    add(run, start + 47, "tool_result", #"{"call_id":"c\#(turn)d","ok":true,"text":"Delegated run run_lh1 on claude_code:sonnet ended as done after 6 steps.\nEvery link answers."}"#)
                 }
                 add(run, start + 300, "run_finished", #"{"status":"done","result":"\#(answer(turn))"}"#)
             }

@@ -211,11 +211,6 @@ func showInChatMissWords(unread: Bool) -> String {
         : String(localized: "That message is no longer available.", comment: "Gallery: the original message could not be opened")
 }
 
-/// A helper's state word from its run's status.
-func helperState(_ status: String) -> HelperState {
-    helperPhase(status)
-}
-
 // MARK: The chat list
 
 /// A share for a new chat has no server chat to open if its first answer was lost.
@@ -1604,12 +1599,11 @@ struct PushedNewChat: View {
 /// and shows "Stopping…" until the helper's status says it ended.
 struct LiveAgentsSheet: View {
     let thread: String
-    /// The chat is a group chat: its helpers are the team's members, and the sheet says how many work at once (item 2896).
-    var members: Bool = false
+    /// The helpers' runs whose Stop the owner pressed, here or on their rows under the chat.
+    @Binding var stopping: Set<String>
     let close: @MainActor @Sendable () -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.chatSwitch) private var chatSwitch: ChatSwitch?
-    @State private var stopping: Set<String> = []
     /// The helper whose chat the sheet shows (item 1880: a row opens its helper's chat).
     @State private var opened: String?
 
@@ -1621,7 +1615,7 @@ struct LiveAgentsSheet: View {
                     title: String(localized: "No helpers", comment: "Helpers sheet empty state: the chat started no helper"), systemImage: "person.2",
                     detail: String(localized: "Helpers Dot starts for this chat show here.", comment: "Helpers sheet empty state detail"), actionTitle: nil, action: {})
             } else {
-                SheetCard(header: members ? membersTogetherWords(helpers, stopsAsked: stopping) : nil) {
+                SheetCard(header: helpersAtWorkWords(helpersAtWork(helpers, stopsAsked: stopping).count)) {
                     ForEach(helpers, id: \.runId) { helper in
                         HelperSheetRow(
                             line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: stopping), agents: model.agents),

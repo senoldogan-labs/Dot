@@ -453,7 +453,8 @@ Both modes share what follows.
 - `browser_eval` runs JavaScript in the page of the run's own tab, in either mode, and gives back its value as JSON: an
   expression (`document.title`), a function, or a promise it awaits (`timeout_s`, 30 seconds by default, at most 600).
   It reads what the snapshot shortens (a whole list, a table, the data behind a page) and does in one call what would
-  take many steps. A value of more than about 1,000,000 characters is cut in the page and the call says so (item 3704).
+  take many steps. A value of more than about 1,000,000 characters is cut in the page and the call says so (item 3704);
+  a run reads as much of a value as one result holds, and code in `code_run` reads it whole (item 4408).
   Given `refs` of the latest snapshot (at most 20, item 738), the script is a function called with
   their elements, in that order, in the frame they are in (`browser_eval(script="(el) => el.click()", refs=["e12"])`),
   as the `args` of Chrome DevTools' `evaluate_script` are: it reaches the very element a step points at without a

@@ -926,7 +926,7 @@
     }
   },
   {
-    "description": "Run Python 3 in a sandbox: no network, no programs, no files but its scratch folder (its cwd, kept between code_runs; not your working dir). Use it for many tool calls, much data, a loop or a poll: call the tools from the code, filter and count in Python, and print only what you need (a count and at most 5 rows, never the raw dump): only what the code prints reaches you, with the number of tool calls and the time.\nTools are functions, parameters as keywords: `from dot_tools.servers.dot import <tool>` (Dot's own), `from dot_tools.servers.<server> import <tool>` (an MCP server's). A result is the tool's JSON as Python objects, else its text. `import dot_tools`: dot_tools.search_tools(\"words\", detail=\"name\"|\"description\"|\"schema\") finds tools, dot_tools.list_servers() says where they are, dot_tools.call(\"<name>\", ...) calls one by name.\nEvery call goes through the same approvals as if you made it: a refused call raises dot_tools.ToolRefused (do not try another way round), a failed one dot_tools.ToolError. Not callable: code_run, finish, ask_user, delegate, wait_until, terminal_*, phone_*. timeout_s: its own time (sleep counts), 120 s at most; 200 tool calls at most.",
+    "description": "Run Python 3 in a sandbox: no network, no programs, no files but its scratch folder (its cwd, kept between code_runs); files of this Mac: python3 with shell. Use it for many tool calls, much data from tools, a loop or a poll: call the tools from the code, filter and count in Python, and print only what you need (a count and at most 5 rows, never the raw dump): only that reaches you, with the number of tool calls and the time.\nTools are functions, parameters as keywords: `from dot_tools.servers.dot import <tool>` (Dot's own), `from dot_tools.servers.<server> import <tool>` (an MCP server's). A result is the tool's JSON as Python objects, else its text. `import dot_tools`: dot_tools.search_tools(\"words\", detail=\"name\"|\"description\"|\"schema\") finds tools, dot_tools.list_servers() says where they are, dot_tools.call(\"<name>\", ...) calls one by name.\nEvery call goes through the same approvals as if you made it: a refused call raises dot_tools.ToolRefused (do not try another way round), a failed one dot_tools.ToolError. Not callable: code_run, finish, ask_user, delegate, wait_until, terminal_*, phone_*. timeout_s: its own time (sleep counts), 120 s at most; 200 tool calls at most.",
     "name": "code_run",
     "parameters": {
       "additionalProperties": false,
@@ -1049,13 +1049,8 @@
     "parameters": {
       "additionalProperties": false,
       "properties": {
-        "agents_considered": {
-          "default": "",
-          "description": "With a team: the nearest agents, why none fits.",
-          "type": "string"
-        },
         "goal": {
-          "description": "A complete instruction (the agent cannot see this conversation): what to do, every input, what the answer must contain; in a browser the start page and when to stop. Ask it to end with a `Verification:` section: the check it ran and its answer.",
+          "description": "First line: the job in 2 to 6 words, in the user's language, ending in a full stop. Then a complete instruction (the agent cannot see this conversation): what to do, every input, what the answer must contain; in a browser the start page and when to stop. Ask it to end with a `Verification:` section: the check it ran and its answer.",
           "minLength": 1,
           "type": "string"
         },
@@ -1898,7 +1893,7 @@
     }
   },
   {
-    "description": "Message an agent of the team. It works in a run of its own, cannot see this conversation and replies once: send all it needs, for a part its role fits. An agent in a group chat: a note a working agent reads before its next step, no reply.",
+    "description": "Message an agent of the team. It works in a run of its own, cannot see this conversation and replies once: send all it needs, for a part its role fits. In a group chat an agent still at work reads it as a note before its next step.",
     "name": "message_agent",
     "parameters": {
       "additionalProperties": false,
@@ -2058,62 +2053,13 @@
     }
   },
   {
-    "description": "React to the user's latest message: 👍 done or under way, nothing more to say; 👀 starting something long. Once a run, never instead of an answer.",
-    "name": "react",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "reaction": {
-          "enum": [
-            "👍",
-            "👀"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "reaction"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "description": "Read an agent's newest chat, or one run's, and what it does now, before you help it.",
-    "name": "read_agent_chat",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "agent": {
-          "description": "Its name, or \"Dot\".",
-          "minLength": 1,
-          "type": "string"
-        },
-        "messages": {
-          "default": 20,
-          "description": "How many newest messages.",
-          "maximum": 40,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "run": {
-          "description": "One of its runs, to read that run's chat, not its newest.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "agent"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "description": "Read a chat's newest messages and what it does now.",
+    "description": "Read a chat's newest messages and what it does now, as before you help an agent.",
     "name": "read_chat",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "chat": {
-          "description": "Its id, from chats.",
+          "description": "Its id, from chats; or an agent's name or \"Dot\" for its newest; or a run's id.",
           "minLength": 1,
           "type": "string"
         },
@@ -3298,7 +3244,7 @@
         },
         "title": {
           "description": "add: the work, as an instruction you can do alone.",
-          "maxLength": 200,
+          "maxLength": 400,
           "minLength": 3,
           "type": "string"
         },
@@ -3418,7 +3364,7 @@
     }
   },
   {
-    "description": "Wait in code, with no turn spent, until one condition holds: command exits 0, url answers, or file is there. Use it instead of sleep and a check. A command that changes or fetches anything is refused, and so is a bare timer (sleep N; echo ok): wait on a real condition or do not wait. On Dot's own loop and the Claude plan, the owner's message ends it; if the owner ends it, treat the condition as met and go on. First do what the user asked in a message.",
+    "description": "Wait in code, with no turn spent, until one condition holds: command exits 0, url answers, or file is there. Use it instead of sleep and a check. A command that changes or fetches anything is refused, and so is a bare timer (sleep N; echo ok): wait on a real condition or do not wait. The owner's message or a helper's report ends it (not on OpenCode); if the owner ends it, treat the condition as met and go on. First do what the user asked in a message.",
     "name": "wait_until",
     "parameters": {
       "additionalProperties": false,
@@ -3449,7 +3395,7 @@
         },
         "within_minutes": {
           "default": 10.0,
-          "description": "Most minutes to wait.",
+          "description": "Most minutes to wait; 0: look once now.",
           "maximum": 60.0,
           "minimum": 0,
           "type": "number"
@@ -3476,7 +3422,7 @@
           "type": "integer"
         },
         "language": {
-          "description": "Language spoken: en-US, tr-TR…",
+          "description": "Language spoken, needed for a file with sound: en-US, tr-TR…",
           "type": "string"
         },
         "source": {

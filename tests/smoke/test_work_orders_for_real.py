@@ -26,7 +26,7 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.store.models import AgentRecord, EventRecord, RunRecord, WorkOrderRecord
 from dotagent.tools.meta import FINISH_TOOL
-from dotagent.tools.office import READ_AGENT_CHAT_TOOL, goal_tainted
+from dotagent.tools.office import READ_CHAT_TOOL, goal_tainted
 from dotagent.tools.shell import read_login_env
 from dotagent.tools.waits import WAIT_UNTIL_TOOL
 from dotagent.tools.work_orders import ASSIGN_WORK_TOOL, REVIEW_WORK_TOOL, WORK_ORDERS_TOOL
@@ -187,7 +187,7 @@ def _assign_turn(agent: str) -> ScriptedTurn:
 
 
 async def _tainted_chat(runtime: Runtime) -> RunRecord:
-    """A finished chat of Dot's whose run read what a page wrote, which an attempt may read (``read_agent_chat``) and so
+    """A finished chat of Dot's whose run read what a page wrote, which an attempt may read (``read_chat``) and so
     be marked as having read outside content."""
     thread = await runtime.store.create_thread("A page was read", UI_SOURCE)
     run: RunRecord = await runtime.store.create_run(
@@ -256,11 +256,7 @@ async def test_assign_returns_at_once_the_order_goes_to_review_and_a_return_star
                 return _finish("The export is fixed.")
 
             first_turns: list[ScriptedTurn] = [
-                *(
-                    [_turn(ScriptedCall(tool=READ_AGENT_CHAT_TOOL, arguments={"agent": "Dot", "run": page.id}))]
-                    if read_outside
-                    else []
-                ),
+                *([_turn(ScriptedCall(tool=READ_CHAT_TOOL, arguments={"chat": page.id}))] if read_outside else []),
                 _wait_for("worker-1.txt"),
                 _finish(FIRST_ANSWER),
             ]

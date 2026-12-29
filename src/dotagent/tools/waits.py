@@ -28,8 +28,9 @@ What holds:
   at work is stopped when a hold begins, and the wait asks its check again until the hold ends or its time does.
 - The owner's own message to the run ends the wait (item 1685), not as a failure: the model reads it with the result
   rather than when the condition holds or the minutes run out (a run sat 13.7 minutes in a wait while the owner's
-  words waited). A note about a reaction, a helper's report or a work order does not end it, and a wait does not end
-  twice on the same message.
+  words waited). So does the report of a helper that ended (item 4406), with who still works: runs slept on beside
+  reports they had asked for, an hour and a half in a month. A note about a reaction or a work order does not end it,
+  and a wait does not end twice on the same message or report.
 - A bare timer is no condition (item 2754): a command that only sleeps, or sleeps and then runs something that always
   succeeds (``sleep 90; echo ok``, ``sleep 5 && true``, ``timeout 60 sleep 90``), holds whatever happens, so it is
   refused before it runs. A command that checks anything (``sleep 30; test -f out.zip``, a polling loop) is waited on.
@@ -42,7 +43,7 @@ import contextlib
 import os
 import shlex
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
 from pydantic import AliasChoices, Field, model_validator
@@ -120,7 +121,9 @@ class WaitArgs(ToolArgs):
         le=_MOST_EVERY_S,
         description="url: most seconds between checks; the first come sooner.",
     )
-    within_minutes: float = Field(default=10.0, gt=0, le=MOST_MINUTES, description="Most minutes to wait.")
+    within_minutes: float = Field(
+        default=10.0, ge=0, le=MOST_MINUTES, description="Most minutes to wait; 0: look once now."
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -417,6 +420,32 @@ def owner_wrote_text(checks: int, seen: str) -> str:
     )
 
 
+def helper_ended_text(checks: int, seen: str, working: Sequence[str]) -> str:
+    """What a wait a helper's report ended says to the model (item 4406): the report comes next, and ``working``, the
+    helpers of the chat still at work, so that a run that needs them all waits again in one step."""
+    still: str = f"Still at work: {', '.join(working)}." if working else "No other helper works in this chat now."
+    return (
+        f"A helper ended while you waited; its report follows this result. {still} Wait again only if you still need "
+        f"the condition: it had not held after {_checks(checks)}; the last saw: {seen}"
+    )
+
+
+async def _gave_way(ctx: ToolContext, checks: int, seen: str) -> str | None:
+    """What the wait says when it gives way, once, to the owner's own message or else to a helper's report that the run
+    has not read; ``None`` when there is neither."""
+    words: OwnerWords | None = ctx.owner_words
+    if words is None:
+        return None
+    if words.owner_unread():
+        words.heed_owner()
+        return owner_wrote_text(checks, seen)
+    if words.report_unread():
+        words.heed_reports()
+        working: list[str] = [] if ctx.spawner is None else await ctx.spawner.helpers_at_work(ctx.thread_id)
+        return helper_ended_text(checks, seen, working)
+    return None
+
+
 def next_check_s(every_s: float, soonest_s: float, waited_s: float) -> float:
     """The pause before the next check of a wait that has gone on for ``waited_s`` (item 4092): a share of it, no less
     than ``soonest_s`` and never more than the ``every_s`` that was asked for."""
@@ -433,14 +462,14 @@ def _poll_s(args: WaitArgs, waited_s: float) -> float:
 
 
 async def _pause(seconds: float, owner: OwnerWords | None) -> None:
-    """Wait ``seconds``, or less when the owner's own message reaches the run first: the wait checks once more then,
-    and gives way to it."""
+    """Wait ``seconds``, or less when the owner's own message or a helper's report reaches the run first: the wait
+    checks once more then, and gives way to it."""
     if owner is None:
         await asyncio.sleep(seconds)
         return
     with contextlib.suppress(TimeoutError):
         async with asyncio.timeout(seconds):
-            await owner.owner_arrival()
+            await owner.news_arrival()
 
 
 def _minutes(seconds: float) -> str:
@@ -486,16 +515,15 @@ async def _wait_or_end(args: WaitArgs, ctx: ToolContext, authorized: ActionInfo,
         if held:
             text = f"The condition held after {waited} ({_checks(checks)}): {seen}"
             return ToolResult(text=text, images=(), is_error=False, untrusted=untrusted)
-        owner: OwnerWords | None = ctx.owner_words
-        if owner is not None and owner.owner_unread():
-            owner.heed_owner()
-            return ToolResult(text=owner_wrote_text(checks, seen), images=(), is_error=False, untrusted=untrusted)
+        gave_way: str | None = await _gave_way(ctx, checks, seen)
+        if gave_way is not None:
+            return ToolResult(text=gave_way, images=(), is_error=False, untrusted=untrusted)
         pause_s: float = _poll_s(args, time.monotonic() - started)
         if time.monotonic() + pause_s > deadline:
             within: str = f"{args.within_minutes:g} min"
             text = f"The condition did not hold within {within} ({_checks(checks)}); the last saw: {seen}"
             return ToolResult(text=text, images=(), is_error=True, untrusted=untrusted)
-        await _unless_ended(_pause(pause_s, owner), ended)
+        await _unless_ended(_pause(pause_s, ctx.owner_words), ended)
         if ended.is_set():
             return ToolResult(text=owner_ended_text(checks, seen), images=(), is_error=False, untrusted=untrusted)
 
@@ -507,8 +535,8 @@ def build_wait_tools() -> tuple[RegisteredTool, ...]:
             description=(
                 "Wait in code, with no turn spent, until one condition holds: command exits 0, url answers, or file "
                 "is there. Use it instead of sleep and a check. A command that changes or fetches anything is "
-                "refused, and so is a bare timer (sleep N; echo ok): wait on a real condition or do not wait. On "
-                "Dot's own loop and the Claude plan, the owner's message ends it; if the owner ends it, treat the "
+                "refused, and so is a bare timer (sleep N; echo ok): wait on a real condition or do not wait. The "
+                "owner's message or a helper's report ends it (not on OpenCode); if the owner ends it, treat the "
                 "condition as met and go on. First do what the user asked in a message."
             ),
             args_model=WaitArgs,

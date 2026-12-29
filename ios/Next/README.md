@@ -32,9 +32,10 @@ A bot's chat has Chats first in its ⋯ menu (`AroundMenuLines`, items 2722 and 
 (`otherChatsAttention`) and opens `BotChatsSheet`, every conversation of the bot (`botChatRows`: at work first, then
 unread, then the rest by latest move) with the bot's face, title, the bot's name and its state; a row shows that chat in
 place on the bot's screen. A group chat has the same line for the team's chats, and the ⋯ wears a dot while another chat
-waits on the owner or ended unseen (`chatsEntryMarked`). A run's plan and its
-helpers are lines of the chat's ⋯ menu with how far each got (`HeaderPanels`, item 3999); the helpers' list opens each
-one's chat (item 3954). Each open chat is
+waits on the owner or ended unseen (`chatsEntryMarked`). A run's plan, with how far it got, and the chat's
+helpers, with how many work, are lines of the chat's ⋯ menu (`HeaderPanels`, item 3999); the helpers' list opens each
+one's chat (item 3954). The helpers at work also stand under the live line, whether or not a run of the chat works
+(`ChatHelpers` on the engine's `helpersAtWork`, item 4407): three rows at most, each with its Stop. Each open chat is
 observed on its own (`AppModel.chatSlots`, item 2239): a chat streaming beside the one on screen does not draw it again.
 Nothing stands over the composer at rest (`FloatingWorkingControl`, item 4163): the live line says what the run does or that
 it waits for the owner, and the composer's button stops it. The link to the Mac is told only when
@@ -61,9 +62,9 @@ command in colour, four lines until Show more, over its output. The pictures of 
 drawn or not (`PictureStrip`, `keepingPictures`). The plan's sheet (`Components/PlanSheet.swift`: "2 of 6 done", where the
 run stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `PlanProgress`) and the
 Helpers sheet open from the ⋯ menu; the stream keeps
-no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the Helpers sheet
-holds them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item
-2719, `agentEndedWords`). The copy · reaction · time footer is on a run's final answer once it ended;
+no plan card (item 1880) and, among its messages, no row of a run's helpers nor a bot's "Message from" (item 2677), but
+one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item 2719, `agentEndedWords`). The step
+that handed work over says how its helper stands, not how the call ended (`HandOver`, item 4407). The copy · reaction · time footer is on a run's final answer once it ended;
 what the policy allowed with nobody asked is not drawn (the inspector keeps it). The line that ends a run which did not end done
 (`Components/RunEndCards.swift`) says the daemon's own reason — the error that ended it, else what the goal check made of its
 answer — in plain words, never cut; the answer a failed run wrote itself, its report, stands whole above it, as the web draws
@@ -169,7 +170,7 @@ the DotNext scheme runs them on the simulator too. The tests never sleep: `Manua
 - `Components/`: rows and grouped sections, radio and switch rows (`InkSwitchStyle`), buttons, chips, the status word,
   empty and loading states, notices, the toast with Undo, sheets (inspector: ✕ only; edit: ✕ and ✓), the composer shell,
   the floating working capsule with the scroll-to-bottom circle, the transcript pieces (bubble, answer, code block, tool
-  call row and group, helper group, speaker line), helper and background-work rows and their sheets.
+  call row and group, speaker line), the helper row and its sheet.
 - `App/`: the shell (the home of bots, PLAN §27: `Home.swift`, a bot's chat `BotChat.swift`, its profile
   `BotProfile.swift`, faces `BotFace.swift`), the gallery, sample content. `scripts/e2e_bots.sh` runs `BotsLiveUITests`
   on a throwaway daemon.

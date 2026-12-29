@@ -16,7 +16,7 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.store.models import AgentRecord, RunRecord
 from dotagent.tools.meta import FINISH_TOOL
-from dotagent.tools.office import READ_AGENT_CHAT_TOOL
+from dotagent.tools.office import READ_CHAT_TOOL
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -77,7 +77,7 @@ async def test_a_second_unrelated_job_for_one_bot_reads_nothing_of_the_first_and
                 [
                     ScriptedTurn(
                         text="",
-                        calls=(ScriptedCall(tool=READ_AGENT_CHAT_TOOL, arguments={"agent": "Dot", "run": page.id}),),
+                        calls=(ScriptedCall(tool=READ_CHAT_TOOL, arguments={"chat": page.id}),),
                     ),
                     _finish(FIRST_ANSWER),
                     _finish(SECOND_ANSWER),

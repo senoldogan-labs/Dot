@@ -84,7 +84,9 @@ class OwnerWords(Protocol):
     (``wait_until``) gives way to one, so that the model reads it at once rather than when the wait ends. Only the
     owner's own words count, not a note about a reaction nor one of Dot's from another run. A wait gives way to a
     message once: :meth:`heed_owner` says it did, and a later wait does not end on the same message again.
-    :meth:`owner_messages` counts those they wrote of their own accord, without their answers to cards."""
+    :meth:`owner_messages` counts those they wrote of their own accord, without their answers to cards. Beside them, and
+    counted apart, the reports of helpers that ended (item 4406), which end a ``wait_until`` in the same way and no
+    other wait."""
 
     def owner_unread(self) -> bool: ...
 
@@ -94,6 +96,14 @@ class OwnerWords(Protocol):
 
     async def owner_arrival(self) -> None:
         """Return once :meth:`owner_unread` holds."""
+        ...
+
+    def report_unread(self) -> bool: ...
+
+    def heed_reports(self) -> None: ...
+
+    async def news_arrival(self) -> None:
+        """Return once :meth:`owner_unread` or :meth:`report_unread` holds."""
         ...
 
 
@@ -171,7 +181,8 @@ class Spawner(Protocol):
         831: a group chat's conversation); the goal stays what its row and its page name.
 
         With ``detachable`` (item 1351) a message that reaches the caller's run while it waits ends the wait: the run
-        goes on working, and the outcome comes back ``detached``; with ``wait`` false the wait is given up at once.
+        goes on working, and the outcome comes back ``detached``; with ``wait`` false the wait is given up at once. A
+        call that is cut while the caller's run goes on leaves it at work too, and a note tells that run (item 4406).
         ``plan_step`` is the step the caller named for the run, which a report that comes late does not close."""
         ...
 
@@ -179,6 +190,18 @@ class Spawner(Protocol):
         """Write ``text`` from the run ``from_run_id``, an agent working in a group chat, to the agent ``to_agent_id``
         of the same chat (item 2895): its run that works reads it as a note before its next step. Starts no run;
         refused with a ``RunConflict`` that says why (the agent does not work, a limit, a message that says nothing)."""
+        ...
+
+    async def tell_part(self, from_run_id: str, to_run_id: str, text: str) -> bool:
+        """Write ``text`` from the run ``from_run_id``, which leads a group chat, to the run ``to_run_id`` of an agent
+        at work on a part it sent (item 4406), which reads it as a note before its next step. Whether it reached the
+        run: ``False`` when that run has ended. Refused with a ``RunConflict`` that says why (a message that says
+        nothing, a run that has had its most notes)."""
+        ...
+
+    async def helpers_at_work(self, thread_id: str) -> list[str]:
+        """The helpers that work in the background for the chat ``thread_id``: an agent by its name, any other by the
+        first line of its goal and its run's id."""
         ...
 
     async def hand_reply(self, from_run_id: str, thread_id: str, goal: str, opening: str) -> RunRecord:

@@ -400,5 +400,12 @@ def handed_back(run: RunRecord) -> bool:
 
 def ended_as(run: RunRecord) -> str:
     """How ``run`` ended, in the words the run that asked reads: its status, or that it handed its part back (item
-    2243), which is done as a run and not a reached goal."""
-    return "handed back (the goal not reached in whole; it says why)" if handed_back(run) else run.status
+    2243), which is done as a run and not a reached goal, or that an act of it was not seen to hold, which is stored
+    failed though the work may be there (item 4406)."""
+    match classify_ending(run.status, run.result, run.end_reason):
+        case "handed_back":
+            return "handed back (the goal not reached in whole; it says why)"
+        case "unverified":
+            return "not verified (its work may stand: check the acts listed under its answer before you send it again)"
+        case _:
+            return run.status

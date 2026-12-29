@@ -798,15 +798,11 @@ TR: dict[str, str] = {
     "Your Mac could not be reached. Check that it is on and connected to your Tailscale network.": "Mac'ine ulaşılamadı. Açık ve Tailscale ağına bağlı olduğunu denetle.",
     "Your agents and teams, their chats and schedules will show here.": "Botların ve ekiplerin, sohbetleri ve zamanlamaları burada görünecek.",
     "mac.your-tailnet.ts.net": "mac.your-tailnet.ts.net",
-    "Background work": "Arka plan işi",
     "Changes and files": "Değişiklikler ve dosyalar",
     "Check the deposit with Finance": "Kaporayı Finance ile kontrol et",
-    "Command": "Komut",
     "Compare three clinics": "Üç kliniği karşılaştır",
-    "Every 10 min: watch the clinic's calendar": "10 dakikada bir: kliniğin takvimini izle",
     "Files the task changes show here.": "Görevin değiştirdiği dosyalar burada görünür.",
     "Find a free afternoon slot": "Boş bir öğleden sonra bul",
-    "Helpers and background work": "Yardımcılar ve arka plan işi",
     "Loop": "Döngü",
     "No changes yet": "Henüz değişiklik yok",
     "Opens the helper's chat": "Yardımcının sohbetini açar",
@@ -818,7 +814,6 @@ TR: dict[str, str] = {
     "The live screen comes in a later version.": "Canlı ekran sonraki bir sürümde gelecek.",
     "%@, failed": "%@, başarısız",
     "%@, running": "%@, çalışıyor",
-    "%lld helpers": "%lld yardımcı",
     "%lld working": "%lld çalışıyor",
     "3 matches in 2 files": "2 dosyada 3 eşleşme",
     "49 pt, 63 with a description; no separators inside a section.": "49 pt, açıklamayla 63; bölüm içinde ayırıcı yok.",
@@ -849,7 +844,6 @@ TR: dict[str, str] = {
     "Code, %@": "Kod, %@",
     "Collapsed": "Kapalı",
     "Colour and type": "Renk ve yazı",
-    "Compared three clinics": "Üç kliniği karşılaştırdı",
     "Composer and floating control": "Yazma alanı ve yüzen denetim",
     "Composer at rest": "Boştaki yazma alanı",
     "Composer expanded": "Genişlemiş yazma alanı",
@@ -919,7 +913,6 @@ TR: dict[str, str] = {
     "Primary words": "Birincil yazı",
     "Question": "Soru",
     "Read src/parser/tokens.py": "src/parser/tokens.py okundu",
-    "Reading the clinic's opening hours": "Kliniğin çalışma saatlerini okuyor",
     "Reading your chats…": "Sohbetlerin okunuyor…",
     "Reads and summarises sources": "Kaynakları okur ve özetler",
     "Removed from the queue": "Sıradan çıkarıldı",
@@ -967,7 +960,6 @@ TR: dict[str, str] = {
     "Unpin": "Sabitlemeyi kaldır",
     "Version": "Sürüm",
     "Waiting on you": "Seni bekliyor",
-    "Waits for your answer about the deposit": "Kapora için yanıtını bekliyor",
     "Weekly client mail": "Haftalık müşteri e-postası",
     "Which invoices are overdue": "Hangi faturaların vadesi geçti",
     "Why does the parser test fail only on CI?": "Ayrıştırıcı testi neden yalnızca CI'da başarısız oluyor?",
@@ -1426,7 +1418,6 @@ TR: dict[str, str] = {
     "Mark plan step": "Plan adımını işaretle",
     "Add to-do": "Yapılacak ekle",
     "Drop to-do": "Yapılacağı bırak",
-    "React to your message": "Mesajına tepki ver",
     "Wait": "Bekle",
     "Waiting to start": "Başlamayı bekliyor",
     "Typing": "Yazıyor",
@@ -1623,7 +1614,6 @@ TR: dict[str, str] = {
 EN_PLURALS: dict[str, tuple[str, str]] = {
     "%lld more chats": ("%lld more chat", "%lld more chats"),
     "%lld steps could not be shown": ("%lld step could not be shown", "%lld steps could not be shown"),
-    "%lld helpers": ("%lld helper", "%lld helpers"),
     "%lld helpers working": ("%lld helper working", "%lld helpers working"),
     "Delete %lld chats with everything they hold?": (
         "Delete %lld chat with everything it holds?",
@@ -1639,7 +1629,6 @@ EN_PLURALS: dict[str, tuple[str, str]] = {
     "took %lld steps on the Mac": ("took %lld step on the Mac", "took %lld steps on the Mac"),
     "waited %lld times": ("waited %lld time", "waited %lld times"),
     "started %lld helpers": ("started %lld helper", "started %lld helpers"),
-    "handed over %lld jobs": ("handed over %lld job", "handed over %lld jobs"),
     "%lld other steps": ("%lld other step", "%lld other steps"),
     "used %lld tools": ("used %lld tool", "used %lld tools"),
 }
@@ -2096,8 +2085,6 @@ EN_PLURALS.update(
         "Waiting for %lld helpers": ("Waiting for %lld helper", "Waiting for %lld helpers"),
     }
 )
-# A group chat's members side by side (item 2896).
-TR.update({"%lld members are working at the same time": "%lld üye aynı anda çalışıyor"})
 # Chat settings as inset groups, the capsule without a spinner (the owner's report of 2026-11-27).
 
 # HS1 (2026-11-27): empty states in the app's own type.

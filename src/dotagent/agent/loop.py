@@ -225,7 +225,6 @@ from dotagent.agent.restating import (
     translated,
 )
 from dotagent.agent.resume import (
-    RESUME_SOURCE,
     RESUMED_EVENT,
     Resumption,
     origin_run,
@@ -373,7 +372,7 @@ from dotagent.oauth.providers import PROVIDERS
 from dotagent.oauth.tokens import Account
 from dotagent.phone.asks import WAKEABLE_TOOLS
 from dotagent.policy.types import ApprovalMode
-from dotagent.proactive import INITIATIVE_SOURCE, NOTICE_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
+from dotagent.proactive import INITIATIVE_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.history import OWNER_WAIT_NOTED_EVENT, condensed_chat
@@ -444,7 +443,6 @@ from dotagent.tools.meta import (
     CLOSE_QUESTION_TOOL,
     FINISH_TOOL,
     MARK_PLAN_STEP_TOOL,
-    REACT_TOOL,
     UPDATE_PLAN_TOOL,
     USE_TOOLS_TOOL,
     AskUserArgs,
@@ -512,10 +510,6 @@ async def delegated_specs(store: Store, run: RunRecord, specs: tuple[ToolSpec, .
     kept: frozenset[str] = frozenset({MESSAGE_AGENT_TOOL}) if await member_chat(store, run) is not None else frozenset()
     return tuple(spec for spec in specs if spec.name not in NOT_FOR_DELEGATED_RUNS - kept)
 
-
-# The sources of runs no message of the owner's started (item 664). "background" is agent/manager.py's
-# BACKGROUND_SOURCE, which imports this module.
-_UNASKED_SOURCES: frozenset[str] = UNWATCHED_SOURCES | {NOTICE_SOURCE, RESUME_SOURCE, "background"}
 
 # The older part of the run is being summarised (item 3762): writing that can take minutes, and the phone says so until
 # the ``compacted`` event, the message that cut it short or the next step.
@@ -4556,8 +4550,6 @@ async def _resolve_run_specs(
         picked_before: frozenset[str] = await runtime.store.picked_servers(run.thread_id, PICKS_EVENT)
         owner_servers: frozenset[str] = owner_server_groups(opening.picks, picked_before)
         specs = tuple(spec for spec in specs if spec.name in agent_tools or group_of(spec.name) in owner_servers)
-    if run.parent_run_id is not None or run.source in _UNASKED_SOURCES:
-        specs = tuple(spec for spec in specs if spec.name != REACT_TOOL)
     uses_helpers: bool = any(spec.name == DELEGATE_TOOL for spec in specs)
     helpers: tuple[str, ...] = await run_helpers(runtime, ref.label) if uses_helpers else ()
     return await _offered_specs(

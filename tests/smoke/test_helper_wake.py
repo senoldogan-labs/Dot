@@ -32,6 +32,7 @@ from dotagent.agent.helper_reports import (
     keep_detached,
     kept_detached,
 )
+from dotagent.agent.loop import AgentRun, RunOutcome
 from dotagent.agent.manager import QUEUE_CHANGED_EVENT, RunManager, _HelperNote
 from dotagent.agent.plan import PLAN_EVENT, plan_from_event
 from dotagent.agent.plan_limit_resumes import PlanLimitResume, put
@@ -55,6 +56,7 @@ from dotagent.store.models import (
     ScheduleCommand,
     ThreadRecord,
 )
+from dotagent.tools.context import DelegateOutcome
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -392,6 +394,145 @@ async def test_a_helper_started_without_a_wait_reports_to_the_run_that_goes_on_w
         # Its words and author are fields too (item 2899): no page reads the note's words to the model.
         assert noted.data["report"] == _report("quick")
         assert (noted.data["agent_id"], noted.data["agent_name"]) == (None, None)
+        await _settled(runtime, manager, parent.thread_id)
+
+
+async def test_a_part_that_shares_a_word_with_an_agent_goes_to_a_helper_at_once(login_env: dict[str, str]) -> None:
+    """Item 4406: a hand-over was refused when its goal shared a word with an agent's name, until the call said which
+    agents it had considered; 15 of 22 failed hand-overs of 30 days were this, and the next one was the same."""
+    roles: _Roles = _Roles(
+        main=[ScriptedTurn(text="", calls=(_delegate("Research the prices of three shops."),)), _finish("Got it.")],
+        helpers=[_finish(_report("the prices"))],
+    )
+    async with _session(login_env, roles) as (runtime, manager):
+        await runtime.store.create_agent("Research Desk", "Answers questions", "", None, None, (), None, None)
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        [result] = await _delegate_results(runtime, parent.id)
+        assert "ended as done" in result, result
+
+
+async def test_a_waiting_call_that_meets_its_time_limit_leaves_its_helper_at_work_and_says_so_once(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4406: a waiting call that was cut or ran into its time limit stopped its helper though the run went on, and
+    an hour of work was lost. The helper works on now, the run is told once, and the report comes when it ends."""
+    monkeypatch.setattr("dotagent.tools.delegate._TIMEOUT_S", 2.0)
+    roles: _Roles = _Roles(
+        main=[
+            _turn("update_plan", {"steps": [{"text": "The long part", "status": "pending"}]}),
+            ScriptedTurn(text="", calls=(_delegate("long", step=1),)),
+            _turn("update_plan", {"steps": [{"text": "The long part", "status": "skipped"}]}),
+            _finish("Went on."),
+            _finish("Told."),
+        ],
+        helpers=[_turn("shell", {"command": _GATED}), _finish(_report("long"))],
+    )
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).result == "Went on."
+        [result] = await _delegate_results(runtime, parent.id)
+        assert result.startswith("delegate timed out after 2s."), result
+        (helper,) = await runtime.store.list_child_runs(parent.id)
+        assert helper.status in WORKING_STATUSES
+        text: str = await _thread_text(runtime, parent.thread_id)
+        assert text.count(f"(run {helper.id}) was not stopped and works on") == 1, text
+        assert "do not send the part again" in text and "Plan step 1 stays as it is" in text
+        await _let_it_end()
+        await _until(lambda: _has_runs(runtime, parent.thread_id, 2), "the run that reads the report")
+        await _settled(runtime, manager, parent.thread_id)
+        assert "Report of long: all good." in await _thread_text(runtime, parent.thread_id)
+        assert (await runtime.store.get_run(helper.id)).status == "done"
+
+
+async def test_a_run_that_ends_while_its_call_still_waits_takes_the_helper_with_it(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4406: a run that ends done never read that the helper of its cut call works on, or its call is cut only
+    after that end (the program of the Claude plan ends, and its open requests with it): nobody waits for the helper,
+    so it ends too, the first before the run's own end is stored, and nothing is told."""
+    roles: _Roles = _Roles(main=[], helpers=[_turn("shell", {"command": _GATED})] * 2)
+    waits: list[asyncio.Task[DelegateOutcome]] = []
+    played: Callable[[str], Callable[[AgentRun], Awaitable[RunOutcome]]] = manager_module.run_way
+
+    async with _session(login_env, roles) as (runtime, manager):
+
+        async def lead_way(agent: AgentRun) -> RunOutcome:
+            for name in ("one", "two"):
+                call: Awaitable[DelegateOutcome] = manager.delegate(
+                    agent.run.id, f"{_HELPER_GOAL} {name}", "task", None, None, None, detachable=True
+                )
+                waits.append(asyncio.ensure_future(call))
+            await _helpers_of(runtime, agent.run, 2)
+            waits[0].cancel()
+            await asyncio.wait({waits[0]})
+            return RunOutcome(status="done", result="Ended first.", needs="")
+
+        def way(provider: str) -> Callable[[AgentRun], Awaitable[RunOutcome]]:
+            async def either(agent: AgentRun) -> RunOutcome:
+                return await (played(provider) if agent.run.parent_run_id else lead_way)(agent)
+
+            return either
+
+        monkeypatch.setattr(manager_module, "run_way", way)
+        parent: RunRecord = await _start(manager)
+        ended: RunRecord = await _ended(manager, parent.id)
+        assert (ended.status, ended.result) == ("done", "Ended first.")
+        waits[1].cancel()
+        await asyncio.wait({waits[1]})
+        helpers: list[RunRecord] = await runtime.store.list_child_runs(parent.id)
+        assert [helper.status for helper in helpers] == ["cancelled", "cancelled"]
+        assert ended.finished_at is not None
+        assert min(helper.finished_at or 0.0 for helper in helpers) <= ended.finished_at
+        await _settled(runtime, manager, parent.thread_id)
+        assert [run.id for run in await _runs_of_chat(runtime, parent.thread_id)] == [parent.id]
+        assert "works on" not in await _thread_text(runtime, parent.thread_id)
+
+
+async def test_a_helpers_report_ends_a_wait_once_and_the_result_names_who_still_works(
+    login_env: dict[str, str],
+) -> None:
+    """Item 4406: a run sat in a wait beside its helpers and read a report only when the wait ran out."""
+    waits: dict[str, object] = {"file": "never/there.txt", "every_s": 2}
+    first: str = "while [ ! -f first ]; do sleep 0.05; done"
+    roles: _Roles = _Roles(
+        main=[
+            ScriptedTurn(text="", calls=(_delegate("one", wait=False), _delegate("two", wait=False))),
+            _turn("wait_until", waits),
+            _turn("wait_until", {**waits, "within_minutes": 0.05}),
+            _finish("Went on."),
+            _finish("Told."),
+        ],
+        helpers=[
+            _turn("shell", {"command": first}),
+            _turn("shell", {"command": _GATED}),
+            _finish(_report("the first")),
+            _finish(_report("the second")),
+        ],
+    )
+
+    async def waited(runtime: Runtime, run_id: str, kind: str) -> list[EventRecord]:
+        events: list[EventRecord] = await runtime.store.events_of_kind(run_id, kind, 20)
+        return [event for event in events if event.data["tool"] == "wait_until"]
+
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+
+        async def waiting() -> bool:
+            return bool(await waited(runtime, parent.id, "tool_call"))
+
+        await _until(waiting, "the wait at work")
+        await _helpers_of(runtime, parent, 2)
+        await asyncio.to_thread((workspace_dir() / "first").touch)
+        assert (await _ended(manager, parent.id)).result == "Went on."
+        ended, ran_out = await waited(runtime, parent.id, "tool_result")
+        (at_work,) = [run for run in await runtime.store.list_child_runs(parent.id) if run.status in WORKING_STATUSES]
+        said: str = str(ended.data["text"])
+        assert ended.data["ok"] is True and said.startswith("A helper ended while you waited; its report follows"), said
+        assert f"Still at work: {at_work.goal} (run {at_work.id})." in said, said
+        # The report ended one wait: the next, which began after it was read, ran its course.
+        assert "did not hold within 0.05 min" in str(ran_out.data["text"])
+        await _let_it_end()
         await _settled(runtime, manager, parent.thread_id)
 
 

@@ -7,7 +7,7 @@ public func stopsRefused(of asked: Set<String>, by refused: [RefusedDoing]) -> S
     refused.reduce(into: []) { back, doing in
         switch doing.action {
         case .stopChat: back = asked
-        case .stop(let run, _): if asked.contains(run) { back.insert(run) }
+        case .stop(let run, _), .stopHelper(_, let run, _): if asked.contains(run) { back.insert(run) }
         default: break
         }
     }

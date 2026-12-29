@@ -380,9 +380,9 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    in that list or following its origin link closes both the helper and the task; Back alone still retraces the way
    in (item 4089). A task's sheet has no such line (item 4046).
    A group chat has the same line, listing the team's chats (item 2758): its team's bots working for a run
-   are the helpers of its ⋯ menu, whose Helpers line says how many are done of all (item 3999).
-   Any chat's helpers are reached from that line alone (item 3954): its list names each with its face and how it
-   stands, and a row opens the helper's chat in the sheet; no strip of chips stands under the header.
+   are its helpers. Any chat's helpers at work stand under it (item 4407), and the Helpers line of the ⋯ menu, which says
+   how many work now, opens the list of them all: each with its face and how it
+   stands, and a row opens the helper's chat in the sheet; no strip of chips stands under the header (item 3954).
    The chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731, 2756 and 3127: the one
    **Unread** list, the **All** word bringing every bot back; a home row whose newest chat ended done and is unread says **Done** in the
@@ -390,7 +390,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    2756), and a tap on its row opens the chat, never the task, where the task stands among the messages and is marked
    seen (item 4046). On a Mac from before item 4043 **This chat's tasks** in the ⋯ menu counts that task, the ⋯ wears its
    dot and the sheet marks it, until the task is opened; each row of that sheet, and each helper of the Helpers sheet, wears the face of the bot
-   at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
+   at work on it and says its name (a plain helper is headed by its job), never its provider or model, and a work order's hand-back
    is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name, role, instructions and avatar (item 3515), Library, Computer with what it does on the Mac,
    a ⋯ menu with Pause bot and Resume bot for an agent (`POST /api/agents/{id}/pause|resume`, item 465), then
    Routines, Manager review, Activity, an agent's approvals, reasoning effort, actions and instructions, and a Notifications switch that is the phone's own count of its unread chats and what waits
@@ -415,7 +415,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    hook's code reviews, the helpers' chats and the work sent to a bot are in no list, items 2464 and 2718, but a helper's or a bot's work while it waits on the owner; a code review asks nobody, item 2761), which marks it only while it waits on the owner, and a tap on a bot opens its main chat
    (item 2609: `home` of `GET /api/agents`, the chat the Mac keeps as the bot's one chat, item 2608; before the agents
    are read, its latest such chat, item 1912), and holds it: a newer chat of the bot shows only in the list, Dot's own
-   work in a section of its own at the end, item 1923. A bot on a Mac that keeps main chats has no New chat: **Start
+   work in a section of its own at the end, item 1923. The chat of a bot on a Mac that keeps main chats offers no New chat: **Start
    fresh** in its chat's ⋯ menu and in its profile's Chats (`POST /api/agents/{id}/fresh`) leaves its main chat for an
    empty chat in place, whose first message starts the bot's new main chat; the old chat stays in its chats, the search
    and its link, and nothing is deleted. A Mac from before item 2608, which names no main chat, opens its latest chat as
@@ -809,15 +809,27 @@ its steps and answer follow what stands before. The run's record says so (`goes_
 continued run (source `resume`) draws none. Such a run has no message to edit or retry.
 
 The plan and the helpers are lines of the chat's ⋯ menu and stand nowhere over the box (item 3999): **Plan**, once the
-newest task made one, and **Helpers**, each with how many are done of all. The Plan line adds the task’s known state.
+newest task made one, with how many steps are done of all, and **Helpers**, with how many work now, whichever task asked
+for them. The Plan line adds the task’s known state.
 It names a step only if one step was marked in progress; it does not guess from the next unchecked step.
 A failed task that needs the owner has the same waiting state here as at the end of the chat (item 4022).
+
+A helper at work stands as a row at the chat's end, under the live line, and stays there after the task that asked for
+it has ended (item 4407): its face, its name and how it stands, a running clock, its job and what it does now. A plain
+helper has no name, so its job is its headline. A tap opens its chat, and **Stop** beside it stops that helper alone. The
+row leaves when the helper ends. While two or more work, a line over the rows says how many ("3 helpers at work") and
+opens the Helpers sheet. At most three rows stand, so that a group chat with many members at work stays a chat: the
+helpers at work before those being stopped, and of them those that began first. The line counts every helper at work, and
+none being stopped.
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. A tap on the live line opens the work in the chat,
 also with **Show steps** off (item 3999); a second tap, or the end of the task, folds it back. Steps one after another
 read as one line ("Ran 3 commands and read 1 file"). A thought is its first words until it is opened. A command goes by the few words its model
-gave it; opened, it is a card with the command in colour, its first four lines until **Show more**, and its output. A
-helper's line is its job, the first words of its answer, its time and a ✓. A picture a step made, took or read stands in
+gave it; opened, it is a card with the command in colour, its first four lines until **Show more**, and its output. The
+line of work handed to a helper or another bot says who has it (a plain helper by its job) and how the helper itself
+stands, with its time: **Working** while it works, also when the task did not wait for it; a ✓ and the first words of its
+answer once it is done; **Handed over** when the phone no longer has its state. While the helper stands as a row at the
+chat's end, its line is not drawn a second time among the steps (item 4407). A picture a step made, took or read stands in
 the chat whether the steps show or not. The live line says what the task is doing, as one quiet row of the face and the current activity (item 4127),
 with no arrow and no time beside it (item 4138), and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
 When the model cannot answer, the line instead shows why it is waiting, when the next attempt is scheduled if known,
@@ -880,16 +892,21 @@ Continue · Details**, one under the other at the accessibility sizes. Behind **
 again." and Retry. The failed run's Activity row shows the
 reason the Mac sends; an older Mac's Activity keeps its status.
 
-In Dot Next a step that waits on something (a `wait_until`, a watch) stands on a quiet line of its own in the live
-line's place (item 1909): the terminal's mark and **Waiting ·** what it waits on. The step's own words stand when they
+In Dot Next what the chat waits on stands on one quiet line at its end: a step that waits (a `wait_until`, a watch), in the
+live line's place (item 1909), and each command left to run in the background (item 4413), which stays there after its
+task has ended. The line is the terminal's mark and **Waiting ·** what it waits on; of several things it says how many
+("Waiting on 2 commands") and names them after. A background command goes by the few words its model gave it, else by
+itself. A step's own words stand when they
 say what it waits on; a generic line such as "Working" is ignored and what the wait checks names it — the command,
 address or file, cut to 90 characters from the middle — or **Waiting for a condition** when it names none (item 3559).
-A tap on that line opens what the wait was asked under the line (its command, checks and window, as its row shows it);
-**Details** opens the run inspector, and the X ends a `wait_until` at work (item 2754). The mark, the words, Details and
-the X stand centred on one row at usual text sizes (item 3559; the X floated above the line before, issue #2881).
-At accessibility text sizes the waiting words wrap in full, with Details and the X on a row beneath them. Changing
-the text size keeps the wait control's pending state and failure. When the box opens, the chat scrolls its end above
-the composer and what floats over it, so the whole box stays clear of them at every text size (item 3569).
+**Details**, or a tap on the line, opens a card for each thing under it, hung from the line: its name, that it runs and
+for how long, and its command in colour, with **Show more** past four lines; **Hide** folds them back. **Stop** closes
+the background commands and ends a `wait_until` at work, whose task goes on (item 2754); of several things each card has
+a Stop of its own. A Stop the Mac refused says why under the line. The mark, the words, Details and Stop stand centred
+on one row at usual text sizes (item 3559); at accessibility text sizes one thing's words wrap in full, and several
+stand on at most four lines, each name cut to 60 characters, with Details and Stop on a row beneath them. When the cards
+open, the chat scrolls its end above the composer and what floats over it, so the last of them stays clear of both at
+every text size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot (item 3009, [Runs](runs.md)): the character at
 64 pt, standing 28 pt lower so its whole animation shows clear of the status bar and the Dynamic Island (the **Size**
@@ -1039,11 +1056,9 @@ mode for the chat's next follow-up, and the chip names the mode when one is chos
 from what its own last run ran on, in a helper's own chat the helper's run (item 2290). In Chat mode the list also offers
 models without tools, marked "Chat only, no actions". The conversation scrolls up and down only
 (item 360): a table or a block of code wider than the screen scrolls sideways in its own box, and a step's command or
-tool name stays on its row's one line, cut by an ellipsis (items 512 and 513). A helper's row, shown in the conversation
-only while it asks you something (item 2677), is two lines (items 1281 and 1331): its face, the job as its title, then
-what it does now, each cut by an ellipsis rather than wrapped (whole at the accessibility text sizes, item 4101), with
-the word of its state over its time at the right and the chevron; the way to its own page shows on the row once it is
-open. The group's own head is one line. The details rise from the foot
+tool name stays on its row's one line, cut by an ellipsis (items 512 and 513). A helper's row cuts a bot's job
+and what it does now with an ellipsis; a job that is the row's headline takes two lines, and at the accessibility text
+sizes all of it is whole (item 4101). The details rise from the foot
 as a sheet with a grabber, and a drag of its head down closes it, one card of sections (item 2173); its Lineage (item
 1332: the task and its helpers, each with how long it has worked and a dot for how it stands) and says of each agent its
 state, its model and what it does now, or did last for one that ended. Dot's computer stands in it
@@ -2003,7 +2018,8 @@ sentence of its goal with no ids in it, 80 characters at most), `status`, `start
 a command", and `at`), `blocking` (whether the run that started it still waits for it, false once let go to the
 background) and `stop`, the path to `POST` to stop it), `background` (what works for the chat with no run of it waiting:
 `kind` `helper` (let go to the background), `command` (a terminal session's background command) or `loop` (its
-switched-on loop), with `id`, `title` and `started_at`), `schedules` (as the chat's Automations), `reactions`, `drafts`
+switched-on loop), with `id`, `title`, `started_at` and, of a command, `command`: its `title` is the few words its model
+gave it, else the command itself, item 4413), `schedules` (as the chat's Automations), `reactions`, `drafts`
 (those that wait and those whose send failed, which still take Send or Discard; its helpers' among them), `terminals`
 and `orders` (item 4095: the work orders the chat's runs handed out, the newest 50, oldest first, each with `id`,
 `title` (`null` for one that read outside content), `status`, `agent_id`, `agent_name`, `run_id` (the run that handed

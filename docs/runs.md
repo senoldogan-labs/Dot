@@ -92,8 +92,8 @@ and their step's end makes them the message when it calls nothing, or nothing bu
 Nothing is said that the run is not doing: while it writes a message the line is not there.
 
 A step that waits on something is said on a quiet line of its own in the line's place (item 1909): the terminal's mark,
-“Waiting · pull request #554 is merged” and **Details**, which opens the run inspector. Neither line carries a Stop
-(item 2982, the owner's decision of 2026-12-09: the composer's send is the run's **Stop** while the run works and the
+“Waiting · pull request #554 is merged”, **Details**, which opens what it waits on under the line, and **Stop** on a
+`wait_until`, which ends the wait and not the run (item 4413). Neither line stops the run (item 2982, the owner's decision of 2026-12-09: the composer's send is the run's **Stop** while the run works and the
 box is empty, and the Send again as soon as there are words, which steer the run; `/stop` stops the run from the box
 too). Once the run is over, **Show all** and **Hide successful** fold its steps under “Worked for 2m 14s”, how long it
 took, pressed to show the steps and again to fold them back (items 1904 and 2662); **Hide all** draws that line only
@@ -159,9 +159,11 @@ list, code) whole. The goal check reads the task's record of what it ran and saw
 not need to stand in the answer. A helper's report, a schedule's answer and a review keep their own form, and a message
 on a channel its own ([Channels](channels.md)).
 
-The helpers are no lines of the conversation, whatever it shows of the work (item 2677, the owner's shot of
-2026-12-05): no row of a helper, no group of them ("2 helpers · 2 done · 3m 54s") and no "Message from <bot>". The
-**Helpers** line of the chat's ⋯ menu counts them and opens the list of them (item 3999), each opening
+A helper at work stands as a row at the chat's end, under what Dot does now and also when no run of the chat works
+(item 4407): who works, on what, for how long, a tap to its chat and its Stop. Three stand at most, and from two up a
+line over them says how many work and opens the list of all. Among the messages there is none (item 2677): no row of a
+helper, no group of them and no "Message from <bot>", and the row goes when its helper ends. The
+**Helpers** line of the chat's ⋯ menu counts those at work and opens the same list (item 3999), each opening
 its own chat (This chat › Helpers lists them too); what a helper answered still reaches the run that asked it, and a
 work order's report still stands as Dot's note. One thing of a bot's run is told in the chat (items 2719 and 2738):
 when its run ended failed or was stopped, a line says so, "Scout failed" or "Scout was stopped", in every way of
@@ -172,7 +174,7 @@ A helper's chat shows its steps as the chat that started it does, unless its own
 the bottom sheet from the chat's Helpers sheet; a helper is listed by its goal's first sentence, a label it opens with
 ("Task:") left out, and what it does names a file by its name, never its path. Every list of helpers, This chat ›
 Helpers and the Helpers sheet, draws one row (item 2760): the face of the bot at work with a ring or dot in the colour
-of how the helper stands, who works on it (the bot's name the daemon sends, else "Helper") and "· Working" in that
+of how the helper stands, who works on it (the bot's name the daemon sends, else its job, item 4407) and "· Working" in that
 colour, its time and a chevron, and under them its job (a work order's attempt by its order's title); never its
 provider, model or level, which its own This chat says; the Helpers sheet adds what it does now as a quiet third line
 and a Stop glyph of the row's size (the owner's look of 2026-11-28). The This chat sheet leads each row with its glyph,
@@ -1144,23 +1146,11 @@ follow_ups`; off, every reaction is only kept as feedback and a 📌 still makes
 a follow-up** or **Keep as feedback**. A change holds at once and is kept in `config.toml`. `follow_ups_per_hour` and
 `hold_minutes` are set in the file. The routes are in [the daemon page](daemon.md#the-daemon-and-the-service).
 
-### Dot's reactions on your messages
-
-A run may react to your message as people do in a chat (item 664), with the `react` tool: 👍 when what you asked is
-done or being done and no more words are needed ("Send it." gets 👍 and "Done."), 👀 when it starts on something that
-takes a while. Those two are all it may put, once a run, and never in place of an answer to a question. The run records
-it as a `dot_reaction` event on your latest message when it comes, the one that started the run or one you sent it
-since; Dot Next does not draw it. Its call is no step of the conversation, nor of the progress messages a channel
-sends; a refused one (a second reaction) shows as a step. A run
-another run handed its work to (`delegate`, `message_agent`) was sent no message of yours and is not offered the tool,
-nor is a run no message of yours started (a schedule's firing, a watcher's look, a resumed run,
-a background command's note), whose 👍 would stand on words you never wrote; an agent's own run keeps it as it keeps
-`finish` and `ask_user`.
+### Messages Dot has read
 
 **Seen (item 2945).** A message you send while a run works is marked seen once the run has read it, at its next step:
 the run's `steer_seen` event (`{"reaction": "👋"}`), emitted right after the message's own `steer` event, once for each
-message of yours that it reads. Dot Next turns the message's ticks to seen (item 2947). It is no `react` of the model,
-so it never uses up that one. A note of Dot's (a helper's report, a work order, the note of a reaction of yours), the
+message of yours that it reads. Dot Next turns the message's ticks to seen (item 2947). A note of Dot's (a helper's report, a work order, the note of a reaction of yours), the
 answer to a question a run left and a message that reaches the run too late to be read get none.
 
 ## Tools
@@ -1183,9 +1173,9 @@ answer to a question a run left and a message that reaches the run too late to b
 | iPhone app      | while Dot Next is open on a paired phone as the run starts (items 2051 and 2127, tool group `phone_app`): `phone_calendar_events`, `phone_location`, `phone_contacts_search` (item 2621), done by Dot Next on the iPhone while it is open there ([Dot's asks to the phone](phone.md#dots-asks-to-the-phone-item-2051)) |
 | macOS           | `apple_script`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |
 | Memory, time    | `memory_search`, `memory` (`action`: `save`, `update` or `forget`, item 2775), `schedule_create`, `schedule_list`, `schedule_delete`, `schedule_change` (its time, off or on, not before a day, what it runs first; item 4384), `todo` (Dot's own list, item 715; `action`: `add` or `drop`, item 821), `report_fault` (a fault of Dot's own, noted in the [book of problems](repair.md), item 4379) |
-| Orchestration   | `delegate`, `update_plan`, `mark_plan_step`, `ask_user`, `notify` (item 3132: reaches the owner where they are, a tap opens the run), `ask_secret` (a key or a website's login on a card, items 857 and 4378), `close_question` (closes a question card it left open, item 2683), `react`, `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
+| Orchestration   | `delegate`, `update_plan`, `mark_plan_step`, `ask_user`, `notify` (item 3132: reaches the owner where they are, a tap opens the run), `ask_secret` (a key or a website's login on a card, items 857 and 4378), `close_question` (closes a question card it left open, item 2683), `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
 | Team            | `create_agent`, `create_team` (a team of agents, item 864), `message_agent`, `assign_work`, `work_orders`, `review_work` (work orders the agents work on without the lead waiting, item 907) |
-| Chats           | `agents_now`, `read_agent_chat` (what the other agents do now and one's chat, item 890), `chats`, `read_chat` (the chats of this Mac, found and read, item 953), `search_chats` (what was said in any of them, found by its words, item 1740), `send_to_chat` (a note to the run at work in one, item 957) |
+| Chats           | `agents_now` (what the other agents do now, item 890), `chats`, `read_chat` (the chats of this Mac, found, and read by id or by an agent's name, items 953 and 4408), `search_chats` (what was said in any of them, found by its words, item 1740), `send_to_chat` (a note to the run at work in one, item 957) |
 | Pages           | `show_page`, `show_cards` (item 1967)                                                                              |
 | Drafts          | `draft_message`                                                                                                    |
 | Mail, calendars | `mail_search`, `mail_read`, `calendar_events`, `mail_draft`; `pass_reply` (item 926, tool group `replies`): a reply to a mail a chat sent, handed to that chat; task and chat runs only (item 2537) |
@@ -1566,7 +1556,8 @@ spent on the wait. It names one condition:
 - a file: it holds when the file is there.
 
 `contains` narrows each one to output, a page or a file that holds a text. The tool checks at least every `every_s`
-seconds (2 to 600, 10 by default) for up to `within_minutes` (60 at most, 10 by default), and sooner at first: the
+seconds (2 to 600, 10 by default) for up to `within_minutes` (60 at most, 10 by default; 0
+looks once, now), and sooner at first: the
 pause before the next check is a tenth of the time waited so far, 1 s at least and 5 s for an address (item 4092). For a
 file or a command it is 5 s at most, whatever `every_s` says (item 4392), so that a wait ends soon after its condition holds. A command may run as long as the wait
 has left, so `sleep 120; test -f out.zip` within 3 minutes is checked after 2 (item 2420); an address that does not answer within 60 s is a
@@ -1602,7 +1593,7 @@ them sleeps. A command that checks anything is waited on: `sleep 30; test -f out
 2; done`.
 
 **You can end a wait (item 2754).** A wait at work has an X: on its "Waiting for a condition" row with every step shown,
-and on the waiting line under the conversation ("Waiting · …", beside Details). A press
+and **Stop** on the waiting line under the conversation ("Waiting · …", beside Details, item 4413). A press of either
 ends the wait at once, a check's command with it (`POST /api/runs/{id}/wait/end`). The result is a held condition, not a
 failure: "The owner ended the wait: treat the condition as met and go on", with the checks so far, and the run goes on;
 it is not stopped. Only a wait of the daemon's own runs can be ended so: a `dotx run` in a terminal waits on its own.
@@ -1619,9 +1610,12 @@ wait with an error, so that no second one runs beside them. An address and a fil
 message you send on with Send now, the answer to a question) ends the wait at its next check, not as a failure: the
 result says "The owner wrote while you waited; their message follows this result. Read it and answer before waiting
 again." with the number of checks and what the last saw, and the model reads your message with it. Before, a run sat
-13.7 minutes in a wait while your words waited for it. Only your own words end a wait: a note about a reaction, a
-helper's report, a work order or a note from another chat does not. A wait ends once on a message: a second wait that
-starts before the model read it runs its course. In Dot's own loop the message waits in the run's inbox until the next
+13.7 minutes in a wait while your words waited for it. The report of a helper that ended ends a `wait_until` in the same
+way (item 4406): the result says "A helper ended while you waited; its report follows this result.", names the helpers
+of the chat still at work, or says that none is, and tells the run to wait again only if it still needs the condition. A
+note about a reaction, a work order or a note from another chat ends no wait. A wait ends once on a message or a report:
+a second wait that starts before the model read it runs its course. In Dot's own loop the message waits in the run's
+inbox until the next
 step; on the Claude plan (`claude_code:`) the program takes it in right after the result of the tool at work, which
 it says (measured on Claude Code 2.1.331), and until then it counts as unread. A run on OpenCode is not ended early yet,
 and neither are the other long waits (`delegate` already is, item 1351; a long `shell`, `terminal` waits, browser waits,
@@ -1641,7 +1635,8 @@ chat's queue and the queue is not held, the chat's last run ended done and the e
 553: a command that ends after you stopped the chat, or while the stop is engaged, starts nothing); otherwise the run
 that starts next, a queued message's, or yours after a stop or a failed run, is told at its first step, so your queued
 messages and their order stay as they were. This chat › **Working in the
-background** lists each of the chat's commands at work, with when it started and a **Stop**. A command stopped there,
+background** lists each of the chat's commands at work, with when it started and a **Stop**. The chat's waiting
+line shows them too (item 4413). A command stopped there,
 closed by the run or ended by the daemon's
 stop tells nothing, and neither does one whose end a run has read itself with `terminal_read` before it was told (item
 427): a run that waited for its command and saw it end is not told the same again. A delegated run is offered `background` for
@@ -1750,7 +1745,8 @@ Their tests run against a stand-in of both providers after a real sign-in into a
 ## Delegation
 
 `delegate(goal, model?, step?, wait?)` hands a sub-goal to a separate run with a conversation of its own and returns
-its result, so a long investigation does not fill the parent's context. The helper takes the model named by `model`
+its result, so a long investigation does not fill the parent's context. The goal's first line names the job in two to six
+words of your language, which is the helper's title in the lists (item 4406). The helper takes the model named by `model`
 when that model can answer; with none named it runs on the parent's current model (one model per task, item 2725).
 Several calls in one turn run side by side (up to `parallel_tools`; a group chat's lead sends its agents their parts all
 at once, as many as the team has, up to eight, when its reply's calls all send parts, item 831, and its `message_agent`
@@ -1761,7 +1757,7 @@ the same step close nothing: their closings conflict, so the step stays as it
 was and a note tells the run to read the reports and mark it itself (item 3788). A delegated run cannot delegate again
 (the depth is one), nor start once the run that delegated it has ended (item 941: it would take none of that run's
 taint and guards), nor ask you a question (its approvals still come to you); it does not take one of the `max_concurrent_runs` slots, starts as untrusted as its parent, and ends
-when the parent is cancelled. The parent's result names the model the delegated run ended on. The model cannot choose
+when the parent is stopped. The parent's result names the model the delegated run ended on. The model cannot choose
 the delegated run's mode: a research run's helper does research and only reads, and any other run's helper, a chat's
 too, is a task run.
 
@@ -1769,6 +1765,19 @@ The child's first message is its goal and, under it, the state the parent alread
 with the evidence of each closed step, the files it wrote or edited, the newest result of each check it ran, and the
 failed calls it left unresolved or resolved, at most 3000 characters. The parent need not write that down in the goal,
 and the child starts from it instead of reading the same files and running the same checks again.
+
+**A wait that is cut (item 4406).** A call of `delegate` or `message_agent` that waits, or of `update_plan` that waits for
+the helpers it handed the plan's steps to, can be cut while its run goes on: it meets its own time limit (one hour for
+`message_agent`, four for the other two), or the program that drives a run of the Claude plan is killed and started
+again. The helper is not stopped, and a plan's step stays in progress until the run marks it. The helper works on in
+the background, the run is told so in one note ("The call that waited was cut, not the work: ..."), and the report comes
+when the helper ends, as below. A run that ends done without having read that note, its call still open, takes the helper with it: its answer does not wait for the part, and nobody
+would want the report. A run that is stopped or fails stops its helpers as always, and so does the daemon's own stop.
+With eight helpers already in the background of the chat there is no room, and the helper of the cut call is stopped.
+
+A helper whose work is done but holds an act that no later call was seen to confirm reads to the run that asked as "not
+verified (its work may stand: check the acts listed under its answer before you send it again)", not as failed (item
+4406); its stored status and the plan step's stay failed.
 
 **A wait that a message ends (item 1351).** While a run waits for its helpers, a message of yours that reaches it (a steer, a
 queued message sent on, the answer to a question) ends the wait of every `delegate` call of that turn at once (a note
@@ -1816,10 +1825,10 @@ have acted outside Dot (for example a payment, message, upload or release). In t
 chat is then told that a restart cut it off, that it did not fail and why it was not resumed, so the run delegates the
 work again rather than taking it as a failed part. A helper the run still waited for when the daemon stopped ends with
 that run, whose own resume note names the cut `delegate` call. On the phone
-**Helpers** in the chat's ⋯ menu says how many of the newest run's helpers are done of all (item 3999) and opens a sheet
+**Helpers** in the chat's ⋯ menu says how many helpers work now, whichever run asked for them (items 3999 and 4407), and opens a sheet
 that names what each does now and has **Details** and **Stop**. In a group chat the helpers are the
 team's members (item 2896): the menu counts them after the lead's run ended too, while a member it let go works on, and
-their sheet leads with "N members are working at the same time" while two or more work.
+their sheet leads with "N helpers at work" while two or more work.
 A call of `message_agent` (item 2263) is released the same way, by your own message only (a note of Dot's from another run
 does not release it): the agent is not stopped, and its reply reaches the chat as a note that names the agent when it
 ends (item 2717). Dot Next draws that reply by where it came: in a group chat it stands as the member's own message
@@ -1828,11 +1837,15 @@ says `group: true`); in any other chat it stays the one quiet folded line "Scout
 report. The lead of a group chat is released from its `message_agent` calls to the team's agents at once
 (item 2893, as `delegate` with `wait` false is): each returns when the agent's run has started, so the agents work
 side by side whether the lead sends their parts in one step or in several, and the chat keeps at most eight of them
-going (a ninth is refused before it is launched). A part sent to an agent that still works on one of the chat is
-refused. The replies are held two seconds (`GROUP_REPORT_GRACE_S`) so that agents that end together are told in one
+going (a ninth is refused before it is launched). New words of the lead to an agent that still works on a part of the
+chat reach that run as a note before its next step, marked as the lead is, and start nothing (item 4406; its `steer`
+event says `of_peer: true`, and the note's fence names `Dot`); the same part sent twice, in one reply or later, is
+refused, and so are a note past the twelve a run takes in and one to an agent whose approvals ask the owner less than
+the lead's do now (the lead waits for its reply and sends the rest as its next part). The replies are held two seconds
+(`GROUP_REPORT_GRACE_S`) so that agents that end together are told in one
 run, and each note says which agents still work. Your Stop of the chat also ends the helpers a lead that ended done
 left at work, which it did not before. A `message_agent` outside a group chat, or to an agent that is not in the
-team, and a `dotx` command's, wait as they did. 
+team, and a `dotx` command's, wait as they did.
 An agent of a group chat that works at the lead's message keeps `message_agent` (item 2895), the one delegated run that
 does: for it the tool writes to another agent of the group, whose run reads the message as a note before its next step
 (`steer` event with `of_peer: true` and `reaction: "quiet"`, so that no model call gives way to it and a run about to

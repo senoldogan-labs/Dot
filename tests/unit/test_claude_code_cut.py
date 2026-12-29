@@ -474,6 +474,7 @@ async def test_a_program_started_to_go_on_is_ended_when_the_run_is_stopped_befor
 
     class _Follow:
         session_id: str = "ses-1"
+        quiet: _Quiet = _Quiet(heard=0.0, queue=asyncio.Queue())
 
         async def restart(self, stdin: object) -> list[object]:
             raise asyncio.CancelledError

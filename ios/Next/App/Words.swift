@@ -168,7 +168,11 @@ func toolLine(_ entry: ToolEntry) -> String {
             localized: "Waiting until you leave the Mac (up to \(minutes) min)",
             comment: "Tool row: a desktop step needs the Mac's own pointer or keyboard and waits until the owner leaves the Mac; the argument is the most minutes it waits")
     }
-    if entry.kind != .helper, entry.kind != .wait, let phrase = dotToolWords(entry.tool) {
+    if let handed = entry.handOver {
+        return [handOverName(handed), handOverState(handed), handOverDetail(handed)].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+    // Work handed over with no job named goes by its phrase, as any other tool of Dot's.
+    if entry.kind != .helper || target.isEmpty, entry.kind != .wait, let phrase = dotToolWords(entry.tool) {
         return target.isEmpty ? phrase : "\(phrase) · \(target)"
     }
     // A command its model named says that name, not its line (item 4000).
@@ -507,7 +511,7 @@ private func sentence(_ parts: [String], bundle: Bundle, locale: Locale) -> Stri
 /// What the calls of a stretch did (item 4096): at most two kinds, the ones that changed something first, told in the
 /// order they first came, and the other calls counted. A file read or changed counts once.
 private func doneWords(_ calls: [ToolEntry], locale: Locale) -> String {
-    let kinds: [String] = calls.map { $0.tool == "message_agent" ? "handoff" : groupKind($0) }
+    let kinds: [String] = calls.map(groupKind)
     var order: [String] = []
     for kind in kinds where !order.contains(kind) { order.append(kind) }
     let picked: [String] = order.enumerated().sorted { (kindRank($0.element), $0.offset) < (kindRank($1.element), $1.offset) }.prefix(2)
@@ -528,7 +532,7 @@ private func doneWords(_ calls: [ToolEntry], locale: Locale) -> String {
 
 private func kindRank(_ kind: String) -> Int {
     switch kind {
-    case "command", "edit", "handoff": 0
+    case "command", "edit": 0
     case "read", "search", "web_search", "web": 1
     default: 2
     }
@@ -560,7 +564,6 @@ private func kindPhrase(_ kind: String, _ count: Int, bundle: Bundle, locale: Lo
     case "web": String(localized: "opened \(count) pages", bundle: bundle, locale: locale, comment: "Work log group: pages opened; the argument is how many")
     case "screen": String(localized: "took \(count) steps on the Mac", bundle: bundle, locale: locale, comment: "Work log group: steps on the Mac's screen; the argument is how many")
     case "wait": String(localized: "waited \(count) times", bundle: bundle, locale: locale, comment: "Work log group: waits; the argument is how many")
-    case "handoff": String(localized: "handed over \(count) jobs", bundle: bundle, locale: locale, comment: "Work log group: work handed to agents; the argument is how many")
     case "helper": String(localized: "started \(count) helpers", bundle: bundle, locale: locale, comment: "Work log group: helpers started; the argument is how many")
     default: String(localized: "used \(count) tools", bundle: bundle, locale: locale, comment: "Work log group: other tools; the argument is how many")
     }

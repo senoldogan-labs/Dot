@@ -60,7 +60,7 @@ from dotagent.store.models import AgentRecord, RunRecord
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import OwnerWords, ToolContext
 from dotagent.tools.delegate import DELEGATE_TOOL
-from dotagent.tools.meta import FINISH_TOOL, REACT_TOOL, USE_TOOLS_TOOL
+from dotagent.tools.meta import FINISH_TOOL, USE_TOOLS_TOOL
 from dotagent.tools.registry import ToolRegistry
 
 log = get_logger(__name__)
@@ -68,12 +68,12 @@ log = get_logger(__name__)
 # How long a run that ends lets the questions it still decides finish (:func:`let_go`).
 ASK_GRACE_S: float = 10.0
 # The tools of Dot's own loop, which a program's agent does not get: it finds its tools in its own way (use_tools is
-# Claude Code's search of the door, item 1053), and a reaction is on a message of the owner's in Dot's own chat. finish
+# Claude Code's search of the door, item 1053). finish
 # is the door's since item 1076, where its mode has it, and the plan's tools since item 1693 (the plan the owner
 # watches, which the goal check reads: 0 plans in 124 runs on the plan, against 22 % of the loop's runs). Every
 # other tool of Dot's is the agent's, as a run of Dot's own loop has it (item 1063: a run on the plan had no tool to
 # message an agent, give it work or delegate, nor the mail, the drafts, the vault or Dot's own list).
-LOOP_OWN: frozenset[str] = frozenset({USE_TOOLS_TOOL, REACT_TOOL})
+LOOP_OWN: frozenset[str] = frozenset({USE_TOOLS_TOOL})
 
 
 def door_tool(name: str, delegated: bool) -> bool:

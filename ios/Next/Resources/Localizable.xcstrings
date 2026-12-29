@@ -1209,31 +1209,13 @@
         }
       }
     },
-    "%lld helpers": {
-      "comment": "Helper group header, first part; the argument is how many helpers the run started",
+    "%lld helpers at work": {
+      "comment": "Over the rows of a chat's helpers: how many work at once, two or more; the argument is how many",
       "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld helper"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld helpers"
-                }
-              }
-            }
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld yardımcı"
+            "value": "%lld yardımcı çalışıyor"
           }
         }
       }
@@ -1274,17 +1256,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld öğe"
-          }
-        }
-      }
-    },
-    "%lld members are working at the same time": {
-      "comment": "Agents sheet of a group chat: over the rows, how many of the team's members work at once; the argument is how many",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld üye aynı anda çalışıyor"
           }
         }
       }
@@ -1882,7 +1853,7 @@
       }
     },
     "%lld working": {
-      "comment": "Away card: tasks still at work\nHelper group header, second part; the argument is how many still work\nNew chat's day: how many tasks work now",
+      "comment": "Away card: tasks still at work\nChat menu, under Helpers: how many of the chat's helpers work now; the argument is how many\nNew chat's day: how many tasks work now",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -4542,7 +4513,7 @@
       }
     },
     "Automatic": {
-      "comment": "Live viewer menu: the link decides HD or light",
+      "comment": "Live viewer menu: the link decides HD or light\nVoice settings: the language read aloud is guessed from each text",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -4636,17 +4607,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arka plan"
-          }
-        }
-      }
-    },
-    "Background work": {
-      "comment": "Title of the sheet of what still works for a chat",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arka plan işi"
           }
         }
       }
@@ -6164,7 +6124,7 @@
       }
     },
     "Command": {
-      "comment": "Background work kind: a shell command still running",
+      "comment": "Waiting line: over a command that has no words of its own",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -6291,17 +6251,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Üç kliniği karşılaştır"
-          }
-        }
-      }
-    },
-    "Compared three clinics": {
-      "comment": "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Üç kliniği karşılaştırdı"
           }
         }
       }
@@ -7784,7 +7733,7 @@
       }
     },
     "Details": {
-      "comment": "Connect apps: shows the connection's address or command\nRun end: shows what the run recorded\nWaiting line: opens the run inspector",
+      "comment": "Connect apps: shows the connection's address or command\nRun end: shows what the run recorded\nWaiting line: opens the commands it waits on under it",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -8224,7 +8173,7 @@
       }
     },
     "Done": {
-      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nChat: a work order's row: accepted\nFind in chat: closes the bar\nHidden bots sheet: closes it\nHome first steps: a step that is done\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
+      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nChat: a work order's row: accepted\nFind in chat: closes the bar\nHidden bots sheet: closes it\nHome first steps: a step that is done\nLive Activity: the task ended well\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -10502,17 +10451,6 @@
         }
       }
     },
-    "Every 10 min: watch the clinic's calendar": {
-      "comment": "Sample loop title (wave N0)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "10 dakikada bir: kliniğin takvimini izle"
-          }
-        }
-      }
-    },
     "Every action, and any added later": {
       "comment": "Bot actions: All actions ticked",
       "localizations": {
@@ -10861,7 +10799,7 @@
       }
     },
     "Failed": {
-      "comment": "Component gallery (debug builds): a heading or sample text\nStatus word: the run failed",
+      "comment": "Component gallery (debug builds): a heading or sample text\nLive Activity: the task failed\nStatus word: the run failed",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -12040,6 +11978,17 @@
         }
       }
     },
+    "Handed over": {
+      "comment": "Tool row: work given to a helper or another bot, and the phone does not know how it stands",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devredildi"
+          }
+        }
+      }
+    },
     "Handed to a helper": {
       "comment": "Tool row of Dot's own tool: a part handed to a helper (never 'delegate')\nWork line: work handed to a helper (plain words: never 'subagent' or 'delegate')",
       "localizations": {
@@ -12206,7 +12155,7 @@
       }
     },
     "Helper": {
-      "comment": "Background work kind: a helper agent\nBackground work kind: a helper let go to the background\nMemory waiting notes: a helper proposed it",
+      "comment": "Background work kind: a helper let go to the background\nMemory waiting notes: a helper proposed it",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -12217,7 +12166,7 @@
       }
     },
     "Helpers": {
-      "comment": "Chat header quick panel: the chat's helpers\nInspector section: the chat's helpers\nTitle of the sheet of a chat's helpers",
+      "comment": "Chat header quick panel: the chat's helpers\nComponent gallery (debug builds): a heading or sample text\nInspector section: the chat's helpers\nTitle of the sheet of a chat's helpers",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -12234,17 +12183,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un bu sohbet için başlattığı yardımcılar burada görünür."
-          }
-        }
-      }
-    },
-    "Helpers and background work": {
-      "comment": "Component gallery (debug builds): a heading or sample text",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yardımcılar ve arka plan işi"
           }
         }
       }
@@ -12316,7 +12254,7 @@
       }
     },
     "Hide": {
-      "comment": "Ask dock: hides an id typed on a card of secrets\nHome first steps: puts the card away for good\nSwipe and context action: hides a chat or a bot from the list",
+      "comment": "Ask dock: hides an id typed on a card of secrets\nHome first steps: puts the card away for good\nSwipe and context action: hides a chat or a bot from the list\nWaiting line: folds the commands it waits on back",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14127,7 +14065,7 @@
       }
     },
     "List rows": {
-      "comment": "Component gallery (debug builds): a heading or sample text",
+      "comment": "Component gallery (debug builds): a heading or sample text\nSymbol sample sheet: where the symbols stand",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14504,7 +14442,7 @@
       }
     },
     "Loop": {
-      "comment": "Background work kind: a repeating message of the chat\nBackground work kind: a repeating task of the chat",
+      "comment": "Background work kind: a repeating message of the chat",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -18801,6 +18739,17 @@
         }
       }
     },
+    "Opens the list of this chat's helpers": {
+      "comment": "VoiceOver hint of the line over the helpers at work in a chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbetin yardımcılarının listesini açar"
+          }
+        }
+      }
+    },
     "Opens the other chats and the profile": {
       "comment": "VoiceOver hint of the name in a bot's or group chat's header",
       "localizations": {
@@ -20632,17 +20581,6 @@
         }
       }
     },
-    "React to your message": {
-      "comment": "Tool row of Dot's own tool: a reaction on the owner's message",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesajına tepki ver"
-          }
-        }
-      }
-    },
     "Reactions": {
       "comment": "Chat settings section: what reactions do",
       "localizations": {
@@ -20843,17 +20781,6 @@
         }
       }
     },
-    "Reading the clinic's opening hours": {
-      "comment": "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kliniğin çalışma saatlerini okuyor"
-          }
-        }
-      }
-    },
     "Reading the models…": {
       "comment": "Chat settings: the daemon's models are being read",
       "localizations": {
@@ -20998,7 +20925,7 @@
       }
     },
     "Recent chats": {
-      "comment": "Share sheet: the chats the message can go into\nTasks: the heading over the newest chats",
+      "comment": "Share sheet: the chats the message can go into",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22127,7 +22054,7 @@
       }
     },
     "Running a command": {
-      "comment": "Work line: a command",
+      "comment": "Live Activity: the task runs a command on the Mac\nWork line: a command",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22886,7 +22813,7 @@
       }
     },
     "Searching the web": {
-      "comment": "Work line: a web search",
+      "comment": "Live Activity: the task searches the web\nWork line: a web search",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22963,7 +22890,7 @@
       }
     },
     "See and use the Mac": {
-      "comment": "Activity screen row and the floating bar's middle place: opens the Mac's live screen, which the phone can also control",
+      "comment": "Activity screen row and the floating bar's middle place: opens the Mac's live screen, which the phone can also control\nActivity screen row: opens the Mac's live screen, which the phone can also control",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -24852,7 +24779,7 @@
       }
     },
     "Status": {
-      "comment": "This Mac: the link's state",
+      "comment": "Symbol sample sheet: where the symbols stand\nThis Mac: the link's state",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -24973,7 +24900,7 @@
       }
     },
     "Stop": {
-      "comment": "Chat toolbar: stops the run at work\nComposer and ask dock: stops the run at work",
+      "comment": "Chat toolbar: stops the run at work\nComposer and ask dock: stops the run at work\nWaiting line: ends what the chat waits on",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -25116,7 +25043,7 @@
       }
     },
     "Stopped": {
-      "comment": "Activity: a run of Dot's own that was stopped\nChat: a work order's row: cancelled\nHelper state: the helper ended because the owner stopped it\nHelper state: the helper was stopped\nPlan sheet: the run was stopped",
+      "comment": "Activity: a run of Dot's own that was stopped\nChat: a work order's row: cancelled\nHelper state: the helper ended because the owner stopped it\nHelper state: the helper was stopped\nLive Activity: the task was stopped\nPlan sheet: the run was stopped",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -25171,7 +25098,7 @@
       }
     },
     "Stopping…": {
-      "comment": "A stop is on its way to the Mac\nHelper state: the owner pressed Stop and it has not ended yet\nHelper state: the owner pressed Stop, the helper has not ended yet",
+      "comment": "Helper state: the owner pressed Stop and it has not ended yet\nHelper state: the owner pressed Stop, the helper has not ended yet",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -27980,7 +27907,7 @@
       }
     },
     "Thinking": {
-      "comment": "Capsule: the run's model is thinking\nVoiceOver, the mascot's state: Dot's model is thinking",
+      "comment": "Capsule: the run's model is thinking\nLive Activity: the model thinks\nVoiceOver, the mascot's state: Dot's model is thinking",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -30217,6 +30144,39 @@
         }
       }
     },
+    "Waiting on %lld commands": {
+      "comment": "Waiting line: the argument is how many background commands run, two or more",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld komut bekleniyor"
+          }
+        }
+      }
+    },
+    "Waiting on %lld commands and 1 check": {
+      "comment": "Waiting line: several background commands run and the run waits for a condition; the argument is how many commands",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld komut ve 1 kontrol bekleniyor"
+          }
+        }
+      }
+    },
+    "Waiting on 1 command and 1 check": {
+      "comment": "Waiting line: one background command runs and the run waits for a condition",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 komut ve 1 kontrol bekleniyor"
+          }
+        }
+      }
+    },
     "Waiting on you": {
       "comment": "Component gallery (debug builds): a heading or sample text\nStatus word: a chat waits for the owner's approval or answer",
       "localizations": {
@@ -30290,17 +30250,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yanıtını bekliyor"
-          }
-        }
-      }
-    },
-    "Waits for your answer about the deposit": {
-      "comment": "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kapora için yanıtını bekliyor"
           }
         }
       }
@@ -31429,7 +31378,7 @@
       }
     },
     "Writing": {
-      "comment": "Capsule: the run's model is writing its words\nVoiceOver, the mascot's state: Dot writes a message or a file",
+      "comment": "Capsule: the run's model is writing its words\nLive Activity: the task writes a file, a note or a draft\nVoiceOver, the mascot's state: Dot writes a message or a file\nWork line: the run is writing its words, which stay hidden until they are whole",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -32664,35 +32613,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "zemin"
-          }
-        }
-      }
-    },
-    "handed over %lld jobs": {
-      "comment": "Work log group: work handed to agents; the argument is how many",
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "handed over %lld job"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "handed over %lld jobs"
-                }
-              }
-            }
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld iş devretti"
           }
         }
       }

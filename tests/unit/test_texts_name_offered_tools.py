@@ -157,3 +157,14 @@ def test_every_unless_entry_matches_a_rendered_prompt() -> None:
     rendered: str = "\n".join(texts)
     unmatched: list[str] = [words[:70] for _needed, words, _instead in _UNLESS if words not in rendered]
     assert not unmatched, "\n".join(unmatched)
+
+
+def test_a_bot_with_a_team_reads_of_no_tool_it_does_not_have() -> None:
+    """The review of item 4408: the words on a team are added only for a run with one, so the kinds above, which have
+    none, never read them, and a bot without ``create_agent`` was told what it asks for."""
+    from dotagent.agent.prompt import AgentBrief, _delegate_section
+
+    mate = AgentBrief(name="Mate", role="Does Mate.", instructions="", made_by_dot=True, team="t")
+    told: str = _delegate_section(["delegate", "message_agent"], (mate,))
+    assert "send it with message_agent" in told and "create_agent" not in told
+    assert "create_agent asks for" in _delegate_section(["delegate", "message_agent", "create_agent"], (mate,))

@@ -167,7 +167,7 @@ async def test_each_kind_of_start_is_written_down_while_it_works_and_forgotten_a
     assert _files() == []
 
     terminals: Terminals = Terminals(4, 600.0, dict(os.environ))
-    session: TerminalSession = await terminals.open("chat", "sleep 30", (), tmp_path, False, "run_terminal")
+    session: TerminalSession = await terminals.open("chat", "sleep 30", (), tmp_path, False, "run_terminal", "")
     await _until_written("run_terminal")
     assert group_members(session._process.pid)
     await terminals.close_all()

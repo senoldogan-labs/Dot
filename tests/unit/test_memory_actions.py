@@ -172,7 +172,7 @@ def test_a_saved_agent_that_names_a_tool_that_is_gone_can_still_be_changed() -> 
         instructions="",
         effort=None,
         approvals=None,
-        tools=["read_file", "browser_action_run", "browser_action_save", "consult", "track_coding_work"],
+        tools=["read_file", "browser_action_run", "browser_action_save", "consult", "track_coding_work", "react"],
     )
     assert _checked(request, frozenset({"read_file"})).tools == request.tools
     with pytest.raises(InvalidValueError, match="no_such_tool"):

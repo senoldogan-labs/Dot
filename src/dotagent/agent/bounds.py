@@ -4,8 +4,8 @@ program's agent, and a command schedule (item 2323), which runs only for an agen
 
 from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord
-from dotagent.tools.meta import ASK_SECRET_TOOL, ASK_USER_TOOL, FINISH_TOOL, REACT_TOOL, USE_TOOLS_TOOL
-from dotagent.tools.office import AGENTS_NOW_TOOL, CHATS_TOOL, READ_AGENT_CHAT_TOOL, READ_CHAT_TOOL, SEND_TO_CHAT_TOOL
+from dotagent.tools.meta import ASK_SECRET_TOOL, ASK_USER_TOOL, FINISH_TOOL, USE_TOOLS_TOOL
+from dotagent.tools.office import AGENTS_NOW_TOOL, CHATS_TOOL, READ_CHAT_TOOL, SEND_TO_CHAT_TOOL
 from dotagent.tools.recall import RECALL_TOOL
 from dotagent.tools.registry import offered_tool_names
 from dotagent.tools.search_chats import SEARCH_CHATS_TOOL
@@ -17,9 +17,7 @@ AGENT_CORE_TOOLS: tuple[str, ...] = (
     ASK_USER_TOOL,
     ASK_SECRET_TOOL,
     USE_TOOLS_TOOL,
-    REACT_TOOL,
     AGENTS_NOW_TOOL,
-    READ_AGENT_CHAT_TOOL,
     # The chats of this Mac, found and read (item 953), so that an agent knows where a thing was talked about.
     CHATS_TOOL,
     READ_CHAT_TOOL,

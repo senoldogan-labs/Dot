@@ -1,7 +1,6 @@
 """A message the owner sends while a run works is marked seen when the run reads it (item 2945): the run emits a
-``steer_seen`` event right after the message's ``steer`` event, once for each such message and for no note of Dot's. The
-mark is no ``react`` of the model (that one stays once a run), so it never uses it up. A scripted run waits in a shell
-command, served by a real server."""
+``steer_seen`` event right after the message's ``steer`` event, once for each such message and for no note of Dot's. A
+scripted run waits in a shell command, served by a real server."""
 
 import asyncio
 import time
@@ -109,10 +108,10 @@ def _let_the_run_read(runtime: Runtime) -> None:
 
 async def _kinds(runtime: Runtime, run: RunRecord) -> list[str]:
     events: list[EventRecord] = await runtime.store.list_events(run.id, 0, _MAX_EVENTS)
-    return [event.kind for event in events if event.kind in ("steer", STEER_SEEN_EVENT, "dot_reaction")]
+    return [event.kind for event in events if event.kind in ("steer", STEER_SEEN_EVENT)]
 
 
-async def test_each_message_the_run_reads_is_seen_right_after_it_and_the_model_may_still_react(
+async def test_each_message_the_run_reads_is_seen_right_after_it(
     served: tuple[Runtime, RunManager, str],
 ) -> None:
     runtime, manager, _ = served
@@ -123,7 +122,7 @@ async def test_each_message_the_run_reads_is_seen_right_after_it_and_the_model_m
     _let_the_run_read(runtime)
     async with asyncio.timeout(_RUN_WAIT_S):
         await manager.wait(run.id)
-    # One seen for each message, right after it, and nothing of the model's own reaction used up.
+    # One seen for each message, right after it.
     assert await _kinds(runtime, run) == ["steer", STEER_SEEN_EVENT, "steer", STEER_SEEN_EVENT]
     seen: list[EventRecord] = await runtime.store.events_of_kind(run.id, STEER_SEEN_EVENT, 10)
     assert [event.data for event in seen] == [{"reaction": SEEN_REACTION}] * 2

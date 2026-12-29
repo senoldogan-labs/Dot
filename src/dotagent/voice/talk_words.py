@@ -39,7 +39,6 @@ _SKIPPED: frozenset[str] = frozenset(
         "finish",
         "ask_user",
         "close_question",
-        "react",
         "update_plan",
         "mark_plan_step",
         "use_tools",

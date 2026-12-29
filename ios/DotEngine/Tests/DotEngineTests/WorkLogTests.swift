@@ -400,8 +400,8 @@ final class WorkLogTests: XCTestCase {
             "a model service's words are the harness's too, not the run's report")
     }
 
-    /// The helpers a run started are no row of its transcript (item 2677, the owner's shot of 2026-12-05): the capsule's
-    /// helpers segment counts them and opens each one's chat; the call that delegated stays among the steps.
+    /// The helpers a run started are no row of its transcript (item 2677, the owner's shot of 2026-12-05): the
+    /// call that delegated stays among the steps, and those at work stand under the chat (item 4407).
     func testTheHelpersOfARunAreNoRowAndAReactionFollowUpDrawsNoOwnersMessage() {
         let helper: HelperView = HelperView(
             runId: "run_h", parentRunId: "run_a", threadId: "thr_h", agentId: nil, title: "Check the tests", status: "running", startedAt: 2,
@@ -445,8 +445,8 @@ final class WorkLogTests: XCTestCase {
 
     func testToolKindsReadDotsAndTheClaudePlansNames() {
         XCTAssertEqual(["read_file", "Read", "shell", "Bash", "edit_file", "Write", "grep", "Glob", "wait_until", "browser_open", "safari_read", "WebFetch",
-            "screen_click", "delegate", "Task", "remember"].map { ToolKind.of($0) },
-            [.read, .read, .command, .command, .edit, .edit, .search, .search, .wait, .web, .web, .web, .screen, .helper, .helper, .other])
+            "screen_click", "delegate", "Task", "message_agent", "agents_now", "remember"].map { ToolKind.of($0) },
+            [.read, .read, .command, .command, .edit, .edit, .search, .search, .wait, .web, .web, .web, .screen, .helper, .helper, .helper, .other, .other])
     }
 
     /// A run's every interim answer is held against its result (item 4253): splitting both whole each time was most of
@@ -494,6 +494,9 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(now([started, shell, result(3, "c1", ok: true)]), .typing, "its result back: the model is asked again")
         let handoff: EventRecord = event(4, "tool_call", ["call_id": .string("c2"), "tool": .string("delegate"), "args": .object(["agent": .string("Ada"), "goal": .string("g")])])
         XCTAssertEqual(now([started, handoff]), .handoff(agent: "Ada"))
+        let part: EventRecord = event(4, "tool_call", ["call_id": .string("c2"), "tool": .string("delegate"), "args": .object(["goal": .string("Read the calendar")])])
+        guard case .tool(let job)? = now([started, part]) else { return XCTFail("a plain helper has no name: the line says its job") }
+        XCTAssertEqual(job.target, "Read the calendar")
         let finish: EventRecord = event(5, "tool_call", ["call_id": .string("c3"), "tool": .string("finish"), "args": .object([:])])
         XCTAssertEqual(now([started, finish]), .typing, "finish is said by the answer, not the line")
         let ask: EventRecord = event(6, "approval_requested", ["approval_id": .string("apr_1")])
@@ -1060,20 +1063,21 @@ final class WorkLogTests: XCTestCase {
 
     // MARK: What the wait at work was asked, for the waiting line (item 3559)
 
-    func testTheWaitDetailIsTheOpenWaitCallsArgumentsOnePerLine() {
+    func testTheOpenWaitCallSaysItsCommandAndItsOtherArguments() {
         let wait: EventRecord = event(21, "tool_call", [
             "call_id": .string("w1"), "tool": .string("wait_until"),
             "args": .object(["command": .string("test -f /tmp/export.done"), "every_s": .int(15), "within_minutes": .int(20)]),
         ])
         let step: EventRecord = event(19, "assistant", ["text": .string("Waiting for the export"), "step": .int(1)])
         let running: ChatProjection = chat([run("run_a", status: "running")], [step, wait])
-        XCTAssertEqual(waitingDetail(of: running, run: "run_a"), "command: test -f /tmp/export.done\nevery_s: 15\nwithin_minutes: 20")
+        XCTAssertEqual(
+            waitAsked(of: running, run: "run_a"), WaitAsked(call: "w1", command: "test -f /tmp/export.done", rest: "every_s: 15\nwithin_minutes: 20"))
         let ended: ChatProjection = chat(
             [run("run_a", status: "done")],
             [step, wait, event(22, "tool_result", ["call_id": .string("w1"), "ok": .bool(true), "text": .string("held")]),
              event(23, "run_finished", ["status": .string("done")])])
-        XCTAssertEqual(waitingDetail(of: ended, run: "run_a"), "", "a wait that ended has no detail")
+        XCTAssertNil(waitAsked(of: ended, run: "run_a"), "a wait that ended asks nothing")
         let other: ChatProjection = chat([run("run_a", status: "running")], [step, call(20, "s1", "shell")])
-        XCTAssertEqual(waitingDetail(of: other, run: "run_a"), "", "a call that is no wait has no wait detail")
+        XCTAssertNil(waitAsked(of: other, run: "run_a"), "a call that is no wait asks nothing here")
     }
 }

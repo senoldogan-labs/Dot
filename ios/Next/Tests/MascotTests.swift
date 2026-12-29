@@ -17,7 +17,7 @@ final class MascotTests: XCTestCase {
         XCTAssertEqual(mascotStatusWords(.tool(HelperStep(tool: "shell", target: "ls", line: "", at: 0))), "⚙️ Working")
         XCTAssertEqual(mascotStatusWords(.waitingForYou), "🙋 Waiting for you")
         let working: WorkNow = .tool(HelperStep(tool: "shell", target: "ls", line: "", at: 0))
-        for now: WorkNow in [.queued, .typing, .thinking, working, .handoff(agent: ""), .told("Checking")] {
+        for now: WorkNow in [.queued, .typing, .thinking, working, .handoff(agent: "Ada"), .told("Checking")] {
             XCTAssertFalse(typingShown(now, showsMascot: true, line: .live), "\(now)")
             XCTAssertFalse(typingShown(now, showsMascot: false, line: .live), "\(now)")
             XCTAssertTrue(typingShown(now, showsMascot: true, line: .none), "\(now)")
@@ -28,7 +28,7 @@ final class MascotTests: XCTestCase {
         for now: WorkNow in [.queued, .typing, .thinking, .told("Checking")] {
             XCTAssertTrue(typingShown(now, showsMascot: true, line: .fold), "\(now)")
         }
-        for now: WorkNow in [working, .handoff(agent: "")] {
+        for now: WorkNow in [working, .handoff(agent: "Ada")] {
             XCTAssertFalse(typingShown(now, showsMascot: true, line: .fold), "\(now)")
         }
         for now: WorkNow in [.writing, .waitingForYou, .waitingAway, .stopping] {

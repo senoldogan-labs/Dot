@@ -38,8 +38,9 @@ in `GET /api/agents` and `GET /api/agents/{id}`, not one a routine, a watcher, D
 the bots' work among themselves started, nor a team's). Its row on the home opens that chat, and a message there goes on
 in it (item 898): to the run at work while there is one, as a steer (item 2772; a run a `dotx` command drives takes
 none, and the message waits in its chat's queue). **Start fresh** in the chat's menu or on the bot's profile (item 2609)
-is the one way to leave the conversation (a bot has one chat, so nothing says New chat): the daemon's pointer moves
-(below), and the next message starts the bot's new main chat.
+is the one way to leave the main conversation: the daemon's pointer moves (below), and the next message starts the bot's
+new main chat. A chat begun under the write button's **New chat** (item 4410) stands beside the main chat and does not
+take its place.
 **The main chat** (item 2608, the owner's "one chat per bot" of 2026-12-02): the daemon stores each bot's conversation,
 Dot's too, as its main chat, a pointer per bot (`main_chat:<id>` in the key/value table, Dot's id `dot`), so the chat a bot
 opens on stays the same while newer chats come. At the daemon's start a bot with no pointer gets its home chat as the
@@ -271,8 +272,11 @@ the lead ends its turn when every part is sent, and each reply reaches the chat 
 ends. The chat shows each of those replies as the bot's own message, its face and name over its report (item 2912).
 Replies of bots that end within two seconds of each other are told to the lead in one run, and each note says
 which bots still work in the chat, so the lead says in one line who is back while some do and ends with one short
-message to you, what was decided, what comes next and what only you can decide, when none does. A bot that is still
-working on a part is not sent another: the call is refused until its reply has come. It does no bot's part itself.
+message to you, what was decided, what comes next and what only you can decide, when none does. What the lead writes to a
+bot that is still working on a part reaches that bot before its next step (item 4406); the same part again is refused,
+and so are words to a bot that asks you less than the lead does now: the lead waits for its reply and sends the rest as
+its next part.
+It does no bot's part itself.
 A message you send while the lead works is read by it at its next step, as any is; the bots are not stopped, and each
 reply still reaches the chat as a note when it ends (item 2263). Your Stop of the chat ends the lead and every bot it
 left at work, even after the lead has ended; the emergency stop ends them all. Only your own message reaches the lead
@@ -296,7 +300,9 @@ bots writing to each
 other do not stop each other's calls, and a run about to end reads the notes it holds first. The limits against a loop:
 a run sends four messages in all and two to the same bot, takes in twelve notes (messages and answers together), and a
 message that only says ok, ready or thanks (in English, or `tamam`, `hazırım` and `teşekkürler`) is refused; a word
-of any script or a number is content, so "404" or a line in Cyrillic or Chinese is sent. A bot keeps its own approvals
+of any script or a number is content, so "404" or a line in Cyrillic or Chinese is sent. Nor does a bot write to one that
+asks you less than it does, or share its answer with it (item 4406): the lead reads that answer and passes it on. A bot
+keeps its own approvals
 and its own mark of untrusted content; none of it starts a run or hands a bot more rights. The lead alone ends with the message to you. Your Stop and
 the emergency stop end every bot as before. A bot of yours outside the team that the lead sends a part reads the
 part alone, as from any run: it is not in the chat. The text is made as each run starts, from the team as it is then, so
@@ -373,15 +379,15 @@ share switch and **Delete**. A note a run saves with *memory save* is Dot's, for
 **The bots know of each other** (item 890, the owner's ask of 2026-10-31). Every run, Dot's and every bot's whatever
 tools its role names, has the group **chats** (turned on with `use_tools` as any group): `agents_now` lists Dot and
 every bot with its role, its teams and what it does now (working on which goal, waiting for you, or free), so a run
-knows whom a name or a team means; `read_agent_chat` reads the newest messages (20 by default, 40 at most) of a bot's
-newest chat, or Dot's, or with `run` the chat of one of its runs (item 902), with what its run does now: what you asked, what it said, the tools it called and the start of
+knows whom a name or a team means; `read_chat` reads the newest messages (20 by default, 40 at most) of a bot's
+newest chat by its name, or Dot's, or the chat of one of its runs by the run's id (item 902), with what its run does now: what you asked, what it said, the tools it called and the start of
 what they gave. So "go and help the bot of the Engineer team" is a run that finds the Engineer, reads where it stands
 and sends it what it needs with `message_agent`. The chats know of each other too (item 953, the owner's ask of 2026-11-03,
 as another app's threads do): `chats` lists the chats of this Mac, yours, the bots' and Dot's own (not a helper's, which
 its parent's chat shows), the newest activity first, or those whose titles hold the words given, each with its id,
 whose it is (yours, a bot's by its name, Dot's own work, a routine's, a watcher's, iMessage's) and where it stands
-(at work, waiting for you, done, failed) and when it last moved; `read_chat` reads one by its id as `read_agent_chat`
-reads a bot's. So "what did we decide about the Gistsmith launch" is a run that finds that chat and reads it. When the
+(at work, waiting for you, done, failed) and when it last moved; `read_chat` reads one by its id
+as it reads a bot's. So "what did we decide about the Gistsmith launch" is a run that finds that chat and reads it. When the
 words of the title are not the words of the thing, `search_chats` (item 1740) finds it by what was said: a full-text
 search (SQLite FTS5, no model call) over every message of the chats that the user or the assistant wrote and every run's
 answer, written into the index by the database itself as the chats change (a trigger on the messages and the runs, so a
@@ -393,7 +399,7 @@ messages before and after a hit, from the chat's id and the place the hit named;
 goal, how it ended and its answer. A tool's output is not in the index (it is a page's or a file's text), and the text a
 compaction replaced with its note is kept aside only for rewinding the chat and is not searched; the run's answer is.
 Each answer is held to about 7,000 characters. What a chat said is fenced and marks the reader untrusted when one of its
-runs ever read content third parties can author, exactly as `read_chat` does (a watcher's chat always). All five only read. The secrets Dot holds are masked in what they quote, and what a chat's runs read from pages or mails
+runs ever read content third parties can author, exactly as `read_chat` does (a watcher's chat always). All four only read. The secrets Dot holds are masked in what they quote, and what a chat's runs read from pages or mails
 comes fenced and marks the reading run untrusted, as that chat was (item 243), so a page cannot steer one bot through
 another's chat; a chat's title made of a goal that came of a page or a mail (a watcher's, a thing a tainted run put on
 the list) is a third party's words, and `chats` lists it in a fence too.
@@ -429,12 +435,10 @@ run, its record keeps the run that made it. The prompt's Team section
 tells a run with no team that when the work splits into roles (finding sources, writing, checking) or into parts
 that recur, it makes the teammates it needs, each with one job (and every tool unless it names some), and sends them the parts with
 `message_agent` (several at once work in parallel); with a team, it reuses a member before it makes one, never for a
-single step. `delegate` takes `agents_considered`, the bots nearest the work and why none fits, when a bot of yours
-is near the part: the goal says a word of its name or a third of its role's words (item 2271); a call without it is
-then refused with those bots listed by name and role (item 950: runs delegated research that Research Desk was made
-for, and made a Growth Strategist beside a Growth Lead). A part no bot's words come near goes to a helper at once:
-before item 2271 any bot in the store refused every `delegate` call once (4 of 4 on 2026-11-29 and 11-30, none near any
-of the 14 bots, and the run refused three times sent its parts to a bot they did not fit). `create_agent` asks for it only when a bot of
+single step. `delegate` takes a part at once and asks nothing about your bots (item 4406; the rule that a part a bot's
+role fits is that bot's stands in the prompt). `create_agent` takes `agents_considered`, the bots nearest the work and
+why none fits, and is refused without it, with those bots listed by name and role (item 950: a run made a Growth
+Strategist beside a Growth Lead), only when a bot of
 yours is close to the new one, by a word of its name or a third of its role's words, and lists those alone (item 2242:
 asked for three job bots, a run was refused twice with every bot listed, none of them close). A bot a run makes gets
 every tool when it names none, kept as every tool, or the tools it names (item 2242,
@@ -464,7 +468,7 @@ starts as untrusted as it ended (see [Safety](safety.md)). A bot's own chat with
 keep their history as they were. The reply comes back as the tool's result, the way a delegated run's report does (or, when
 your message ended the wait, as a note when it ends: item 2263). The prompt
 lists the team by name and role under "Team" whenever there is another bot to message; a bot does not message
-itself, and an answering run messages no one further. The sender's chat draws no line of the exchange (item 2677, the
+itself, and an answering run messages no one further. The sender's chat draws no line of the exchange among its messages, only the bot's row at its end while it works (items 4407 and 2677, the
 owner's shot of 2026-12-05: "Message from Research Desk" and the helpers' row stood in the transcript): only the main
 bot's work is told there, in the line of what it is doing ("Waiting for Scout…"), and **Helpers** in the chat's menu
 lists the bots at work and opens each one's chat, where its answer stands. The answer still reaches the run that sent

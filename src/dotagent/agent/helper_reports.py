@@ -2,10 +2,11 @@
 the chat.
 
 A helper is *detached* when the run that delegated it stopped waiting for it: the owner wrote to the run while it waited
-(the wait is released, the helper is not stopped), or the run asked for no wait (``delegate`` with ``wait`` false). The
-helper keeps working on its own. When it ends, its report reaches its chat the way the end of a command in the
-background does (item 229): the run at work in the chat reads it at its next step as a note of Dot's, and a chat with no
-run at work gets a run started to read it (:meth:`RunManager.wake_for_helpers`).
+(the wait is released, the helper is not stopped), the waiting call was cut while the run goes on (item 4406), or the
+run asked for no wait (``delegate`` with ``wait`` false). The helper keeps working on its own. When it ends, its report
+reaches its chat the way the end of a command in the background does (item 229): the run at work in the chat reads it at
+its next step as a note of Dot's, and a chat with no run at work gets a run started to read it
+(:meth:`RunManager.wake_for_helpers`).
 
 What is kept here is only which helper to tell which chat of. The report itself is the helper's own record in the store,
 so a report told after the daemon restarted is the one that was told before it, from the same record. The list lives in
@@ -19,6 +20,7 @@ from collections.abc import Collection, Sequence
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
+from dotagent.agent.attachments import UserInput
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.llm.types import Message
@@ -209,6 +211,31 @@ def late_report_note(
     return (
         f"{opening} Its report reached you as this note, not as the result of a call, so no plan step was marked by "
         f"it.{resumed}\n{report}{step}{open_line}"
+    )
+
+
+def works_on_note(helper_run_id: str, bot: AgentRecord | None, step: int | None) -> UserInput:
+    """The note of Dot's that tells a run that the call it waited in was cut while its helper, or the agent ``bot`` it
+    messaged, works on (item 4406): the call's own result, a time limit or none at all, reads as a part that failed, and
+    the run sent it again."""
+    who: str = "The helper" if bot is None else bot.name
+    left: str = (
+        "" if step is None else f"\nPlan step {step} stays as it is: read the report, then mark the step yourself."
+    )
+    return UserInput(
+        text=(
+            f"[system note] The call that waited was cut, not the work: {who} (run {helper_run_id}) was not stopped "
+            "and works on. Its report will reach this chat as a note from Dot when it ends: do not send the part again "
+            "and do not poll. Go on with what does not need it; if nothing is left, end your turn with a line that "
+            f"says so, and a run is started to read the report.{left}"
+        ),
+        files=(),
+        question_id=None,
+        vouches=False,
+        said="",
+        reaction="note",
+        of_dot=True,
+        works_on=helper_run_id,
     )
 
 

@@ -1,7 +1,7 @@
 """What one agent knows of the others (item 890): ``agents_now`` lists Dot and every agent with its role, its teams and
-what it does now; ``read_agent_chat`` reads the newest messages of an agent's newest chat, fenced and marked untrusted
-when a run of that chat read content third parties can author, so the reading run is tainted as that chat was. The real
-store and registry of a scratch home; no model."""
+what it does now; ``read_chat`` reads the newest messages of an agent's newest chat, fenced and marked untrusted when a
+run of that chat read content third parties can author, so the reading run is tainted as that chat was. The real store
+and registry of a scratch home; no model."""
 
 import asyncio
 import time
@@ -14,7 +14,7 @@ from dotagent.agent.bounds import AGENT_CORE_TOOLS
 from dotagent.agent.gate import TAINT_EVENTS
 from dotagent.agent.verify import new_facts
 from dotagent.config import load_default_config
-from dotagent.core.errors import NotFoundError, ToolInputError
+from dotagent.core.errors import ToolInputError
 from dotagent.core.paths import workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import eval_config, eval_environment, scratch_home
@@ -26,7 +26,7 @@ from dotagent.store.models import AgentRecord, RunRecord
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import ToolContext
 from dotagent.tools.groups import group_of
-from dotagent.tools.office import AGENTS_NOW_TOOL, CHATS_TOOL, READ_AGENT_CHAT_TOOL, READ_CHAT_TOOL
+from dotagent.tools.office import AGENTS_NOW_TOOL, CHATS_TOOL, READ_CHAT_TOOL
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -131,8 +131,8 @@ async def _call(runtime: Runtime, run: RunRecord, agent_id: str | None, name: st
 
 
 async def test_an_agent_sees_the_others_and_reads_one_s_chat_tainted_as_that_chat_was(runtime: Runtime) -> None:
-    assert {AGENTS_NOW_TOOL, READ_AGENT_CHAT_TOOL} <= set(AGENT_CORE_TOOLS)
-    assert group_of(AGENTS_NOW_TOOL) == group_of(READ_AGENT_CHAT_TOOL) == "chats"
+    assert {AGENTS_NOW_TOOL, READ_CHAT_TOOL} <= set(AGENT_CORE_TOOLS)
+    assert group_of(AGENTS_NOW_TOOL) == group_of(READ_CHAT_TOOL) == "chats"
     engineer: AgentRecord = await _agent(runtime, "Engineer", "Fixes the app's bugs")
     writer: AgentRecord = await _agent(runtime, "Writer", "Writes the release notes")
     await runtime.store.create_team("Engineer team", "Builds the app", [engineer.id], None)
@@ -153,7 +153,7 @@ async def test_an_agent_sees_the_others_and_reads_one_s_chat_tainted_as_that_cha
     fenced: ToolResult = await _call(runtime, mine, writer.id, AGENTS_NOW_TOOL, {})
     assert fenced.untrusted and "<agent_chat nonce=" in fenced.text
 
-    read: ToolResult = await _call(runtime, mine, writer.id, READ_AGENT_CHAT_TOOL, {"agent": "engineer"})
+    read: ToolResult = await _call(runtime, mine, writer.id, READ_CHAT_TOOL, {"chat": "engineer"})
     assert read.untrusted and not read.is_error
     assert "owner: Fix the failing login test" in read.text
     # Its goal too stands inside the fence: it may have come of what the run read.
@@ -165,42 +165,43 @@ async def test_an_agent_sees_the_others_and_reads_one_s_chat_tainted_as_that_cha
     # the page its chat keeps, which a reader takes still fenced (item 974, the deep review of 2026-11-05).
     await runtime.store.add_event(working.id, "steer", {"text": "Go on", "files": []})
     await runtime.store.add_event(working.id, "tool_result", {"tool": "read_file", "ok": True, "tainted": False})
-    again: ToolResult = await _call(runtime, mine, writer.id, READ_AGENT_CHAT_TOOL, {"agent": "engineer"})
+    again: ToolResult = await _call(runtime, mine, writer.id, READ_CHAT_TOOL, {"chat": "engineer"})
     assert again.untrusted and "<agent_chat nonce=" in again.text
 
     # The Writer's chat read nothing of a stranger's: the Engineer reads it plain.
-    back: ToolResult = await _call(runtime, working, engineer.id, READ_AGENT_CHAT_TOOL, {"agent": "Writer"})
+    back: ToolResult = await _call(runtime, working, engineer.id, READ_CHAT_TOOL, {"chat": "Writer"})
     assert not back.untrusted and "<agent_chat" not in back.text and "owner: Write the notes of 2.1" in back.text
 
-    with pytest.raises(Exception, match="no agent has that name"):
-        await _call(runtime, mine, writer.id, READ_AGENT_CHAT_TOOL, {"agent": "Nobody"})
-    none_yet: ToolResult = await _call(runtime, mine, writer.id, READ_AGENT_CHAT_TOOL, {"agent": "Dot"})
+    # A wrong name is answered with the names there are (item 4408): "no agent has that name" alone left a run guessing.
+    for unknown in ("Nobody", "run_nobody"):
+        with pytest.raises(ToolInputError, match=r"^no chat has that id and no agent that name"):
+            await _call(runtime, mine, writer.id, READ_CHAT_TOOL, {"chat": unknown})
+    with pytest.raises(ToolInputError) as wrong:
+        await _call(runtime, mine, writer.id, READ_CHAT_TOOL, {"chat": "Nobody"})
+    assert wrong.value.message == (
+        "no chat has that id and no agent that name; chats finds a chat's id. The agents: Dot, Engineer, Writer, Scout"
+    )
+    none_yet: ToolResult = await _call(runtime, mine, writer.id, READ_CHAT_TOOL, {"chat": "Dot"})
     assert "Dot has no chat yet" in none_yet.text
 
 
-async def test_a_named_run_is_read_and_only_one_of_the_agents_own(runtime: Runtime) -> None:
-    """Item 902: the helper the owner sends reads the work it helps (``run``), not the agent's newest chat; a run of
-    another agent's is refused."""
+async def test_a_run_id_reads_the_chat_that_run_is_of(runtime: Runtime) -> None:
+    """Item 902: the helper the owner sends reads the work it helps, by its run's id, not the agent's newest chat."""
     builder: AgentRecord = await _agent(runtime, "Builder", "Builds the site")
     other: AgentRecord = await _agent(runtime, "Other", "Does other things")
     helped: RunRecord = await _run(runtime, builder, "Ship the pricing page", tainted=False)
     await _run(runtime, builder, "Rename the blog folder", tainted=False)
-    theirs: RunRecord = await _run(runtime, other, "Count the invoices", tainted=False)
     reader: RunRecord = await _run(runtime, other, "Help Builder", tainted=False)
-    newest: ToolResult = await _call(runtime, reader, other.id, READ_AGENT_CHAT_TOOL, {"agent": "Builder"})
+    newest: ToolResult = await _call(runtime, reader, other.id, READ_CHAT_TOOL, {"chat": "Builder"})
     assert "Rename the blog folder" in newest.text
-    named: ToolResult = await _call(
-        runtime, reader, other.id, READ_AGENT_CHAT_TOOL, {"agent": "Builder", "run": helped.id}
-    )
+    named: ToolResult = await _call(runtime, reader, other.id, READ_CHAT_TOOL, {"chat": helped.id})
     assert "Ship the pricing page" in named.text and "Rename the blog folder" not in named.text
-    with pytest.raises(ToolInputError):
-        await _call(runtime, reader, other.id, READ_AGENT_CHAT_TOOL, {"agent": "Builder", "run": theirs.id})
 
 
 async def test_a_run_finds_the_chats_by_their_titles_and_reads_one_by_its_id(runtime: Runtime) -> None:
     """Item 953: chats lists the chats of this Mac, the owner's and the agents', the newest first, found by the words of
     their titles, each saying whose it is and where it stands; a title made of a goal that came of a page or a mail is
-    fenced and marks the reader untrusted. read_chat reads one by its id as read_agent_chat reads an agent's."""
+    fenced and marks the reader untrusted. read_chat reads one by its id."""
     assert {CHATS_TOOL, READ_CHAT_TOOL} <= set(AGENT_CORE_TOOLS)
     assert group_of(CHATS_TOOL) == group_of(READ_CHAT_TOOL) == "chats"
     planner: AgentRecord = await _agent(runtime, "Planner", "Plans the launch")
@@ -233,7 +234,7 @@ async def test_a_run_finds_the_chats_by_their_titles_and_reads_one_by_its_id(run
     assert not plain.untrusted and "owner: Write the Gistsmith press mail" in plain.text
     own: ToolResult = await _call(runtime, mine, planner.id, READ_CHAT_TOOL, {"chat": mine.thread_id})
     assert own.text == "That chat is this one: what it says is above."
-    with pytest.raises(NotFoundError):
+    with pytest.raises(ToolInputError, match="no chat has that id"):
         await _call(runtime, mine, planner.id, READ_CHAT_TOOL, {"chat": "thr_nobody"})
 
     # The pre-push review: a stranger's title stays fenced once `dotx prune` took its chat's events, from what the

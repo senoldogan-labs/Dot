@@ -11,6 +11,8 @@ final class TryAgainTests: XCTestCase {
     func testARefusedStopOfTheRunCanBeAskedAgain() throws {
         let stop: RefusedDoing = try refused(.stop(run: "r1", thread: "thr_1"))
         XCTAssertEqual(stopsRefused(of: ["r1", "r2"], by: [stop]), ["r1"])
+        let helper: RefusedDoing = try refused(.stopHelper(path: "/api/runs/r2/cancel", run: "r2", thread: "thr_1"))
+        XCTAssertEqual(stopsRefused(of: ["r1", "r2"], by: [helper]), ["r2"])
     }
 
     func testARefusedStopOfAnotherRunOrAnotherDoingTakesNothingBack() throws {

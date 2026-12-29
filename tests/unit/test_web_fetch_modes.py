@@ -57,6 +57,7 @@ def test_a_list_of_tools_saved_before_names_the_tool_that_has_the_work_now() -> 
         "web_extract": "web_fetch",
         "todo_add": "todo",
         "todo_drop": "todo",
+        "read_agent_chat": "read_chat",
     }
     assert current_tool_names(["read_file", "web_crawl", "web_fetch", "web_extract"]) == ("read_file", "web_fetch")
     assert current_tool_names(["todo_drop", "todo_add"]) == ("todo",)

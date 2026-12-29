@@ -85,7 +85,7 @@ final class HomeRowTests: XCTestCase {
         let alone: Bot = bot([row("main", updated: 10, status: "running")], main: .chat("main"))
         XCTAssertEqual(alone.branches(muted: false), .none, "with no other chat the row says it")
         XCTAssertEqual(alone.standOnHome(muted: false).state, .working)
-        let command: BackgroundWork = BackgroundWork(kind: "command", id: "t1", title: "npm run build", startedAt: 1)
+        let command: BackgroundWork = BackgroundWork(kind: "command", id: "t1", title: "npm run build", command: "npm run build", startedAt: 1)
         let waits: Bot = bot([row("main", updated: 10, background: [command]), row("old", updated: 5)], main: .chat("main"))
         XCTAssertTrue(waits.branches(muted: false).shown.isEmpty, "what only waits on the background is said by the row")
         XCTAssertEqual(waits.standOnHome(muted: false).state, .waiting("npm run build"))

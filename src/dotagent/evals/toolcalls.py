@@ -24,9 +24,9 @@ from dotagent.llm.types import (
     tool_message,
 )
 
-# The calls that do no work of the case's own: planning, a reaction, a note of progress. The model is answered and
+# The calls that do no work of the case's own: planning, a note of progress. The model is answered and
 # asked again (at most :data:`EXTRA_TURNS` times) until it makes a call that does.
-META_TOOLS: frozenset[str] = frozenset({"update_plan", "mark_plan_step", "react", "notify", "write_notes"})
+META_TOOLS: frozenset[str] = frozenset({"update_plan", "mark_plan_step", "notify", "write_notes"})
 EXTRA_TURNS: int = 2
 # The call that ends a run with its answer.
 FINISH: str = "finish"

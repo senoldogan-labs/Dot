@@ -54,13 +54,6 @@ enum Samples {
         SampleAgent(id: "outreach", name: "Outreach", role: String(localized: "Client mail, twice a week", comment: "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send"), status: .done),
     ]
 
-    /// Helpers a run started, each with its current step (R-e #2).
-    static let helpers: [HelperLine] = [
-        HelperLine(id: "h1", agent: "Research", step: String(localized: "Reading the clinic's opening hours", comment: "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send"), status: .working),
-        HelperLine(id: "h2", agent: "Finance", step: String(localized: "Waits for your answer about the deposit", comment: "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send"), status: .waitingOnYou),
-        HelperLine(id: "h3", agent: "Research", step: String(localized: "Compared three clinics", comment: "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send"), status: .done),
-    ]
-
     /// The Mac's name as the daemon reports it (content, not a UI string).
     static let macName: String = "Studio Mac"
 
@@ -81,19 +74,6 @@ enum Samples {
             helper("r4", String(localized: "Read the insurance terms", comment: "Sample helper title (wave N0)"), "failed", -5000, -4700, "opus", nil),
         ]
     }
-
-    static let backgroundWork: [BackgroundWork] = [
-        BackgroundWork(
-            id: "b1", title: String(localized: "Find a free afternoon slot", comment: "Sample helper title (wave N0)"),
-            kind: .subagent),
-        BackgroundWork(
-            id: "b2", title: String(localized: "Check the deposit with Finance", comment: "Sample helper title (wave N0)"),
-            kind: .subagent),
-        BackgroundWork(id: "b3", title: "uv run pytest tests/unit -q -n 4", kind: .command),
-        BackgroundWork(
-            id: "b4", title: String(localized: "Every 10 min: watch the clinic's calendar", comment: "Sample loop title (wave N0)"),
-            kind: .loop),
-    ]
 
     /// A computer-use run: the browser, the screen and a click, then a step that waits on the owner.
     static let computerUse: [ToolCall] = [

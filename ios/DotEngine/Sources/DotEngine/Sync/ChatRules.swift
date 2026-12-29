@@ -672,7 +672,7 @@ public enum ChatPhase: Sendable, Equatable {
 }
 
 /// The runs that belong to the chat itself (item 1880): those no run of the chat started. A helper's run in its parent's
-/// chat has the parent's run as its parent and is told by the capsule's helpers segment (item 2677); the same run in the
+/// chat has the parent's run as its parent and stands under the chat while it works (item 4407); the same run in the
 /// helper's own chat has a parent that lives in another chat, so it is this chat's own run and the chat shows its steps
 /// and answer. Pure.
 public func ownRuns(of view: ThreadView) -> [RunRecord] {

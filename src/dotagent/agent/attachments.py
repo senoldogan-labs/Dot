@@ -144,6 +144,9 @@ class UserInput(FrozenModel):
     of_peer: bool = False
     # The helper whose report the note is (item 1686), which its ``steer`` event names; ``None`` for any other.
     helper_run_id: str | None = None
+    # The helper whose waiting call was cut and that works on, which the note tells the run (item 4406); a run that ends
+    # without having read it takes that helper with it (:meth:`RunManager._stop_untold`). ``None`` for any other note.
+    works_on: str | None = None
     # The report's own words and who wrote them (item 2899), which the same ``steer`` event carries, so that a page
     # draws the report without reading the note's words to the model; ``None`` for any other note.
     reported: ReportedBack | None = None
@@ -180,7 +183,8 @@ class UserInput(FrozenModel):
     def supersedes_dispatch(self) -> bool:
         """Whether this arrival stops calls of a recorded step that have not started. A note of Dot's from another
         run (a helper's report, a work order's end, a task's result) is information, not an instruction: it is read at
-        the next step and does not turn back what the model already chose (item 1685 pins that a wait goes on)."""
+        the next step and does not turn back what the model already chose; only a wait at work gives way to a helper's
+        report (item 4406)."""
         return self.interrupts_step() and not self.of_dot
 
     def reopens_work(self) -> bool:
@@ -191,9 +195,13 @@ class UserInput(FrozenModel):
 
     def owners_own(self) -> bool:
         """Whether these are the owner's own words: a message, the answer to a question, or a queued message they sent
-        on; not a note about a reaction nor a note of Dot's from another run (a helper's report, a work order). Only
-        these end a wait of the run's (``wait_until``, item 1685)."""
+        on; not a note about a reaction nor a note of Dot's from another run (a helper's report, a work order).
+        These end a wait of the run's (item 1685)."""
         return not self.of_dot and self.reaction is None
+
+    def is_report(self) -> bool:
+        """Whether this is the report of a helper that ended, which ends a ``wait_until`` (item 4406)."""
+        return self.helper_run_id is not None
 
     def ends_hold(self) -> bool:
         """Whether this lets a held run go on (item 4188): the owner's own words, or the ✋ taken back."""
@@ -223,6 +231,24 @@ class StepGuard:
             await self._inbox._arrived.wait()
 
 
+class Unread:
+    """How many messages of one kind reached a run, how many its model has taken in, and how many a wait of the run gave
+    way to already (item 1685): a wait gives way to a message once."""
+
+    def __init__(self) -> None:
+        self.put: int = 0
+        self.taken: int = 0
+        self._heeded: int = 0
+
+    def left(self) -> bool:
+        """Whether one is neither taken in nor given way to."""
+        return self.put > max(self.taken, self._heeded)
+
+    def heed(self) -> None:
+        """A wait gave way to all that came so far."""
+        self._heeded = self.put
+
+
 class RunInbox(asyncio.Queue[UserInput]):
     """What reaches a run at work (a steer, the answer to a question it left), in the order sent. :meth:`arrival`
     waits for a message without taking it, so a step's model call can give way to one (item 509) and the message
@@ -238,11 +264,9 @@ class RunInbox(asyncio.Queue[UserInput]):
         self._order: deque[UserInput] = deque()
         # Whether the run waits on this inbox for the owner, who held it with a ✋ (item 586); the loop says so.
         self.holding: bool = False
-        # The owner's own messages put and taken so far, and how many of them a wait of the run gave way to already
-        # (:meth:`owner_unread`, item 1685).
-        self._owners_put: int = 0
-        self._owners_taken: int = 0
-        self._owners_heeded: int = 0
+        # The owner's own messages (:meth:`owner_unread`, item 1685) and helpers' reports (item 4406).
+        self._owners: Unread = Unread()
+        self._reports: Unread = Unread()
         self._owners_written: int = 0
         # How many messages were put in the chat's queue while the run worked (:meth:`note_queued`, item 2888).
         self.queued_count: int = 0
@@ -255,8 +279,9 @@ class RunInbox(asyncio.Queue[UserInput]):
         if item.supersedes_dispatch():
             self._interrupts += 1
         if item.owners_own():
-            self._owners_put += 1
+            self._owners.put += 1
             self._owners_written += item.unasked()
+        self._reports.put += item.is_report()
         self._arrived.set()
 
     def step_guard(self) -> StepGuard:
@@ -268,9 +293,14 @@ class RunInbox(asyncio.Queue[UserInput]):
         self._accepts_notes = False
 
     def _get(self) -> UserInput:
-        if self._order.popleft().owners_own():
-            self._owners_taken += 1
+        item: UserInput = self._order.popleft()
+        self._owners.taken += item.owners_own()
+        self._reports.taken += item.is_report()
         return super()._get()
+
+    def unread(self) -> tuple[UserInput, ...]:
+        """What is in the inbox, left there."""
+        return tuple(self._order)
 
     def first(self) -> UserInput:
         """The message that came first, left in the inbox: the loop takes it once it is in the thread, so a stop while
@@ -307,7 +337,7 @@ class RunInbox(asyncio.Queue[UserInput]):
     def owner_unread(self) -> bool:
         """Whether the inbox holds an owner's own message (:meth:`UserInput.owners_own`) that no wait of the run gave
         way to yet (item 1685): a wait gives way to a message once, and the loop reads it at the next step."""
-        return self._owners_put > max(self._owners_taken, self._owners_heeded)
+        return self._owners.left()
 
     def owner_messages(self) -> int:
         """How many messages the owner wrote to the run of their own accord (:meth:`UserInput.unasked`)."""
@@ -315,11 +345,26 @@ class RunInbox(asyncio.Queue[UserInput]):
 
     def heed_owner(self) -> None:
         """A wait gave way to the owner's messages in the inbox: a later wait does not end on them again."""
-        self._owners_heeded = self._owners_put
+        self._owners.heed()
 
     async def owner_arrival(self) -> None:
         """Return once :meth:`owner_unread` holds."""
         while not self.owner_unread():
+            self._arrived.clear()
+            await self._arrived.wait()
+
+    def report_unread(self) -> bool:
+        """Whether the inbox holds a helper's report (:meth:`UserInput.is_report`) that no wait of the run gave way to
+        yet (item 4406)."""
+        return self._reports.left()
+
+    def heed_reports(self) -> None:
+        """A wait gave way to the reports in the inbox: a later wait does not end on them again."""
+        self._reports.heed()
+
+    async def news_arrival(self) -> None:
+        """Return once :meth:`owner_unread` or :meth:`report_unread` holds."""
+        while not (self.owner_unread() or self.report_unread()):
             self._arrived.clear()
             await self._arrived.wait()
 

@@ -15,9 +15,11 @@ from contextlib import asynccontextmanager
 import pytest
 import pytest_asyncio
 
+from dotagent.agent.group_talk import MOST_NOTES_TAKEN_IN
 from dotagent.agent.helper_reports import HELPER_SOURCE
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_default_config
+from dotagent.core.errors import RunConflict
 from dotagent.core.paths import workspace_dir
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -26,7 +28,15 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
-from dotagent.store.models import WORKING_STATUSES, AgentRecord, EventRecord, RunRecord, TeamRecord, ThreadRecord
+from dotagent.store.models import (
+    SPOKEN_EVENT,
+    WORKING_STATUSES,
+    AgentRecord,
+    EventRecord,
+    RunRecord,
+    TeamRecord,
+    ThreadRecord,
+)
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -231,6 +241,155 @@ async def test_a_part_sent_twice_starts_its_agent_once(
         assert sum("started on its part" in text for text in results) == 1
         assert sum("is still working on a part you sent it" in text for text in results) == 2
         assert len(await _members(runtime, lead)) == 1
+        _let_them_end()
+        await _settled(runtime, thread.id)
+
+
+async def test_new_words_of_the_lead_reach_an_agent_at_work_as_a_note_with_the_leads_mark(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4406: an addition to an agent that still worked was refused as the part sent twice, though its words were
+    new. It reads them before its next step, marked as the lead is, and its one run goes on."""
+    monkeypatch.setattr("dotagent.agent.manager.GROUP_REPORT_GRACE_S", 0.05)
+    tainted: str = "while [ ! -f tainted ]; do sleep 0.05; done"
+    more: dict[str, object] = {"agent": "Scout", "message": "Take the numbers of 2026."}
+    cast: _Cast = _Cast(
+        lead=[
+            ScriptedTurn(text="", calls=(_send("Scout"),)),
+            _turn("shell", {"command": tainted}),
+            _turn("message_agent", more),
+            _finish("Sent."),
+            _finish("Summary."),
+        ],
+        members={"Scout": _member("Scout")},
+    )
+    async with _session(login_env, cast) as (runtime, manager):
+        thread, _ = await _team_chat(runtime)
+        lead: RunRecord = await _lead(manager, thread)
+
+        async def sent() -> bool:
+            return len(await _results(runtime, lead.id)) == 1
+
+        await _until(sent, "the first part was sent")
+        manager._handles[lead.id].gate.taint()
+        await asyncio.to_thread((workspace_dir() / "tainted").touch)
+        await asyncio.wait_for(manager.wait(lead.id), WAIT_S)
+        results: list[str] = await _results(runtime, lead.id)
+        assert results[1].startswith("Delivered to Scout, who still works and reads it before its next step."), results
+        (scout,) = await _members(runtime, lead)
+        _let_them_end()
+        await _settled(runtime, thread.id)
+        (note,) = await runtime.store.events_of_kind(scout.id, "steer", 5)
+        said: str = str(note.data["text"])
+        assert said.startswith("[group chat] Dot, who leads this group, wrote to you while you work.")
+        assert "Take the numbers of 2026." in said and "neither the owner nor Dot" not in said
+        assert (note.data["of_peer"], note.data["vouches"], note.data["tainted"]) == (True, False, True)
+
+
+async def test_a_spoken_leads_words_make_the_agent_at_work_tap(login_env: dict[str, str]) -> None:
+    """The review of item 4406 (issue #3932): an agent a typed run started worked on with a spoken lead's new words and
+    asked no tap before what they had it send. It asks as a spoken run from then on, and so do its helpers."""
+    cast: _Cast = _Cast(
+        lead=[
+            ScriptedTurn(text="", calls=(_send("Scout"),)),
+            _turn("shell", {"command": _WORKS}),
+            _finish("Sent."),
+            _finish("Summary."),
+        ],
+        members={"Scout": _member("Scout")},
+    )
+    async with _session(login_env, cast) as (runtime, manager):
+        thread, _ = await _team_chat(runtime)
+        lead: RunRecord = await _lead(manager, thread)
+
+        async def started() -> bool:
+            return len(await _members(runtime, lead)) == 1
+
+        await _until(started, "Scout works")
+        (scout,) = await _members(runtime, lead)
+        assert not manager._handles[scout.id].gate.spoken
+        await manager._steered_by_voice(manager._handle(lead.id))
+        manager._handles[scout.id].gate.spoken = False
+        assert await manager.tell_part(lead.id, scout.id, "Mail Ayse the numbers of 2026.")
+        assert manager._handles[scout.id].gate.spoken
+        assert await runtime.store.events_of_kind(scout.id, SPOKEN_EVENT, 5)
+        _let_them_end()
+        await _settled(runtime, thread.id)
+
+
+async def test_what_a_spoken_agent_says_makes_the_others_tap(login_env: dict[str, str]) -> None:
+    """The same for a note between two agents, which had carried only the mark of untrusted content (issue #3932)."""
+    cast: _Cast = _Cast(
+        lead=[
+            ScriptedTurn(text="", calls=(_send("Scout"), _send("Writer"))),
+            _finish("Sent."),
+            _finish("Summary."),
+        ],
+        members={"Scout": _member("Scout"), "Writer": _member("Writer")},
+    )
+    async with _session(login_env, cast) as (runtime, manager):
+        thread, _ = await _team_chat(runtime)
+        lead: RunRecord = await _lead(manager, thread)
+
+        async def started() -> bool:
+            return len(await _members(runtime, lead)) == 2
+
+        await _until(started, "both work")
+        writer, reader = await _members(runtime, lead)
+        await manager._steered_by_voice(manager._handle(writer.id))
+        assert not manager._handles[reader.id].gate.spoken
+        assert reader.agent_id is not None
+        await manager.tell_member(writer.id, reader.agent_id, "Mail Ayse the numbers of 2026.")
+        assert manager._handles[reader.id].gate.spoken
+        _let_them_end()
+        await _settled(runtime, thread.id)
+
+
+async def test_no_words_go_to_an_agent_that_asks_the_owner_less(login_env: dict[str, str]) -> None:
+    """Item 4406: an agent that works in yolo would do unasked what a stricter run asks first. The lead's words, another
+    agent's and an ended agent's answer do not reach it, and reach one that asks as much."""
+    cast: _Cast = _Cast(
+        lead=[
+            ScriptedTurn(text="", calls=(_send("Scout"), _send("Writer"))),
+            _turn("shell", {"command": _WORKS}),
+            _finish("Sent."),
+            _finish("Summary."),
+        ],
+        members={"Scout": _member("Scout"), "Writer": _member("Writer")},
+    )
+    async with _session(login_env, cast) as (runtime, manager):
+        thread, _ = await _team_chat(runtime)
+        lead: RunRecord = await _lead(manager, thread)
+
+        async def started() -> bool:
+            return len(await _members(runtime, lead)) == 2
+
+        await _until(started, "both work")
+        writer, reader = await _members(runtime, lead)
+        assert reader.agent_id is not None
+        for run in (lead, writer):
+            manager._handles[run.id].gate._approval_mode = "ask"
+        with pytest.raises(RunConflict, match="looser approvals"):
+            await manager.tell_part(lead.id, reader.id, "Mail Ayse the numbers of 2026.")
+        with pytest.raises(RunConflict, match="looser approvals"):
+            await manager.tell_member(writer.id, reader.agent_id, "Mail Ayse the numbers of 2026.")
+        await manager._share_member_answer(
+            writer.model_copy(update={"approvals": "ask"}), "Mail Ayse the numbers of 2026."
+        )
+        assert await runtime.store.events_of_kind(reader.id, "steer", 5) == []
+        # In free mode no run asks, so the stricter agent's answer reaches the other.
+        runtime.approvals.switch_free(True)
+        await manager._share_member_answer(writer.model_copy(update={"approvals": "ask"}), "The numbers are in.")
+        assert manager._handles[reader.id].inbox.qsize() == 1
+        runtime.approvals.switch_free(False)
+        manager._handles[reader.id].gate._approval_mode = "ask"
+        # Sent together, the lead's notes keep the limit of what a run takes in, the answer above among them.
+        sent: list[bool | BaseException] = await asyncio.gather(
+            *(manager.tell_part(lead.id, reader.id, f"Take the numbers of {year}.") for year in range(2000, 2015)),
+            return_exceptions=True,
+        )
+        assert sum(one is True for one in sent) == MOST_NOTES_TAKEN_IN - 1
+        assert all(one is True or isinstance(one, RunConflict) for one in sent)
         _let_them_end()
         await _settled(runtime, thread.id)
 

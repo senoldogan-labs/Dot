@@ -815,7 +815,12 @@ _UNLESS: tuple[tuple[tuple[str, ...], str, str], ...] = (
     # Team neighbours (item 4100).
     (("create_team",), "then create_team.", "then keep them as the team."),
     (("create_team",), "; create_team makes a team of them", ""),
-    (("create_agent",), "; create_agent asks for it only when an agent of the team is close to the new one", ""),
+    (
+        ("create_agent",),
+        " create_agent asks for agents_considered when an agent of the team is close to the new one: the nearest "
+        "agents and why none fits.",
+        "",
+    ),
     (("work_orders",), " (work_orders shows where each stands)", ""),
     (
         ("review_work",),
@@ -1255,8 +1260,8 @@ pages, application windows or MCP tools, the report arrives inside <delegate_con
 
 _DELEGATE_TEAM: str = (
     "- A part that fits the role of an agent under Team below is that agent's: send it with message_agent, not to "
-    "delegate. With a team, delegate takes agents_considered: the agents nearest the part and why none fits (item "
-    "950); create_agent asks for it only when an agent of the team is close to the new one."
+    "delegate. create_agent asks for agents_considered when an agent of the team is close to the new one: the nearest "
+    "agents and why none fits."
 )
 
 _HELPERS_INTRO: str = "# Helpers\n- The user set up other models to help you: {helpers}."
@@ -1970,8 +1975,8 @@ def _lead_section(lead: TeamBrief | None, tool_names: Sequence[str]) -> str:
                 "parts go by message_agent, so that the agents answer here.",
                 "- Your message_agent calls do not wait: each returns at once and the agent's reply reaches you later "
                 "as a note that names it. When every part is sent, end your turn with a line that says so. Do not "
-                "poll, do not use wait_until and do not message an agent that still works on a part: its reply wakes "
-                "you.",
+                "poll and do not use wait_until: its reply wakes you. To an agent that still works on a part send only "
+                "what is new and changes it; it reads that before its next step.",
                 "- Do not do an agent's part yourself. Send each its own part and what it must deliver; the "
                 "conversation it reads with it.",
                 "- When a reply reaches you, the note says who still works. While some do, say in one line who is "

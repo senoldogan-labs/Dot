@@ -18,10 +18,10 @@ import Foundation
 /// | an ask nobody had to answer (`approval_auto` the policy allowed) | drawn only with `TranscriptLines.autoLines` on (item 3541), in every mode and the conversation; a refusal always, a yolo step never ||||
 /// | the owner's words, Dot's notes         | shown    | shown           | shown    | shown  |
 ///
-/// The plan is a card of the transcript this engine builds; the app's stream does not draw it (item 1880: the working
-/// capsule's plan segment keeps it), and reads a Zen run's plan from every row. The helpers are no rows of the transcript
-/// (item 2677: the capsule's people segment and the Agents sheet hold them); all it says of a bot's run is the line of one
-/// that failed or was stopped (item 2719), a note shown in every mode.
+/// The plan is a card of the transcript this engine builds; the app's stream does not draw it (item 1880: the chat's ⋯
+/// menu keeps it), and reads a Zen run's plan from every row. The helpers are no rows of the transcript (item 2677):
+/// those at work stand under it while they work (`helpersAtWork`, item 4407), and the Helpers sheet lists them all; all
+/// it says of a bot's run is the line of one that failed or was stopped (item 2719), a note shown in every mode.
 ///
 /// The app draws two or more consecutive commands that ended well as one "Ran N commands" line that opens to them (item
 /// 1769); a command at work or one that failed stands alone. This filter keeps each of them a row.
@@ -66,7 +66,7 @@ public enum ToolKind: String, Sendable, Equatable, CaseIterable {
 
     public static func of(_ tool: String) -> ToolKind {
         let name: String = tool.lowercased()
-        if name == "delegate" || name == "task" || name.hasPrefix("agent") { return .helper }
+        if helperWaitTools.contains(name) { return .helper }
         if name.hasPrefix("browser") || name.hasPrefix("safari") || holds(name, "fetch") || name.hasPrefix("web")
             || holds(name, "url")
         {
@@ -123,6 +123,8 @@ public struct ToolEntry: Sendable, Equatable, Hashable {
     public private(set) var title: String = ""
     /// The end of what a command at work printed so far (item 4021); empty once it ended, when `output` has it all.
     public private(set) var printed: String = ""
+    /// How the work this call handed over stands (item 4407); `nil` for a call that handed none.
+    public private(set) var handOver: HandOver?
 
     public init(
         id: String, tool: String, kind: ToolKind, target: String, args: String, output: String, state: ToolState, images: [String],
@@ -155,6 +157,13 @@ public struct ToolEntry: Sendable, Equatable, Hashable {
         said.command = command
         said.title = title
         return said
+    }
+
+    /// The same call, whose work stands as `hand` says.
+    public func handing(_ hand: HandOver?) -> ToolEntry {
+        var asked: ToolEntry = self
+        asked.handOver = hand
+        return asked
     }
 
     /// The same call, at work, having printed `text` so far.
@@ -1034,6 +1043,8 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
     let context: TranscriptContext = inputs.context
     var items: [Built] = openingItems(of: run, heard: inputs.heard, schedules: inputs.schedules)
     var calls: [String: Int] = [:]
+    // Whom each call that handed work over asked, by its row's id.
+    var handed: [String: HandOverAsk] = [:]
     var asks: [String: Int] = [:]
     var planAt: Int?
     // The step each of Dot's words came from, by its row's id: the run's end names the steps its answer restates.
@@ -1081,6 +1092,7 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
                 id: "t:\(call)", tool: step.tool, kind: ToolKind.of(step.tool), target: step.target, args: argumentLines(event.data["args"]),
                 output: "", state: .running, images: [], startedAt: event.ts, endedAt: nil, waitsAwayUpTo: nil
             ).saying(command: commandLine(step.tool, event.data["args"]), title: callTitle(event.data["args"]))
+            if entry.kind == .helper { handed[entry.id] = HandOverAsk(args: event.data["args"], target: step.target) }
             items.append(Built(item: .tool(entry), category: .tool(.running), start: event.ts, end: event.ts))
         case "tool_result":
             guard let call: String = event.data["call_id"]?.string, let at: Int = calls[call], case .tool(let entry) = items[at].item else { continue }
@@ -1188,6 +1200,7 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
         items.append(contentsOf: storedEndRows(of: run))
     }
     let finished: Bool = !run.isActive || hasEnded(timeline)
+    items = withHandOvers(items, asks: handed, helpers: inputs.helpers, runOver: finished)
     let times: RunTimes = RunTimes(
         start: run.createdAt, end: finished ? endedTime(of: run, events: events) : nil, stopped: ownerStopped(run, events: events))
     return StoredRows(
@@ -1799,12 +1812,22 @@ public func activity(of chat: ChatProjection, run: String) -> RunActivity? {
     return .tool(step)
 }
 
-/// What the wait at work of `run` in `chat` was asked, as its row's detail shows it (item 3559): the arguments of the
-/// first open call of a wait tool, one per line. Empty while the run waits on no call or on no wait tool; a wait that
-/// is at work has no result yet, so it has no output to show. Pure.
-public func waitingDetail(of chat: ChatProjection, run: String) -> String {
-    guard let event: EventRecord = openCall(of: chat, run: run, where: { ToolKind.of($0) == .wait }) else { return "" }
-    return argumentLines(event.data["args"])
+/// What the wait at work of a run was asked (items 3559 and 4413): its call, the command it checks (empty for a wait on
+/// anything else) and its other arguments, one per line.
+public struct WaitAsked: Sendable, Equatable {
+    public let call: String
+    public let command: String
+    public let rest: String
+}
+
+/// The first open call of a wait tool of `run` in `chat`; `nil` while the run waits on no call or on no wait tool. A wait
+/// that is at work has no result yet, so it has no output to show. Pure.
+public func waitAsked(of chat: ChatProjection, run: String) -> WaitAsked? {
+    guard let event: EventRecord = openCall(of: chat, run: run, where: { ToolKind.of($0) == .wait }) else { return nil }
+    let args: [String: JSONValue] = event.data["args"]?.object ?? [:]
+    return WaitAsked(
+        call: event.data["call_id"]?.string ?? "\(event.id)", command: args["command"]?.string ?? "",
+        rest: argumentLines(.object(args["command"]?.string == nil ? args : args.filter { $0.key != "command" })))
 }
 
 /// The open call of `run` in `chat` whose tool `match` takes: the first `tool_call` of the newest step (the events after
@@ -1822,8 +1845,8 @@ private func openCall(of chat: ChatProjection, run: String, where match: (String
     return nil
 }
 
-/// The tools whose open call holds a run until a helper ends: `delegate` (unless it asked for no wait) and the agent
-/// tools of the coding CLIs.
+/// The tools whose call hands work to a helper: Dot's `delegate` and `message_agent`, and the agent tools of the coding
+/// CLIs.
 public let helperWaitTools: Set<String> = ["delegate", "message_agent", "task", "agent"]
 
 /// What a work order's note to its lead carries for the pages (item 2451, the daemon's `agent/work_report.py`): the
@@ -1996,6 +2019,8 @@ public func helperReportWords(_ note: String) -> String {
         #"\nIt was started for plan step \d+, which stays as it is:[^\n]*$"#,
         #"\n(?:Still working in this chat:|No other agent works in this chat now:)[^\n]*$"#,
         #"\nNo Verification section was reported;[^\n]*$"#,
+        #"\nIt could not ask the user for what it needs from them,[^\n]*$"#,
+        #"\nPlan step \d+: proposed status is [^\n]*$"#,
     ].compactMap { try? NSRegularExpression(pattern: $0) }
     var before: String = ""
     while before != words {

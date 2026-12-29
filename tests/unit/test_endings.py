@@ -26,6 +26,7 @@ from dotagent.store.endings import (
     Ending,
     _service_line,
     classify_ending,
+    ended_as,
     failure_reason,
     queue_moves_on,
 )
@@ -201,6 +202,16 @@ def _record(status: RunStatus, result: str, stored: str | None = None) -> RunRec
         rewindable=False,
         end_reason=stored,
     )
+
+
+def test_a_part_that_is_only_not_verified_is_not_told_as_a_plain_failure() -> None:
+    """Item 4406: an act no later call was seen to hold read as "ended as failed" to the run that asked, which then
+    sent the part again; a part that failed of its own still reads so."""
+    answered: str = "The page is up.\n\nNot verified: browser_act on the page."
+    assert ended_as(_record("failed", answered, "unverified")) == (
+        "not verified (its work may stand: check the acts listed under its answer before you send it again)"
+    )
+    assert ended_as(_record("failed", "The site is down.")) == "failed"
 
 
 def test_the_run_a_page_reads_carries_its_failure_reason() -> None:

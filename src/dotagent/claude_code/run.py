@@ -53,10 +53,12 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
+from typing import Literal
 
 from dotagent.agent.attachments import (
     ATTACHMENTS_EVENT,
     StoredAttachment,
+    Unread,
     UserInput,
     attachment_summary,
     message_with_attachments,
@@ -252,14 +254,17 @@ from dotagent.store.endings import PREFIX_CUT_SHORT, PREFIX_MODEL_REFUSED
 from dotagent.store.models import NO_PICKS, EventRecord, RunMode, RunRecord
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
 from dotagent.tools.context import ToolContext
+from dotagent.tools.delegate import DELEGATE_TOOL
 from dotagent.tools.groups import CORE_GROUP, group_of
 from dotagent.tools.meta import (
     FINISH_TOOL,
     NOTIFY_TOOL,
+    UPDATE_PLAN_TOOL,
     FinishArgs,
 )
 from dotagent.tools.registry import ToolRegistry, tools_for_mode
 from dotagent.tools.shell import kill_group
+from dotagent.tools.team import MESSAGE_AGENT_TOOL
 from dotagent.tools.terminal import terminal_specs_for_run
 
 log = get_logger(__name__)
@@ -631,41 +636,54 @@ def system_prompt(dot_prompt: str, door: str, tools: Sequence[str], workspace: P
     return f"{dot_prompt}\n\n{harness}"
 
 
+# Whose words a message sent to the program is: the owner's own, a helper's report, or anything else of Dot's.
+type _Whose = Literal["owner", "report", "dot"]
+
+
 class OwnerUnread:
-    """The owner's own messages sent to the program that it has not taken in yet (item 1685): the program takes a
-    message in at the end of the tool call at work, which it says (``Taken``), so a wait of Dot's (``wait_until``) that
-    gives way to one has the model read it at once (measured on Claude Code 2.1.331). The run counts them; a wait gives
-    way to a message once."""
+    """The owner's own messages sent to the program that it has not taken in yet (item 1685), and the reports of helpers
+    beside them (item 4406): the program takes a message in at the end of the tool call at work, which it says
+    (``Taken``), so a wait of Dot's (``wait_until``) that gives way to one has the model read it at once (measured on
+    Claude Code 2.1.331). The run counts them; a wait gives way to a message once."""
 
     def __init__(self) -> None:
-        self._sent: int = 0
-        self._taken: int = 0
-        self._heeded: int = 0
+        self._counts: dict[_Whose, Unread] = {"owner": Unread(), "report": Unread(), "dot": Unread()}
         self._written: int = 0
         self._changed: asyncio.Event = asyncio.Event()
 
-    def sent(self, written: bool) -> None:
-        """An owner's own message went to the program: one they had ``written`` of their own accord, or their answer to
-        a card."""
-        self._sent += 1
+    def sent(self, whose: _Whose, written: bool) -> None:
+        """One of ``whose`` messages went to the program; ``written`` says that the owner wrote it of their own accord,
+        and did not answer a card with it."""
+        self._counts[whose].put += 1
         self._written += written
         self._changed.set()
 
-    def taken(self) -> None:
-        """The program took one of them in."""
-        self._taken += 1
+    def taken(self, whose: _Whose) -> None:
+        """The program took in one of ``whose`` messages."""
+        self._counts[whose].taken += 1
 
     def owner_unread(self) -> bool:
-        return self._sent > max(self._taken, self._heeded)
+        return self._counts["owner"].left()
 
     def owner_messages(self) -> int:
         return self._written
 
     def heed_owner(self) -> None:
-        self._heeded = self._sent
+        self._counts["owner"].heed()
 
     async def owner_arrival(self) -> None:
         while not self.owner_unread():
+            self._changed.clear()
+            await self._changed.wait()
+
+    def report_unread(self) -> bool:
+        return self._counts["report"].left()
+
+    def heed_reports(self) -> None:
+        self._counts["report"].heed()
+
+    async def news_arrival(self) -> None:
+        while not (self.owner_unread() or self.report_unread()):
             self._changed.clear()
             await self._changed.wait()
 
@@ -673,14 +691,14 @@ class OwnerUnread:
 @dataclass(frozen=True)
 class _Pending:
     """A message sent to the program that it has not taken in: ``keep`` says it is sent again to the program that goes
-    on when this one is cut before it takes it in (item 1581), ``own`` that it is the owner's own (item 1685), ``chat``
+    on when this one is cut before it takes it in (item 1581), ``whose`` it is (items 1685 and 4406), ``chat``
     how many of the chat's messages the session has heard once it takes this one in (item 2434): the chat's length
     after the message it carries, 0 for a note of Dot's, which is none of the chat's."""
 
     text: str
     images: tuple[ImageData, ...]
     keep: bool
-    own: bool
+    whose: _Whose
     chat: int
 
 
@@ -717,7 +735,8 @@ class _Quiet:
     # ✋ but cannot be held mid-step.
     held_since: float | None = None
     resting_since: float | None = None
-    # The owner's own messages the program has not taken in, which end a wait of Dot's (item 1685).
+    # The owner's own messages and helpers' reports the program has not taken in, which end a wait of Dot's (items 1685
+    # and 4406).
     owner: OwnerUnread = field(default_factory=OwnerUnread)
     # Whether the reply at work called a tool, and whether it is being ended for a message of the owner's (item 4313): a
     # call that comes then is not begun, as the program would throw its result away half done.
@@ -726,6 +745,8 @@ class _Quiet:
     # Held while a delegate call closes its step of the plan, which is read and written whole: delegates may end
     # together (item 4392).
     closing_steps: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The calls at work that hand work over and wait for the helper (item 4406, :func:`_cut_waits`).
+    waits: set[asyncio.Task[ToolOutcome]] = field(default_factory=set)
 
     def end_text(self, answer: str) -> str:
         """What the run ends with and the chat keeps as its closing message: the answer of the finish that stands, else
@@ -782,6 +803,37 @@ class _Record:
         self.ledger = with_actions(self.ledger, [(outcome.call, not result.is_error, result.text)])
 
 
+# The calls that wait for a helper as long as it works; ``update_plan`` waits for those it hands the plan's steps to.
+_HANDS_OVER: frozenset[str] = frozenset({DELEGATE_TOOL, MESSAGE_AGENT_TOOL, UPDATE_PLAN_TOOL})
+
+
+async def _outcome_of(quiet: _Quiet, run: _OutcomeRunner, call: ToolCall) -> ToolOutcome:
+    """What ``call`` came to, run in a task of its own, which is among :attr:`_Quiet.waits` while it waits for a
+    helper: one ended there answers a program that is gone."""
+    work: asyncio.Task[ToolOutcome] = asyncio.ensure_future(run(call))
+    if call.name in _HANDS_OVER:
+        quiet.waits.add(work)
+        work.add_done_callback(quiet.waits.discard)
+    try:
+        return await work
+    except asyncio.CancelledError:
+        request: asyncio.Task[object] | None = asyncio.current_task()
+        if request is not None and request.cancelling():
+            raise
+        raise ClaudeCodeError("the program that made this call is gone", {"tool": call.name}) from None
+
+
+async def _cut_waits(quiet: _Quiet) -> None:
+    """End the calls that wait for a helper once the program that made them is gone (item 4406). One that is killed
+    says nothing, so its call waited on, and the helper's report was the answer to a request nobody read. What becomes
+    of the helper is the manager's (``RunManager._after_cut``): it works on for a run that goes on, and ends with one
+    that ends."""
+    cut: tuple[asyncio.Task[ToolOutcome], ...] = tuple(quiet.waits)
+    for work in cut:
+        work.cancel()
+    await asyncio.gather(*cut, return_exceptions=True)
+
+
 async def _watched_call(
     quiet: _Quiet, record: "_Record", chat: ChatCalls, agent: AgentRun, run: _OutcomeRunner, call: ToolCall
 ) -> ToolResult:
@@ -799,7 +851,7 @@ async def _watched_call(
         quiet.dropped = after_work(quiet.dropped)
     try:
         await chat.begins(call)
-        outcome: ToolOutcome = await run(call)
+        outcome: ToolOutcome = await _outcome_of(quiet, run, call)
         async with quiet.closing_steps:
             result: ToolResult = await _after_call(agent, outcome)
         await chat.ended(call, result.text, result.images)
@@ -1133,8 +1185,7 @@ class _Follow:
     def absorb_waiting(self) -> None:
         """What waits is told by a brief or seed: it goes no more beside it (item 4188)."""
         for one in self.waiting:
-            if one.own:
-                self.quiet.owner.taken()
+            self.quiet.owner.taken(one.whose)
         self.waiting = []
 
     async def follow(self) -> str:
@@ -1185,7 +1236,7 @@ class _Follow:
         if self.record is not None:
             self.record.history.append(user_message(text, ()))
         # Sent again to a program that goes on after a cut (item 1581), as the limit's note is; never the owner's words.
-        await self.send(_Pending(text=text, images=(), keep=True, own=False, chat=0))
+        await self.send(_Pending(text=text, images=(), keep=True, whose="dot", chat=0))
 
     async def settle(self) -> bool:
         """Whether the run ends now that the program's turn ended, decided as Dot's own loop decides at a reply that
@@ -1283,8 +1334,7 @@ class _Follow:
                 if self.pending:
                     taken: _Pending = self.pending.pop(0)
                     self.heard = max(self.heard, taken.chat)
-                    if taken.own:
-                        self.quiet.owner.taken()
+                    self.quiet.owner.taken(taken.whose)
                 return False
             case Result():
                 return await self.result(event)
@@ -1336,7 +1386,7 @@ class _Follow:
                 )
                 self.quiet.acted = self.quiet.cutting = False
                 # A message that came while the program waited for this reply is not in it.
-                if self.quiet.held_since is None and any(one.own for one in self.pending):
+                if self.quiet.held_since is None and any(one.whose == "owner" for one in self.pending):
                     await self._cut_reply()
             case BlockBegan() if self.step is not None:
                 await self._block_began(self.step, event)
@@ -1426,7 +1476,7 @@ class _Follow:
             return answered_all(self.taken, self.sent, self.taken_since_step)
         self.cuts -= 1
         if not self.pending:
-            await self.send_outgoing([_Pending(text=_CUT_AMISS, images=(), keep=True, own=False, chat=0)])
+            await self.send_outgoing([_Pending(text=_CUT_AMISS, images=(), keep=True, whose="dot", chat=0)])
         return False
 
     async def result(self, event: Result) -> bool:
@@ -1529,7 +1579,7 @@ class _Follow:
         await self.emit(LIMIT_EVENT, limit_event_data(reached), True)
         # Through the hold's gate (item 4288): a limit reached while held starts no turn of its own.
         await self.send_outgoing(
-            [_Pending(text=_LIMIT_NOTE.format(spent=limit_spent(reached)), images=(), keep=True, own=False, chat=0)]
+            [_Pending(text=_LIMIT_NOTE.format(spent=limit_spent(reached)), images=(), keep=True, whose="dot", chat=0)]
         )
 
     async def _next(self) -> _Item:
@@ -1604,18 +1654,17 @@ class _Follow:
         self.heard = self.heard_now
         # To its end though the run is stopped meanwhile: a write under way commits though its waiter is cancelled.
         await uncancelled(self._keep_steer(sent, note))
-        own: bool = sent.owners_own()
-        if own:
-            self.quiet.owner.sent(sent.unasked())
+        whose: _Whose = "owner" if sent.owners_own() else "report" if sent.is_report() else "dot"
+        self.quiet.owner.sent(whose, sent.unasked())
         pictures: tuple[ImageData, ...] = await asyncio.to_thread(_images, sent.files, self.vision)
         # The chat's last message now: the session has heard the chat to here once it takes it in.
         # Under every word of theirs: which of them ends a reply is known only as the reply begins.
-        words: str = f"{note.content}\n\n{_MEANWHILE}" if own else note.content
-        going: _Pending = _Pending(text=words, images=pictures, keep=True, own=own, chat=self.length)
+        words: str = f"{note.content}\n\n{_MEANWHILE}" if whose == "owner" else note.content
+        going: _Pending = _Pending(text=words, images=pictures, keep=True, whose=whose, chat=self.length)
         if waits:
             self.waiting.append(going)
             return
-        if own:
+        if whose == "owner":
             # Before the message, so that what is ended is never the turn that reads it.
             await self._cut_reply()
         # The owner's word, or the ✋ taken back, sends what waited first, in order (item 4188); what else of theirs
@@ -2463,7 +2512,7 @@ class _Cuts:
             text=told,
             images=self.pictures,
             keep=True,
-            own=False,
+            whose="dot",
             chat=follow.opened,
         )
         # The opening the refused program did not take in is ``whole`` now; what the owner sent since goes after it.
@@ -2512,8 +2561,7 @@ class _Cuts:
             raise
         # What the ended program had not taken in is in the run's record, which the seed tells: none waits any more.
         for one in lost:
-            if one.own:
-                follow.quiet.owner.taken()
+            follow.quiet.owner.taken(one.whose)
         follow.absorb_waiting()
         follow.session_id = ""
         follow.begun_midrun = True
@@ -2522,7 +2570,7 @@ class _Cuts:
         follow.grown = False
         follow.last_input = 0
         # The seed tells every message of the chat so far: once taken in, the new session has heard all of them.
-        seed: _Pending = _Pending(text=renewal.seed, images=self.pictures, keep=True, own=False, chat=follow.length)
+        seed: _Pending = _Pending(text=renewal.seed, images=self.pictures, keep=True, whose="dot", chat=follow.length)
         return started, [seed]
 
     async def _go_on(self, program: ProgramExit, current: _Program, fresh: bool) -> tuple[_Program, list[_Pending]]:
@@ -2532,6 +2580,7 @@ class _Cuts:
         agent: AgentRun = self.agent
         waited: float = continue_after_s(self.continued)
         await _retire(current)
+        await _cut_waits(follow.quiet)
         _drop_ended(self.launch.queue)
         await _pause(agent.cancel, waited, agent.run.id)
         self.continued += 1
@@ -2564,11 +2613,10 @@ class _Cuts:
         await self.follow.emit(CONTINUED_EVENT, data, True)
         note: str = continuation_note(program, fresh)
         if not fresh:
-            return [*lost, *self.follow.take_waiting(), _Pending(text=note, images=(), keep=False, own=False, chat=0)]
+            return [*lost, *self.follow.take_waiting(), _Pending(text=note, images=(), keep=False, whose="dot", chat=0)]
         # A new session is told what the owner sent in its brief, a message of Dot's: none of theirs waits any more.
         for one in lost:
-            if one.own:
-                self.follow.quiet.owner.taken()
+            self.follow.quiet.owner.taken(one.whose)
         self.follow.absorb_waiting()
         runtime: Runtime = agent.runtime
         sent: list[Message] = await runtime.store.load_messages(agent.run.thread_id, 0)
@@ -2576,7 +2624,7 @@ class _Cuts:
         briefing: str = await _what_was_done(runtime, agent.run.id, steers)
         text: str = f"{await self._whole()}\n\n{briefing}\n\n{note}"
         # The brief tells the whole chat as it is now: once taken in, the new session has heard all of it.
-        return [_Pending(text=text, images=self.pictures, keep=False, own=False, chat=len(sent))]
+        return [_Pending(text=text, images=self.pictures, keep=False, whose="dot", chat=len(sent))]
 
 
 def starts_tainted(resumed: ChatSession | None, renewal: Renewal | None, own_words: bool) -> bool:
@@ -2799,6 +2847,7 @@ async def _run_until_answer(
         await asyncio.gather(*pumps, *current.pumps, return_exceptions=True)
         return_unread(follow.unstored, follow.queue, agent.inbox)
         await asyncio.shield(_end_program(current.process))
+        await _cut_waits(follow.quiet)
         current.tail.cancel()
         await asyncio.gather(current.tail, return_exceptions=True)
         await let_go(agent.runtime, agent.run.id, ())
@@ -2928,7 +2977,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
                 text=first_text(opening, earlier, resumed, renewal, tell),
                 images=pictures,
                 keep=True,
-                own=False,
+                whose="dot",
                 chat=follow.opened,
             )
             answer, clean = await _run_until_answer(agent, follow, cuts, current, first)

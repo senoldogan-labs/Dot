@@ -57,6 +57,9 @@ first message on its input, and answers as the message says:
   (item 1581: the run ends as the finish said, it is not a cut to go on from);
 - ``die after sending``: the same call, which returns, then a step that says it went, then a SIGKILL: the model had
   read the result of the call, so nothing of it is in flight (item 1581: that is continued);
+- ``die after handing over``: a call of ``delegate`` that waits for its helper, and a SIGKILL while it does (item 4406);
+  the program that goes on also reads the note that the helper works on before it finishes; ``die after handing over a
+  plan``: the same with a call of ``update_plan`` whose two steps go to helpers;
 - ``die with a message waiting``: a call of ``shell`` that sleeps 2 s, then a SIGKILL before the program reads its
   input again, so that a message sent meanwhile is never taken in (item 1581: the next program is sent it again);
 - ``my old session is gone``, started with ``--resume`` of a session that is no ``die`` goal's: what Claude Code says
@@ -368,6 +371,13 @@ def _read_message() -> str | None:
     return json.dumps(message["content"])
 
 
+def _notes_of(said: str) -> list[str]:
+    """What the notes on the helpers left at work hold, one for each helper."""
+    if "handing over" not in said:
+        return []
+    return ["Plan step 1 stays", "Plan step 2 stays"] if "over a plan" in said else ["works on"]
+
+
 def _starts_of(session: str) -> int:
     """How many programs of the session were started, this one included."""
     lines: list[str] = (RECORD / "starts.log").read_text(encoding="utf-8").splitlines()
@@ -378,7 +388,7 @@ def _go_on(plan: dict[str, object], said: str, resumed: bool) -> None:
     """A program that goes on after a cut (item 1581), once its init line is said: it reads what is sent up to the note
     about the cut, then dies again, refuses the resume or finishes, as the plan of its goal says."""
     seen: list[str] = [said]
-    while "was cut off at" not in seen[-1]:
+    while not all(any(words in one for one in seen) for words in list(plan["until"])):  # type: ignore[call-overload]  # JSON
         more: str | None = _read_message()
         if more is None:
             break
@@ -470,6 +480,10 @@ async def _work(
     if plan is not None and plan.get("silent_first"):
         os.kill(os.getpid(), signal.SIGKILL)
     if plan is not None and plan["after_cut"]:
+        if plan.get("planned"):
+            # A run ends done only with no step of its plan open.
+            _step([("text", "The plan waits."), ("tool_use", f"mcp__{door}__update_plan")], "tool_use")
+            await client.call_tool("update_plan", {"steps": [{"text": part, "status": "skipped"} for part in "ab"]})
         _go_on(plan, said, resumed is not None)
         return
     growing: re.Match[str] | None = re.search(r"Grow a session from (\d+) tokens by (\d+) a step, (\d+) steps", said)
@@ -501,6 +515,18 @@ async def _work(
         await client.call_tool("shell", {"command": "echo sent"})
         _step([("text", "It went.")], "end_turn")
         os.kill(os.getpid(), signal.SIGKILL)
+    if "die after handing over" in said:
+        handing: str = "update_plan" if "over a plan" in said else "delegate"
+        _step([("text", "Handing it over."), ("tool_use", f"mcp__{door}__{handing}")], "tool_use")
+        threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGKILL)).start()
+        if "over a plan" in said:
+            steps = [
+                {"text": part, "status": "pending", "brief": f"{part}. Do it: finish then check."} for part in "ab"
+            ]
+            await client.call_tool("update_plan", {"steps": steps})
+            return
+        await client.call_tool("delegate", {"goal": "The long part. Do it: finish then check."})
+        return
     if "die while sending" in said:
         _step([("text", "Sending it."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
         threading.Timer(0.6, os.kill, (os.getpid(), signal.SIGKILL)).start()
@@ -718,7 +744,8 @@ def _plan_of(record: Path, said: str, resumed: str | None) -> dict[str, object] 
         silent: bool = "the new session dies first" in said and not (record / "fresh-died").exists()
         if silent:
             (record / "fresh-died").write_text("", encoding="utf-8")
-        return {"times": 0, "refuse": False, "how": "sigkill", "after_cut": True, "silent_first": silent}
+        new: dict[str, object] = {"times": 0, "refuse": False, "how": "sigkill", "until": ["was cut off at"]}
+        return {**new, "after_cut": True, "silent_first": silent}
     if "die by" not in said and "die with" not in said and "die after" not in said and "die in a step" not in said:
         return None
     SESSION = f"ses-cut-{secrets.token_hex(4)}"
@@ -728,6 +755,8 @@ def _plan_of(record: Path, said: str, resumed: str | None) -> dict[str, object] 
         "how": _how_of(said),
         # ``twice``: the note about the cut is taken in late, so that what the owner sent after it is sent first.
         "slow_taken": " twice" in said,
+        "planned": "over a plan" in said,
+        "until": ["was cut off at", *_notes_of(said)],
     }
     (record / f"plan-{SESSION}.json").write_text(json.dumps(plan), encoding="utf-8")
     return {**plan, "after_cut": False}
