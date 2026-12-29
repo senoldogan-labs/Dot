@@ -69,13 +69,13 @@ struct QuestionFiles: View {
     }
 
     private var addRow: some View {
-        SteadyMenu(drawn: [preparing ? "preparing" : "ready"]) {
+        Menu {
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { way = .camera } label: { AppMenuLabel(String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video"), systemImage: "camera") }
             }
             Button { choosePhotos() } label: { AppMenuLabel(String(localized: "Photos and videos", comment: "Composer + menu: opens the photo library"), systemImage: "photo.on.rectangle") }
             Button { way = .files } label: { AppMenuLabel(String(localized: "Files", comment: "Composer + menu: picks documents or other files"), systemImage: "folder") }
-        } face: {
+        } label: {
             HStack(spacing: Space.s) {
                 if preparing {
                     ProgressView().iconSlot()
@@ -88,7 +88,6 @@ struct QuestionFiles: View {
             }
             .padding(.horizontal, Space.m).frame(minHeight: Metric.hit).contentShape(Rectangle())
         }
-        .equatable()
         .buttonStyle(.plain)
         .disabled(preparing || files.count >= OutgoingAttachment.maximumCount)
         .accessibilityIdentifier("ask.attach")

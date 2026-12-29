@@ -33,7 +33,7 @@ enum AskDockPlacement: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         switch self {
-        case .floating: content.composerGlass(in: rounded(Radius.composer))
+        case .floating: content.behindGlass(in: rounded(Radius.composer))
         case .sheet: content.background(Tone.chatCard, in: rounded(Radius.composer))
         }
     }
@@ -925,7 +925,7 @@ struct AskCard: View {
     /// Always allow for a step on a page (item 4371): how far the yes goes is picked in a menu, this kind of step in this
     /// chat where policy lets it hold, or everything on the site in every chat, which asks Face ID.
     private func alwaysMenu(_ site: String) -> some View {
-        SteadyMenu(drawn: [ask.id, site, ask.rememberable ? "kind" : ""]) {
+        Menu {
             if ask.rememberable {
                 Button { actions.decide(ask, true, "", true) } label: {
                     AppMenuLabel(String(localized: "Steps like this, in this chat", comment: "Ask dock menu: allows steps of this kind in this chat without asking"), systemImage: "checkmark.circle")
@@ -939,14 +939,13 @@ struct AskCard: View {
                 String(
                     localized: "Everything on \(siteName(site)), in every chat: sends, posts, deletes",
                     comment: "VoiceOver: the ask dock menu's free hand on one site; the argument is the site"))
-        } face: {
+        } label: {
             HStack(spacing: Space.xs) {
                 Text(String(localized: "Always allow", comment: "Ask dock: allows steps of this kind in this chat without asking"))
                 Image(pen: "chevron.down").font(.system(.footnote, weight: .semibold)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity)
         }
-        .equatable()
         .menuStyle(.button)
         .buttonStyle(SecondaryButtonStyle())
         .accessibilityIdentifier("ask.always")
@@ -967,7 +966,7 @@ struct AskCard: View {
             .accessibilityIdentifier("ask.primary")
             if !allowAll.isEmpty {
                 Rectangle().fill(Tone.onAction.opacity(0.3)).frame(width: 1, height: 20).accessibilityHidden(true)
-                SteadyMenu(drawn: allowAll.map(\.id)) {
+                Menu {
                     Button {
                         for each in allowAll { actions.decide(each, true, "", false) }
                     } label: {
@@ -980,11 +979,10 @@ struct AskCard: View {
                         String(
                             localized: "Allow all, approve \(allowAll.count) actions",
                             comment: "VoiceOver: the ask dock menu's Allow all with how many steps it approves; the argument is the count"))
-                } face: {
+                } label: {
                     Image(pen: "chevron.down").font(.system(.body, weight: .semibold))
                         .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
                 }
-                .equatable()
                 .accessibilityLabel(String(localized: "More ways to allow", comment: "Ask dock: opens Allow all"))
                 .accessibilityIdentifier("ask.allowMore")
             }

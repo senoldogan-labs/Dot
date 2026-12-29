@@ -2004,7 +2004,7 @@ final class ChatUITests: XCTestCase {
         app.buttons["Remove Photo.jpg"].firstMatch.tap()
         XCTAssertTrue(app.otherElements["composer.photoTile"].firstMatch.waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(next.exists && !next.isEnabled, "without it nothing answers")
-        // One tap on a way opens it, though the dock is drawn again while the task works.
+        // One tap on a way takes it.
         for _ in 0..<4 where !attach.isHittable { app.scrollViews.firstMatch.swipeUp() }
         attach.tap()
         let picks: XCUIElement = app.buttons["Files"]

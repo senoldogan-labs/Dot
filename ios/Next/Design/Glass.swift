@@ -18,6 +18,22 @@ struct FloatingGlass<S: Shape>: ViewModifier {
     }
 }
 
+/// `View.behindGlass(in:)`.
+struct GlassBehind<S: Shape>: ViewModifier {
+    let shape: S
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency: Bool
+
+    func body(content: Content) -> some View {
+        content.contentShape(shape).background {
+            if reduceTransparency {
+                shape.fill(Tone.glassFallback)
+            } else {
+                shape.fill(Tone.glassFallback.opacity(composerFill)).glassEffect(.regular, in: shape)
+            }
+        }
+    }
+}
+
 /// How opaque the composer's fill under its glass is (item 2756): enough that the transcript's text under it no longer
 /// reads, little enough that the glass still tints with what scrolls under it.
 let composerFill: Double = 0.88
@@ -39,5 +55,11 @@ extension View {
     /// and the touch stay the glass's.
     func composerGlass<S: Shape>(in shape: S) -> some View {
         background(Tone.glassFallback.opacity(composerFill), in: shape).interactiveGlass(in: shape)
+    }
+
+    /// The composer's look for a panel that holds menus (the asks dock): the glass lies behind the panel's content and
+    /// answers no touch. Glass around the content took the tap on an item of a menu opened from it (item 4423).
+    func behindGlass<S: Shape>(in shape: S) -> some View {
+        modifier(GlassBehind(shape: shape))
     }
 }
