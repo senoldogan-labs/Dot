@@ -621,6 +621,7 @@ struct ChatScreen: View {
     private var askActions: AskDockActions {
         AskDockActions(
             decide: { ask, approve, note, remember in model.decide(ask, approve: approve, note: note, remember: remember, thread: thread) },
+            answer: { ask, note, files in model.answer(ask, note: note, files: files, thread: thread) },
             allowPayment: { ask in model.approvePayment(ask, allowing: true) },
             openSite: { ask in model.openSite(ask) },
             openCheck: { ask in
@@ -1422,7 +1423,8 @@ struct ChatScreen: View {
                     let key: String = String(id.dropFirst(2))
                     SentFilesView(files: sent.files, shares: uploadShares(of: model.outbox.first { $0.id == key }, count: sent.files.count, online: model.online))
                 }
-                OwnerMessage(text: text).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: { quoteMessage(ownWords($0)) }, tell: { toast = $0 }))
+                // The files of an answer stand without words: the question's line has them (item 4423).
+                if !text.isEmpty { OwnerMessage(text: text).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: { quoteMessage(ownWords($0)) }, tell: { toast = $0 })) }
                 // The ticks in the bubble say how far it came (item 3801); a line says what they cannot: why it waits, or
                 // why it was refused, with what the owner can do.
                 if let delivery, saysMore(delivery) || uploads(id) { deliveryLine(id: id, delivery: delivery) }

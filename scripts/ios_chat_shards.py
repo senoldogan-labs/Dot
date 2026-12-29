@@ -100,6 +100,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testAChatLeftScrolledUpOpensAgainAtItsNewestMessage",
         "testAPhotoInTheComposerOpensFullScreenAtItsOwnSizeAndCloses",
         "testThePlusMenuAddsASecretThatStandsByItsName",
+        "testAPhotoGoesWithTheAnswerToAQuestion",
         "testAMarkdownFileReadsFormattedWithNothingOverIt",
         "testAQueuedMessageThatMayRunOnItsOwnOffersRunSeparately",
         "testTheQueueOffersSteerOnlyWhileTheChatWorksOnline",

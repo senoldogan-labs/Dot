@@ -253,6 +253,8 @@ public actor Outbox {
             case .steer(let run, let thread, let text, _, _):
                 names.isEmpty ? action : .steer(run: run, thread: thread, text: text, images: names, uploaded: [])
             case .newChat(let text, _, _, let start, let agent): names.isEmpty ? action : .newChat(text: text, images: names, uploaded: [], start: start, agent: agent)
+            case .answer(let approval, let run, let thread, let note, _, _):
+                .answer(approval: approval, run: run, thread: thread, note: note, images: names, uploaded: [])
             default: action
             }
         let now = clock.now()
@@ -277,14 +279,15 @@ public actor Outbox {
 
     /// The Mac holds what waits in a chat when it is stopped; a message still on the phone would arrive after the Stop
     /// and start work the owner just ended, and so would a word to the queue made before it (send now, go on). One whose
-    /// key may be at the Mac already is the Mac's to hold, which the Stop names to it (`onTheWay`).
+    /// key may be at the Mac already is the Mac's to hold, which the Stop names to it (`onTheWay`). So would an answer
+    /// with files (item 4423), also one that waits to be sent again: its card, when still open, takes another.
     private func holdBehindStop(_ stop: OutboxItem) {
         switch stop.action {
         case .stop, .stopChat: break
         default: return
         }
         let unsent: [OutboxItem] = items.filter {
-            $0.thread == stop.thread && ($0.isStillHere ? $0.phase != .failed : $0.startsQueued && $0.phase == .waiting)
+            $0.thread == stop.thread && ($0.isStillHere ? $0.phase != .failed : ($0.startsQueued || $0.isAnswer) && $0.phase == .waiting)
         }
         for item in unsent {
             if activeUpload?.item == item.id { activeUpload?.task.cancel() }
@@ -781,7 +784,7 @@ public actor Outbox {
             items[at].failure = failure
             items[at].attachmentUpload = nil
         } else {
-            items.remove(at: at)
+            removePhotos(of: items.remove(at: at))
             refusedDoings += 1
         }
         save()
@@ -792,7 +795,7 @@ public actor Outbox {
     /// One doing, once. A failure that may go away is thrown for the loop to wait out; the answers that say a doing is
     /// moot (a card closed, a message already gone, a run already over) are outcomes, not failures.
     private func perform(_ item: OutboxItem) async throws(DaemonRequestError) -> OutboxOutcome {
-        let ids: [String] = item.isMessage ? try await upload(item) : []
+        let ids: [String] = item.images.isEmpty ? [] : try await upload(item)
         if let at: Int = items.firstIndex(where: { $0.id == item.id }), items[at].isStillHere {
             items[at].keyLeft = true
             save()
@@ -820,15 +823,9 @@ public actor Outbox {
             return .started(
                 item, run: try await api.startChat(NewChatMessage(goal: text, key: item.id, attachments: ids, start: start ?? .daemons, agentId: agent)))
         case .decision(let approval, _, _, let approve, let note, let remember):
-            do {
-                return .answered(item, status: try await api.decide(approval: approval, approve: approve, note: note, remember: remember).status)
-            } catch where error.statusCode == 409 || error.statusCode == 404 || error.statusCode == 422 {
-                // The card closed while the phone was away: the card's own record says how it stands. After a try whose
-                // answer was lost, a card that says what this phone asked for is that try, taken (item 4190).
-                let kept: ApprovalRecord = try await api.approval(approval)
-                if item.attempts > 1, holdsDecision(kept, approve: approve, note: note) { return .answered(item, status: kept.status) }
-                return .expired(item, status: kept.status)
-            }
+            return try await decide(item, approval: approval, approve: approve, note: note, remember: remember, attachments: [])
+        case .answer(let approval, _, _, let note, _, _):
+            return try await decide(item, approval: approval, approve: true, note: note, remember: false, attachments: ids)
         case .stop(let run, _):
             do {
                 try await api.stop(run: run, onTheWay: onTheWay(before: item))
@@ -908,13 +905,25 @@ public actor Outbox {
         }
     }
 
+    private func decide(
+        _ item: OutboxItem, approval: String, approve: Bool, note: String, remember: Bool, attachments: [String]
+    ) async throws(DaemonRequestError) -> OutboxOutcome {
+        do {
+            let decided: ApprovalRecord = try await api.decide(
+                approval: approval, approve: approve, note: note, remember: remember, attachments: attachments)
+            return .answered(item, status: decided.status)
+        } catch where error.statusCode == 409 || error.statusCode == 404 || error.statusCode == 422 {
+            // The card closed while the phone was away: the card's own record says how it stands. After a try whose
+            // answer was lost, a card that says what this phone asked for is that try, taken (item 4190).
+            let kept: ApprovalRecord = try await api.approval(approval)
+            if item.attempts > 1, holdsDecision(kept, approve: approve, note: note) { return .answered(item, status: kept.status) }
+            return .expired(item, status: kept.status)
+        }
+    }
+
     /// The attachments of a message, each uploaded once: an id the daemon gave is written into the item before the next.
     private func upload(_ item: OutboxItem) async throws(DaemonRequestError) -> [String] {
-        var uploaded: [String] =
-            switch item.action {
-            case .message(_, _, _, let ids, _), .steer(_, _, _, _, let ids), .newChat(_, _, let ids, _, _): ids
-            default: []
-            }
+        var uploaded: [String] = item.uploaded
         for (number, name) in item.images.enumerated() where number >= uploaded.count {
             // Checked readable before the sending began; read again here, a file gone meanwhile is the same refusal.
             guard let data: Data = try? Data(contentsOf: imageFolder.appending(path: name)) else {

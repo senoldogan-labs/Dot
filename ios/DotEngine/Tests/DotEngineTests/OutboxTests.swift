@@ -1131,6 +1131,31 @@ final class OutboxTests: XCTestCase {
         guard case .expired(_, "denied") = outcomes.all[1] else { return XCTFail("already decided on the Mac: \(outcomes.all[1])") }
     }
 
+    /// Item 4423: the files are on the Mac before the answer names them, also when the app was closed in between.
+    func testAnAnswerGoesWithItsFilesAfterAnOfflineRestart() async throws {
+        let link: LinkWatcher = LinkWatcher(initial: .down)
+        let first: Outbox = box(link, mayStartChat: { true })
+        let photo: OutgoingAttachment = OutgoingAttachment(name: "Label.jpg", mediaType: "image/jpeg", data: Data([0xFF, 0xD8, 0xFF]))
+        try await first.enqueue(
+            .answer(approval: "apr_ok", run: "run_1", thread: "thr_1", note: "This port", images: [], uploaded: []), id: newMessageKey(), attachments: [photo])
+        let kept: [OutboxItem] = await first.current
+        XCTAssertEqual(pendingChoice("apr_ok", in: kept), "This port")
+        await first.suspend()
+        let next: Outbox = box(link, mayStartChat: { true })
+        let outcomes: Collected = await collect(next)
+        link.report(.up)
+        await next.start()
+        try await outcomes.wait { $0.count == 1 }
+        guard case .answered(_, "approved") = outcomes.all[0] else { return XCTFail("answered: \(outcomes.all[0])") }
+        XCTAssertEqual(daemon.count("PUT", "/api/attachments/stream"), 1)
+        let sent: FakeDaemon.Seen = try XCTUnwrap(daemon.requests.first { $0.path == "/api/approvals/apr_ok/decision" })
+        let body: [String: JSONValue] = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(sent.body))
+        XCTAssertEqual(body["attachments"], .array([.string("att_1")]))
+        XCTAssertEqual(body["note"], .string("This port"))
+        let images: [String] = (try? FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "outbox-images").path)) ?? []
+        XCTAssertTrue(images.isEmpty, "the phone keeps no copy: \(images)")
+    }
+
     /// Item 4190: the Mac took the answer and its reply was lost, so the next try finds the card closed by this very answer.
     /// A card closed with other words meanwhile was closed by someone else.
     func testAnAnswerWhoseReplyWasLostIsThisPhonesOwn() async throws {
@@ -1321,6 +1346,23 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(daemon.count("POST", "/now") + daemon.count("POST", "/steer"), 0)
         XCTAssertEqual(daemon.count("POST", "/api/threads/thr_1/queue/resume"), 0)
         XCTAssertEqual(daemon.count("POST", "/api/threads/thr_2/queue/resume"), 1)
+    }
+
+    /// Item 4423: sent after the Stop, the answer would go on with the work the owner just ended.
+    func testAnAnswerWhoseFilesWereStillGoingWhenItsChatWasStoppedIsNotSent() async throws {
+        daemon.parkRequests(endingIn: ["/api/attachments/stream"])
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let outcomes: Collected = await collect(outbox)
+        let photo: OutgoingAttachment = OutgoingAttachment(name: "Label.jpg", mediaType: "image/jpeg", data: Data([0xFF, 0xD8, 0xFF]))
+        try await outbox.enqueue(
+            .answer(approval: "apr_ok", run: "run_1", thread: "thr_1", note: "This port", images: [], uploaded: []), id: newMessageKey(), attachments: [photo])
+        try await parked(1)
+        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await items(outbox, "the Stop left and took the answer") { $0.isEmpty }
+        daemon.releaseParked()
+        try await outcomes.wait { $0.contains { if case .refused(_, .heldByStop) = $0 { true } else { false } } }
+        XCTAssertEqual(daemon.count("POST", "/api/approvals/apr_ok/decision"), 0)
+        XCTAssertEqual(daemon.count("POST", "/cancel"), 1)
     }
 
     func testAMessageWhoseUploadFailedBeforeTheStopIsHeldTooAlsoAfterTheAppWasGone() async throws {

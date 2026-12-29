@@ -24,6 +24,8 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
         case newChat(text: String, images: [String], uploaded: [String], start: ChatStart?, agent: String?)
         /// An answer to an ask; `remember` is "Always allow in this chat" (item 866), offered only where the daemon keeps it.
         case decision(approval: String, run: String, thread: String, approve: Bool, note: String, remember: Bool)
+        /// The answer to a question with files (item 4423): a doing of its own, as they are uploaded before it can go.
+        case answer(approval: String, run: String, thread: String, note: String, images: [String], uploaded: [String])
         case stop(run: String, thread: String)
         /// Stops every task of a chat (`POST /threads/{id}/stop`, item 2013): the composer's Stop while it has tasks.
         case stopChat(thread: String)
@@ -50,6 +52,14 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
         case react(run: String, thread: String, message: String, reaction: String, on: Bool)
         /// The model and effort the chat's next follow-up starts with (`PATCH /threads/{id}` choices).
         case choices(thread: String, choices: ChatChoices)
+
+        /// The ask this answers and the words it answers with; `nil` for any other doing.
+        public var answers: (approval: String, note: String)? {
+            switch self {
+            case .decision(let approval, _, _, _, let note, _), .answer(let approval, _, _, let note, _, _): (approval, note)
+            default: nil
+            }
+        }
     }
 
     public enum Phase: String, Codable, Sendable {
@@ -153,7 +163,7 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
     /// The chat the item belongs to; `nil` for a new chat.
     public var thread: String? {
         switch action {
-        case .message(let thread, _, _, _, _), .steer(_, let thread, _, _, _), .decision(_, _, let thread, _, _, _), .stop(_, let thread), .stopChat(let thread),
+        case .message(let thread, _, _, _, _), .steer(_, let thread, _, _, _), .decision(_, _, let thread, _, _, _), .answer(_, _, let thread, _, _, _), .stop(_, let thread), .stopChat(let thread),
             .stopHelper(_, _, let thread), .reorder(let thread, _), .removeQueued(let thread, _), .steerQueued(let thread, _),
             .sendQueuedNow(let thread, _),
             .editQueued(let thread, _, _, _), .resumeQueue(let thread), .rename(let thread, _), .pin(let thread, _), .hide(let thread, _), .delete(let thread),
@@ -173,15 +183,21 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
 
     public var images: [String] {
         switch action {
-        case .message(_, _, let images, _, _), .steer(_, _, _, let images, _), .newChat(_, let images, _, _, _): images
+        case .message(_, _, let images, _, _), .steer(_, _, _, let images, _), .newChat(_, let images, _, _, _), .answer(_, _, _, _, let images, _): images
         default: []
         }
     }
 
     public var isMessage: Bool { kind != nil }
 
-    /// Whether the Mac cannot have the message: nothing but its files has left the phone.
-    var isStillHere: Bool { isMessage && !(keyLeft ?? (attempts > 0)) }
+    /// An answer with files (item 4423), which starts or goes on with work as a message does.
+    var isAnswer: Bool {
+        if case .answer = action { return true }
+        return false
+    }
+
+    /// Whether the Mac cannot have the message or the answer: nothing but its files has left the phone.
+    var isStillHere: Bool { (isMessage || isAnswer) && !(keyLeft ?? (attempts > 0)) }
 
     /// Whether it makes a message of the Mac's queue start or reach the work.
     var startsQueued: Bool {
@@ -191,13 +207,16 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
-    /// How many of the message's files the Mac has kept so far (item 2109).
-    public var uploadedCount: Int {
+    /// The Mac's ids of the files it has kept so far.
+    var uploaded: [String] {
         switch action {
-        case .message(_, _, _, let ids, _), .steer(_, _, _, _, let ids), .newChat(_, _, let ids, _, _): ids.count
-        default: 0
+        case .message(_, _, _, let ids, _), .steer(_, _, _, _, let ids), .newChat(_, _, let ids, _, _), .answer(_, _, _, _, _, let ids): ids
+        default: []
         }
     }
+
+    /// How many of the message's files the Mac has kept so far (item 2109).
+    public var uploadedCount: Int { uploaded.count }
 
     /// How long the daemon remembers a key (`send_once` keeps it a day): past this a message sent again could start twice
     /// if its first sending went through unseen, so it is the owner's to send again.
@@ -238,6 +257,8 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
             case .steer(let run, let thread, let text, let images, _):
                 .steer(run: run, thread: thread, text: text, images: images, uploaded: uploaded)
             case .newChat(let text, let images, _, let start, let agent): .newChat(text: text, images: images, uploaded: uploaded, start: start, agent: agent)
+            case .answer(let approval, let run, let thread, let note, let images, _):
+                .answer(approval: approval, run: run, thread: thread, note: note, images: images, uploaded: uploaded)
             default: action
             }
         var copy: OutboxItem = OutboxItem(id: id, action: next, createdAt: createdAt, routesSteer: routesSteer, spoken: spoken)
@@ -284,7 +305,7 @@ public struct RefusedDoing: Sendable, Equatable, Identifiable {
             .editQueued(let thread, _, _, _), .resumeQueue(let thread), .stop(_, let thread), .stopChat(let thread),
             .stopHelper(_, _, let thread), .react(_, let thread, _, _, _):
             self.thread = thread
-        case .message, .steer, .newChat, .decision, .rename, .pin, .hide, .delete, .deleteChats, .choices: return nil
+        case .message, .steer, .newChat, .decision, .answer, .rename, .pin, .hide, .delete, .deleteChats, .choices: return nil
         }
         id = item.id
         action = item.action

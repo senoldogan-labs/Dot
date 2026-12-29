@@ -78,6 +78,7 @@ def _attachment_records(event: EventRecord, run: str) -> Iterator[_Record]:
         event.kind == "steer"
         and event.data.get("vouches") is not None
         and not isinstance(event.data.get("owner_text"), str)
+        and not isinstance(event.data.get("question_id"), str)
     ):
         return
     data = event.data.get("files")

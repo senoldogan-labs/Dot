@@ -30,7 +30,7 @@ async def test_the_answer_to_a_card_is_neither_edited_nor_taken_out_of_the_queue
     try:
         thread: ThreadRecord = await store.create_thread("t", "test")
         asked: RunRecord = await _asker(store, thread)
-        answer: QueuedMessage = await store.add_queued_answer(asked, "apr_1", "Yes, the second one", "ui")
+        answer: QueuedMessage = await store.add_queued_answer(asked, "apr_1", "Yes, the second one", "ui", ())
         with pytest.raises(RunConflict, match=KEPT):
             await store.edit_queued(answer.id, "changed")
         with pytest.raises(RunConflict, match=KEPT):
@@ -48,7 +48,7 @@ async def test_a_typed_message_beside_an_answer_is_still_edited_and_deleted(tmp_
     try:
         thread: ThreadRecord = await store.create_thread("t", "test")
         asked: RunRecord = await _asker(store, thread)
-        await store.add_queued_answer(asked, "apr_1", "Yes", "ui")
+        await store.add_queued_answer(asked, "apr_1", "Yes", "ui", ())
         typed: QueuedMessage = await store.add_queued(
             thread.id, "later", [], "task", None, None, "standard", None, NO_PICKS, None, None, None, "ui"
         )

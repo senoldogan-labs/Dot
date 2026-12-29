@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 struct AskDockActions {
     /// Answers an ask: allow or deny, with a note (a question's answer), and "always in this chat".
     let decide: (_ ask: Ask, _ approve: Bool, _ note: String, _ remember: Bool) -> Void
+    /// Answers a question with the files that go with it (item 4423).
+    let answer: (_ ask: Ask, _ note: String, _ files: [OutgoingAttachment]) -> Void
     /// "Allow Dot to do this payment" on a hand-off's card (item 2965): Face ID, then Dot makes that one click.
     let allowPayment: (_ ask: Ask) -> Void
     /// "Everything on LinkedIn" (item 4371): Face ID, then Dot has a free hand on the site of the ask's step.
@@ -31,7 +33,7 @@ enum AskDockPlacement: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         switch self {
-        case .floating: content.composerGlass(in: rounded(Radius.composer))
+        case .floating: content.behindGlass(in: rounded(Radius.composer))
         case .sheet: content.background(Tone.chatCard, in: rounded(Radius.composer))
         }
     }
@@ -56,6 +58,9 @@ struct AskDock: View {
     @State private var current: String?
     /// What was picked and written for each question, kept while the owner pages between them (§21: one Submit).
     @State private var drafts: [String: QuestionDraft] = [:]
+    /// The files picked for each question (item 4423), and the questions one is still being made ready for.
+    @State private var files: [String: [ComposerAttachment]] = [:]
+    @State private var preparing: Set<String> = []
     /// The way to the next question after a pick (item 4269), which waits until the mark was seen.
     @State private var goingOn: Task<Void, Never>?
     /// The asks' scroll: back at the top whenever the shown ask changes (paging, or an answered ask leaving), so that a
@@ -69,13 +74,15 @@ struct AskDock: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var speaks: Bool
 
-    private var submittable: [(ask: Ask, answer: String)] { submittedAnswers(entries, drafts: drafts) }
+    /// The drafts as they answer: files alone are an answer, in the words a message with files alone has.
+    private var answers: [String: QuestionDraft] { answersWithFiles(drafts, filed: Set(files.filter { !$0.value.isEmpty }.keys), words: attachmentMessage()) }
+    private var submittable: [(ask: Ask, answer: String)] { submittedAnswers(entries, drafts: answers) }
     /// The questions still to answer: Submit sends them together once each has an answer (item 2001).
     private var openQuestions: Int { entries.filter { $0.ask.kind == .question && $0.phase.answerable }.count }
     /// The question to go on to from the one shown, once that one has its answer; `nil` when none is left without one.
     private var following: String? {
         guard let question, submittable.contains(where: { $0.ask.id == question.id }) else { return nil }
-        return nextQuestion(after: question.id, entries: entries, drafts: drafts)
+        return nextQuestion(after: question.id, entries: entries, drafts: answers)
     }
     /// The question the dock shows; `nil` while it shows another kind of ask.
     private var question: DockEntry? { entries.indices.contains(index) && entries[index].ask.kind == .question ? entries[index] : nil }
@@ -98,7 +105,11 @@ struct AskDock: View {
                                 let shown: Bool = entry.id == entries[index].id
                                 AskCard(
                                     entry: entry, actor: actor, allowAll: allowAllGroup(shown: entry, entries: entries), actions: actions,
-                                    draft: Binding(get: { drafts[entry.id] ?? .empty }, set: { take($0, for: entry) })
+                                    draft: Binding(get: { drafts[entry.id] ?? .empty }, set: { take($0, for: entry) }),
+                                    files: Binding(get: { files[entry.id] ?? [] }, set: { files[entry.id] = $0 }),
+                                    preparing: Binding(
+                                        get: { preparing.contains(entry.id) },
+                                        set: { if $0 { preparing.insert(entry.id) } else { preparing.remove(entry.id) } })
                                 )
                                 .frame(height: shown ? nil : 0, alignment: .top)
                                 .opacity(shown ? 1 : 0)
@@ -239,7 +250,7 @@ struct AskDock: View {
     private func stopButton(_ stop: @escaping () -> Void) -> some View {
         Button(action: stop) {
             AppLabel(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill", textStyle: .footnote)
-                .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.failure)
+                .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.failure).lineLimit(1).fixedSize()
                 .padding(.horizontal, Space.m).frame(minHeight: 34).background(Tone.nested, in: Capsule())
                 .frame(minHeight: Metric.hit).contentShape(Rectangle())
         }
@@ -276,7 +287,10 @@ struct AskDock: View {
     // Every question answered first (item 2001): one Submit sends them all, none is left behind unanswered.
     private var submitButton: some View {
         Button {
-            for (ask, answer) in submittable { actions.decide(ask, true, answer, false) }
+            for (ask, answer) in submittable {
+                let sent: [OutgoingAttachment] = (files[ask.id] ?? []).compactMap(\.outgoing)
+                if sent.isEmpty { actions.decide(ask, true, answer, false) } else { actions.answer(ask, answer, sent) }
+            }
         } label: {
             Text(
                 openQuestions > 1
@@ -286,7 +300,7 @@ struct AskDock: View {
             .lineLimit(1)
         }
         .buttonStyle(PrimaryButtonStyle())
-        .disabled(submittable.isEmpty)
+        .disabled(submittable.isEmpty || !preparing.isEmpty)
         .accessibilityIdentifier("ask.submit")
     }
 
@@ -321,7 +335,7 @@ struct AskDock: View {
         let picked: Bool = !entry.ask.multiple && !draft.chosen.isEmpty && draft.chosen != drafts[entry.id]?.chosen
         drafts[entry.id] = draft
         goingOn?.cancel()
-        guard picked, !speaks, let next = nextQuestion(after: entry.id, entries: entries, drafts: drafts) else { return }
+        guard picked, !speaks, let next = nextQuestion(after: entry.id, entries: entries, drafts: answers) else { return }
         goingOn = Task {
             try? await Task.sleep(for: AskDock.markSeen)
             if !Task.isCancelled { current = next }
@@ -341,6 +355,8 @@ struct AskCard: View {
     let allowAll: [Ask]
     let actions: AskDockActions
     @Binding var draft: QuestionDraft
+    @Binding var files: [ComposerAttachment]
+    @Binding var preparing: Bool
     @State private var secret: String = ""
     @FocusState private var secretFocused: Bool
     /// The box of a card of several secrets being typed in, by field name, so Return can move to the next one.
@@ -531,6 +547,9 @@ struct AskCard: View {
                         .iconSlotIndent().padding(.leading, Space.m + Space.s - Space.xs)
                 }
                 writtenRow
+                Rectangle().fill(Tone.separator).frame(height: Metric.hair)
+                    .iconSlotIndent().padding(.leading, Space.m + Space.s - Space.xs)
+                QuestionFiles(files: $files, preparing: $preparing)
             }
             .background(Tone.nested, in: rounded(Radius.section - Space.xxs))
         }

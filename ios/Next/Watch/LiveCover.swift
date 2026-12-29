@@ -82,6 +82,7 @@ struct LiveCoverScreen: View {
             actor: bot ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
             actions: AskDockActions(
                 decide: { ask, approve, note, remember in model.decide(ask, approve: approve, note: note, remember: remember, thread: thread) },
+                answer: { ask, note, files in model.answer(ask, note: note, files: files, thread: thread) },
                 allowPayment: { ask in model.approvePayment(ask, allowing: true) },
                 openSite: { ask in model.openSite(ask) },
                 openCheck: { ask in

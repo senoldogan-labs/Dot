@@ -440,7 +440,7 @@ async def test_a_chats_view_and_row_hold_the_runs_and_waiting_words_of_its_tasks
     await store.add_queued(
         long.thread_id, "And a summary.", (), "task", None, None, "standard", None, NO_PICKS, None, None, None, "ui"
     )
-    await store.add_queued_answer(long, "apr_asked", "Yes", "ui")
+    await store.add_queued_answer(long, "apr_asked", "Yes", "ui", ())
     ask = await store.create_approval(long.id, "shell", "Push the branch", "handoff", {})
     address: str = f"/api/threads/{chat.id}/view"
 

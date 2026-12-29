@@ -375,6 +375,8 @@ private struct DecisionBody: Encodable {
     let approve: Bool
     let note: String
     let remember: Bool
+    // Sent only with files (item 4423): a Mac before them refuses a field it does not know.
+    let attachments: [String]?
 }
 // A free hand on the site of the card's step (item 4371): a plain yes with `site`.
 private struct SiteDecisionBody: Encodable {
@@ -543,9 +545,10 @@ extension DaemonAPI {
         return try await get("/api/outbox/receipt", query: query)
     }
 
-    public func decide(approval: String, approve: Bool, note: String, remember: Bool) async throws(DaemonRequestError) -> ApprovalRecord {
+    public func decide(approval: String, approve: Bool, note: String, remember: Bool, attachments: [String]) async throws(DaemonRequestError) -> ApprovalRecord {
         try await send(
-            "POST", "/api/approvals/\(approval)/decision", body: Self.json(DecisionBody(approve: approve, note: note, remember: remember)))
+            "POST", "/api/approvals/\(approval)/decision",
+            body: Self.json(DecisionBody(approve: approve, note: note, remember: remember, attachments: attachments.isEmpty ? nil : attachments)))
     }
 
     /// The yes to a step on a page that gives Dot a free hand on its site (item 4371), after Face ID; the Mac shows a

@@ -624,7 +624,8 @@ the bot's header.
    phone says that it could not confirm it. A message sent again that the Mac has taken is answered as taken, though its
    files are gone since (item 3708). Stops and answers to cards
    do not wait behind any of this (item 3889): they are sent beside the messages, at once, also while a file is still
-   going up, and nothing made after one of them reaches the Mac before it. A message of the same chat that
+   going up, and nothing made after one of them reaches the Mac before it. An answer with files (item 4423) goes in turn
+   instead, as a message does, so a Stop or another answer can reach the Mac before it. A message of the same chat that
    has not left the phone when **Stop** is pressed is not sent after it: it stays under its words as not sent, with
    **Try again**. The **Stop** names the messages that had left before it and have no answer yet, so that one which
    reaches the Mac after it is held in the chat's queue and starts nothing (item 3918). A press on **Send now**, **Send into the task** or **Resume queue** that still waited on the phone is
@@ -986,6 +987,13 @@ With several questions in the asks dock, a tap on an answer leads to the next qu
 arrows go back, and what was picked stays. Where several options may be picked or words are written, and with
 VoiceOver, **Next** goes on instead. Once each question has its answer the button is **Submit answers**, which sends
 them all.
+
+**Add a photo or a file**, the last row of a question, sends up to ten with the answer (item 4423): from the camera, the
+photo library or Files. They go with what was picked or written, or alone. Dot reads them with the answer, and they stand
+in the chat as your own files do. An answer given offline keeps them on the phone until the Mac is reachable; **Stop**
+takes back one that still waits there, with its files, and a card that is still open asks for the answer again. When the
+question was closed meanwhile, the answer and its files are not sent and the card says so. A video too long to send whole
+is refused here; the message box can trim one.
 
 The asks dock of Dot Next offers a waiting step's three choices in the open (item 3620 slice C1): **Allow once**,
 **Deny**, which refuses the step, and **Always allow** — in Turkish **Bir kez izin ver**, **Reddet** and **Her zaman
@@ -1826,7 +1834,7 @@ The card’s approval ID is the `id` in the decision routes:
 
 | `kind` | Answer |
 | ------ | ------ |
-| `approval` | `POST /api/approvals/{id}/decision` with `{"approve": true}` or `{"approve": false}`; `"note"` (text, optional), `"remember": true` (with a yes: do not ask again in this chat), `"site": true` (with a yes alone: a free hand on the site of the step, item 4371), `"by": "ui"` or `"cli"` are the other keys. 200, the approval as it is stored; 409 when it was answered already. |
+| `approval` | `POST /api/approvals/{id}/decision` with `{"approve": true}` or `{"approve": false}`; `"note"` (text, optional), `"remember": true` (with a yes: do not ask again in this chat), `"site": true` (with a yes alone: a free hand on the site of the step, item 4371), `"by": "ui"` or `"cli"` are the other keys. `"attachments"` (ids of uploaded files, item 4423) go with the answer to a question that has a `note`; on any other card they are refused with 422. 200, the approval as it is stored; 409 when it was answered already. |
 | `question` | The same route; `"note"` carries the answer: the label of the option chosen (several joined with `"; "` when the question takes several), then what was written on a line of its own. `{"approve": false}` skips it. |
 | `secret` | `POST /api/approvals/{id}/secret` with `{"value": "<the secret>"}` (1 to 8192 characters) for a card of one field, or `{"answers": [{"name": "<NAME>", "value": "…"}]}` with every field of a card of several (item 2040; a file's field takes a key in PEM, up to 16384 characters; `{"value"}` on such a card is a 422 that says to update the app), which the daemon holds for the chat's commands for 24 hours and writes nowhere else; `{"approve": false}` on the decision route skips it (a yes there is a 422). Saving on a card a run left and went on without goes on with the work (item 4040). A card whose `args` carry `keep_max_chars` (the most characters of plain text that can be kept) also takes `"keep": true` (item 4079; a client that sees no `keep_max_chars` sends no `keep`, which an older daemon refuses): each value is then kept as the saved key of its name, and a field with `"saved": true` replaces the one saved. The answer is the approval with `not_kept`, the fields held and not kept, each `{"name", "reason": "too_long" \| "keychain"}`. |
 | `handoff` | The decision route: `{"approve": true}` says you did it and the run goes on, `{"approve": false}` skips it. |

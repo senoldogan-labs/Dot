@@ -336,7 +336,7 @@ public func dockEntries(
 ) -> [DockEntry] {
     var answering: [String: OutboxItem] = [:]
     for item in outbox {
-        if case .decision(let approval, _, _, _, _, _) = item.action { answering[approval] = item }
+        if let approval: String = item.action.answers?.approval { answering[approval] = item }
     }
     let waiting: [DockEntry] = asks.map { record in
         let phase: AskPhase
@@ -463,6 +463,16 @@ public func submittedAnswers(_ entries: [DockEntry], drafts: [String: QuestionDr
         let picked: [String] = entry.ask.options.map(\.label).filter { draft.chosen.contains($0) }
         let answer: String = chosenAnswer(chosen: picked, written: draft.written)
         return answer.isEmpty ? nil : (entry.ask, answer)
+    }
+}
+
+/// The drafts of the questions, where files alone answer one too (item 4423): a question of `filed` with nothing picked and
+/// nothing written gets `words`, as an answer is never empty. Pure.
+public func answersWithFiles(_ drafts: [String: QuestionDraft], filed: Set<String>, words: String) -> [String: QuestionDraft] {
+    filed.reduce(into: drafts) { answers, id in
+        let draft: QuestionDraft = answers[id] ?? .empty
+        guard draft.chosen.isEmpty, draft.written.allSatisfy(\.isWhitespace) else { return }
+        answers[id] = QuestionDraft(chosen: [], written: words)
     }
 }
 

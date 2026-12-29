@@ -1307,11 +1307,15 @@ private func decidedAnchor(_ event: EventRecord, anchor: AskAnchor, context: Tra
 
 /// The transcript row a `steer` event builds: a helper's report (items 2329 and 2899), a task's result (item 2759), a
 /// work order's report (item 2451), Dot's note or the owner's steered message; `nil` for an empty steer, an answer to
-/// a question (item 2332) or an owner steer with no timeline. Pure.
+/// a question without files (item 2332) or an owner steer with no timeline. Pure.
 private func steerRow(_ event: EventRecord, timeline: RunTimeline?) -> Built? {
-    guard let text: String = event.data["text"]?.string, !text.isEmpty, event.data["question_id"]?.string == nil else {
-        return nil
+    if event.data["question_id"]?.string != nil {
+        // The question's own line has the answer's words; the files that came with it stand as the owner's (item 4423).
+        let files: [AttachedFile] = attachedFiles(event.data["files"])
+        guard !files.isEmpty else { return nil }
+        return Built(item: .owner(id: "s:\(event.id)", text: "", delivery: nil, files: files), category: .owner, start: event.ts, end: event.ts)
     }
+    guard let text: String = event.data["text"]?.string, !text.isEmpty else { return nil }
     func note(_ item: TranscriptItem) -> Built { Built(item: item, category: .note, start: event.ts, end: event.ts) }
     if event.data["source"]?.string == "helper_report" {
         let report: HelperReport = HelperReport(steer: event.data) ?? HelperReport(note: text)
