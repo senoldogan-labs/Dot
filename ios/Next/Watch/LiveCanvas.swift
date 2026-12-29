@@ -337,6 +337,8 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         if let control {
             controlPress.minimumPressDuration = control.pressSeconds
             control.attached(to: self)
+            // The page is the owner's: Dot's pointer is no longer on it.
+            (picture as? CastPicture)?.hidePointer()
         } else {
             show(pointer: nil)
         }

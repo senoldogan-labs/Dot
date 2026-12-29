@@ -2733,12 +2733,48 @@ async def _click_ref(locator: Locator, timeout_ms: int, force: bool) -> StepResu
     return StepResult(checks=(), note="", submits=submits)
 
 
+# What the pointer of a watched tab goes to before the step: what a hand would point at (item 4418).
+_POINTED_AT: frozenset[str] = _PRESSES | _TEXT_STEPS | {"hover", "drag"}
+# How long the place of an element may take to be read for the pointer: it only shows, and no step waits for it longer.
+_POINT_READ_S: float = 0.3
+
+
+async def _aim_at(page: Page, element: Locator) -> bool:
+    """Bring the shown pointer to the centre of ``element``; whether anybody sees it there."""
+    box = await element.bounding_box()
+    return box is not None and pointer.aim_at(page, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+
+async def aim(page: Page, step: Step) -> None:
+    """Show whoever watches ``page`` the pointer on its way to what ``step`` acts on, and give the eye the time to
+    follow it (item 4418); what is out of view is scrolled to, as the step itself would scroll it. Called before a
+    payment or an approval is looked at: nothing is asked of the page between what they judged and the press. A page
+    nobody watches waits for nothing."""
+    pointer.forget_aim(page)
+    if not pointer.is_watched(page) or step.action not in _POINTED_AT:
+        return
+    if step.ref is None or _REF_FORMAT.fullmatch(step.ref) is None:
+        return
+    element: Locator = page.locator(f"aria-ref={step.ref}")
+    try:
+        async with asyncio.timeout(_POINT_READ_S):
+            if not await _aim_at(page, element):
+                await element.scroll_into_view_if_needed()
+                if not await _aim_at(page, element):
+                    return
+    except (TimeoutError, PlaywrightError) as error:
+        _log.info("browser_pointer_place_unread", ref=step.ref, error=truncate_middle(str(error), _ERROR_CHARS))
+        return
+    await asyncio.sleep(pointer.GLIDE_S)
+
+
 async def _run_press_step(page: Page, locator: Locator, step: Step, ref: str, timeout_ms: int) -> StepResult:
     # The looks before the press (:func:`_through_own_label`, each bounded by ``_COVER_LOOK_MS``) are not taken out of
     # the press's time either (item 4076): they and the form question together took up to three seconds of it on a
     # slow page, and the press itself, which needs the page to answer, failed in the rest. The press keeps its whole
     # ``timeout_ms``; a page that never answers still fails the step, after the bounded looks and that time.
     force: bool = await _through_own_label(page, locator, step, ref, timeout_ms)
+    pointer.press_aimed(page)
     match step.action:
         case "click":
             return await _click_ref(locator, timeout_ms, force)

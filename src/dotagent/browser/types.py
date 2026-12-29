@@ -510,3 +510,18 @@ class Frame(FrozenModel):
 
     url: str
     data: bytes
+
+
+class Pointed(FrozenModel):
+    """Where Dot's pointer goes in a tab that is watched (item 4418): a point of its viewport, which is ``width`` by
+    ``height`` CSS pixels as Chrome cast it last, and whether it presses there. Chrome's screencast has no pointer."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+    click: bool
+
+
+class PointerGone(FrozenModel):
+    """The cast went on to another tab, where Dot's pointer has not been yet."""

@@ -2,12 +2,17 @@
 
 A press used to put the pointer on its pixel in one jump. Now it comes from a little way off over 8 to 12 ``mouseMoved``
 events, each an ``Input.dispatchMouseEvent`` of its own, on a path that bends and shakes a little, as a hand's does.
+
+Chrome's screencast draws no pointer, so whoever watches a tab is told of it (item 4418): :func:`watched` hears where
+the pointer goes and where it presses. A tab nobody watches waits for nothing.
 """
 
 import asyncio
 import contextlib
 import math
 import random
+from collections.abc import Callable, Iterator
+from weakref import WeakKeyDictionary
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
@@ -30,6 +35,55 @@ _BETWEEN_S: tuple[float, float] = (0.008, 0.022)
 _HELD_MS: tuple[float, float] = (45.0, 110.0)
 # How long a move may take to be answered: an ordinary one takes some milliseconds.
 _ANSWER_S: float = 2.0
+# How long a watched pointer is on its way before the step goes on: the phone's glide (``CastPicture``), as short as an
+# eye still follows.
+GLIDE_S: float = 0.16
+
+# Who watches a page, told the point and whether it is pressed; answers whether the point is in the picture it shows.
+type Watcher = Callable[[float, float, bool], bool]
+_watchers: WeakKeyDictionary[Page, list[Watcher]] = WeakKeyDictionary()
+# Where the pointer of a watched page was brought for the step at hand (:func:`aim_at`).
+_aimed: WeakKeyDictionary[Page, Point] = WeakKeyDictionary()
+
+
+@contextlib.contextmanager
+def watched(page: Page, watcher: Watcher) -> Iterator[None]:
+    """Tell ``watcher`` where the pointer goes in ``page`` for as long as the block lasts."""
+    _watchers.setdefault(page, []).append(watcher)
+    try:
+        yield
+    finally:
+        _watchers[page].remove(watcher)
+
+
+def is_watched(page: Page) -> bool:
+    return bool(_watchers.get(page))
+
+
+def tell(page: Page, x: float, y: float, click: bool) -> bool:
+    """Tell who watches ``page`` that the pointer goes to ``x``, ``y``, and presses there when ``click``; whether
+    anybody sees that point."""
+    return any([watcher(x, y, click) for watcher in tuple(_watchers.get(page, ()))])
+
+
+def aim_at(page: Page, x: float, y: float) -> bool:
+    """Bring the shown pointer of ``page`` to what the step at hand acts on; whether anybody sees that point."""
+    seen: bool = tell(page, x, y, click=False)
+    if seen:
+        _aimed[page] = (x, y)
+    return seen
+
+
+def forget_aim(page: Page) -> None:
+    _aimed.pop(page, None)
+
+
+def press_aimed(page: Page) -> None:
+    """Show the press where the pointer was brought (:func:`aim_at`), if it was. The page is asked nothing: this comes
+    after the last look a payment or an approval was judged by."""
+    at: Point | None = _aimed.pop(page, None)
+    if at is not None:
+        tell(page, *at, click=True)
 
 
 def path(start: Point, end: Point, count: int) -> list[Point]:
@@ -70,6 +124,7 @@ async def move(page: Page, x: float, y: float) -> None:
 
 async def glide(page: Page, start: Point, end: Point) -> None:
     """Move the pointer from ``start`` to ``end`` over :func:`path`."""
+    tell(page, *end, click=False)
     for x, y in path(start, end, random.randint(_LEAST_POINTS, _MOST_POINTS)):
         await move(page, x, y)
         await asyncio.sleep(random.uniform(*_BETWEEN_S))
@@ -82,6 +137,7 @@ async def approach(page: Page, x: float, y: float) -> None:
 
 async def click(page: Page, x: float, y: float) -> None:
     """Click the pixel the pointer was brought to, the button held for as long as a finger holds it."""
+    tell(page, x, y, click=True)
     await page.mouse.click(x, y, delay=random.uniform(*_HELD_MS))
 
 
