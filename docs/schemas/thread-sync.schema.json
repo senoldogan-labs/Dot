@@ -395,8 +395,20 @@
     },
     "BackgroundWork": {
       "additionalProperties": false,
-      "description": "Something that works for the chat with no run of it waiting: a ``helper`` let go to the background, a ``command``\nof its terminal sessions run in the background, or its ``loop`` (a repeating schedule of the chat); ``id`` is the\nrun's, the session's or the schedule's.",
+      "description": "Something that works for the chat with no run of it waiting: a ``helper`` let go to the background, a ``command``\nof its terminal sessions run in the background, or its ``loop`` (a repeating schedule of the chat); ``id`` is the\nrun's, the session's or the schedule's. A command's ``title`` is the few words its model gave it, else the command\nitself, which ``command`` holds whole (item 4413; ``None`` for the other kinds).",
       "properties": {
+        "command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command"
+        },
         "id": {
           "title": "Id",
           "type": "string"

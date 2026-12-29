@@ -815,7 +815,6 @@ _UNLESS: tuple[tuple[tuple[str, ...], str, str], ...] = (
     # Team neighbours (item 4100).
     (("create_team",), "then create_team.", "then keep them as the team."),
     (("create_team",), "; create_team makes a team of them", ""),
-    (("create_agent",), "; create_agent asks for it only when an agent of the team is close to the new one", ""),
     (("work_orders",), " (work_orders shows where each stands)", ""),
     (
         ("review_work",),
