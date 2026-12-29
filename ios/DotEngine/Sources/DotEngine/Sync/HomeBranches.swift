@@ -47,7 +47,7 @@ public func homeBranches(_ chats: [ThreadRow], opens: ThreadRow?, group: Bool, m
     let visible: [ThreadRow] = chats.filter { $0.summary.hiddenAt == nil && (group || isConversation($0.summary)) }
     let shown: [ThreadRow]
     if let first = live.first,
-        live.count > 1 || first.summary.id != opens?.summary.id || needsOwner(first) || (visible.count > 1 && rowState(first) != .rest)
+        live.count > 1 || first.summary.id != opens?.summary.id || needsOwner(first) || (visible.count > 1 && rowState(first).isLive)
     {
         shown = Array(live.prefix(max(HomeBranches.most, live.filter(needsOwner).count)))
     } else {
