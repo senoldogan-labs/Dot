@@ -115,6 +115,8 @@ struct WaitingLine: View {
             }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
+        // Why a Stop was refused says nothing of what is waited on next.
+        .onChange(of: items.map(\.id)) { _, _ in failure = nil }
         .onAppear {
             guard startsOpen, !revealedAtStart else { return }
             revealedAtStart = true
@@ -129,13 +131,13 @@ struct WaitingLine: View {
 
     private func words(large: Bool) -> some View {
         let headline: String = waitingHeadline(items)
-        let names: String = items.count > 1 ? items.compactMap(\.title).joined(separator: ", ") : ""
+        let names: String = items.count > 1 ? items.compactMap(\.title).map { middleCut($0.split(whereSeparator: \.isNewline).joined(separator: " "), 60) }.joined(separator: ", ") : ""
         return Button(action: toggle) {
             HStack(spacing: Space.xs) {
                 Symbol(name: "apple.terminal", context: .tool).foregroundStyle(Tone.tertiary).iconSlot()
                 (Text(headline).foregroundStyle(Tone.secondary) + Text(verbatim: names.isEmpty ? "" : "  " + names).foregroundStyle(Tone.tertiary))
                     .textRole(.footnote)
-                    .lineLimit(large ? nil : names.isEmpty ? 2 : 1).truncationMode(.tail)
+                    .lineLimit(large ? (names.isEmpty ? nil : 4) : names.isEmpty ? 2 : 1).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: large)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)

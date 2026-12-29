@@ -38,9 +38,9 @@ in `GET /api/agents` and `GET /api/agents/{id}`, not one a routine, a watcher, D
 the bots' work among themselves started, nor a team's). Its row on the home opens that chat, and a message there goes on
 in it (item 898): to the run at work while there is one, as a steer (item 2772; a run a `dotx` command drives takes
 none, and the message waits in its chat's queue). **Start fresh** in the chat's menu or on the bot's profile (item 2609)
-is the one way to leave the main conversation; a chat begun under the write button's **New chat** stands beside it (item
-4410) and does not take its place: the daemon's pointer moves
-(below), and the next message starts the bot's new main chat.
+is the one way to leave the main conversation: the daemon's pointer moves (below), and the next message starts the bot's
+new main chat. A chat begun under the write button's **New chat** (item 4410) stands beside the main chat and does not
+take its place.
 **The main chat** (item 2608, the owner's "one chat per bot" of 2026-12-02): the daemon stores each bot's conversation,
 Dot's too, as its main chat, a pointer per bot (`main_chat:<id>` in the key/value table, Dot's id `dot`), so the chat a bot
 opens on stays the same while newer chats come. At the daemon's start a bot with no pointer gets its home chat as the

@@ -440,7 +440,7 @@ def terminals_of(ctx: ServerContext, thread_id: str) -> list[TerminalView]:
     return [
         TerminalView(
             id=session.id,
-            command=session.command,
+            command=session.shown,
             background=session.background,
             started_at=session.started_at,
             ended=session.ended,
@@ -625,8 +625,8 @@ def _background(
         BackgroundWork(
             kind="command",
             id=session.id,
-            title=session.title or session.command,
-            command=session.command,
+            title=session.title or session.shown,
+            command=session.shown,
             started_at=session.started_at,
         )
         for session in ctx.runtime.terminals.sessions(thread_id)

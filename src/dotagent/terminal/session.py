@@ -87,8 +87,9 @@ def ended_notice(session_id: str, command: str, exit_status: int, seconds: float
 
 
 async def _loggable(command: str) -> str:
-    """``command`` as a log line may hold it (item 690): a secret Dot holds, a key of a known form and the value given
-    to an option that names a secret masked. The secrets are read from the env file, off the event loop."""
+    """``command`` as a log line and the chat's page may hold it (items 690 and 4413): a secret Dot holds, a key of a
+    known form and the value given to an option that names a secret masked. The secrets are read from the env file, off
+    the event loop."""
     return redact_known(command, await asyncio.to_thread(known_secrets, filled=True))
 
 
@@ -109,6 +110,7 @@ class TerminalSession:
         confinement: tuple[str, ...],
         background: bool,
         title: str,
+        shown: str,
         process: asyncio.subprocess.Process,
         master: int,
         follower: int,
@@ -123,8 +125,10 @@ class TerminalSession:
         # Whether the run left it to run on its own (item 229): it is not closed while it runs for being left unread,
         # and its end is told to its chat.
         self.background: bool = background
-        # What the command does in the few words its model gave it (item 4413), for the chat's page; empty for none.
+        # What the command does in the few words its model gave it (item 4413), and the command, as the chat's page may
+        # show them: the secrets Dot holds masked (:func:`_loggable`). The words are empty when it gave none.
         self.title: str = title
+        self.shown: str = shown
         # When it started, for the pages (seconds since the epoch).
         self.started_at: float = time.time()
         self._process: asyncio.subprocess.Process = process
@@ -427,16 +431,18 @@ class Terminals:
         title: str,
         env: dict[str, str],
     ) -> TerminalSession:
+        shown: str = await _loggable(command)
+        words: str = await _loggable(title) if title else ""
         # A helper can open a watch in the same chat while its parent opens a terminal.
         async with self._opening:
             session: TerminalSession = await self._start_session(
-                thread_id, command, confinement, cwd, background, run_id, title, env
+                thread_id, command, confinement, cwd, background, run_id, words, shown, env
             )
         log.info(
             "terminal_opened",
             thread_id=thread_id,
             session=session.id,
-            command=await _loggable(command),
+            command=shown,
             background=background,
         )
         await self._changed(thread_id)
@@ -451,6 +457,7 @@ class Terminals:
         background: bool,
         run_id: str,
         title: str,
+        shown: str,
         env: dict[str, str],
     ) -> TerminalSession:
         if background and self._watcher is None:
@@ -495,7 +502,7 @@ class Terminals:
                 os.close(follower)
         self._opened += 1
         session: TerminalSession = TerminalSession(
-            f"t{self._opened}", command, cwd, confinement, background, title, process, master, follower
+            f"t{self._opened}", command, cwd, confinement, background, title, shown, process, master, follower
         )
         mine[session.id] = session
         self._follows[session.id] = asyncio.create_task(self._follow(thread_id, session))

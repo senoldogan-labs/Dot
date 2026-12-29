@@ -92,8 +92,8 @@ and their step's end makes them the message when it calls nothing, or nothing bu
 Nothing is said that the run is not doing: while it writes a message the line is not there.
 
 A step that waits on something is said on a quiet line of its own in the line's place (item 1909): the terminal's mark,
-“Waiting · pull request #554 is merged” and **Details**, which opens the run inspector. Neither line carries a Stop
-(item 2982, the owner's decision of 2026-12-09: the composer's send is the run's **Stop** while the run works and the
+“Waiting · pull request #554 is merged”, **Details**, which opens what it waits on under the line, and **Stop**, which ends
+the wait and not the run (item 4413). Neither line stops the run (item 2982, the owner's decision of 2026-12-09: the composer's send is the run's **Stop** while the run works and the
 box is empty, and the Send again as soon as there are words, which steer the run; `/stop` stops the run from the box
 too). Once the run is over, **Show all** and **Hide successful** fold its steps under “Worked for 2m 14s”, how long it
 took, pressed to show the steps and again to fold them back (items 1904 and 2662); **Hide all** draws that line only
@@ -1593,7 +1593,7 @@ them sleeps. A command that checks anything is waited on: `sleep 30; test -f out
 2; done`.
 
 **You can end a wait (item 2754).** A wait at work has an X: on its "Waiting for a condition" row with every step shown,
-and on the waiting line under the conversation ("Waiting · …", beside Details). A press
+and **Stop** on the waiting line under the conversation ("Waiting · …", beside Details, item 4413). A press of either
 ends the wait at once, a check's command with it (`POST /api/runs/{id}/wait/end`). The result is a held condition, not a
 failure: "The owner ended the wait: treat the condition as met and go on", with the checks so far, and the run goes on;
 it is not stopped. Only a wait of the daemon's own runs can be ended so: a `dotx run` in a terminal waits on its own.
@@ -1768,10 +1768,10 @@ and the child starts from it instead of reading the same files and running the s
 
 **A wait that is cut (item 4406).** A call of `delegate` or `message_agent` that waits, or of `update_plan` that waits for
 the helpers it handed the plan's steps to, can be cut while its run goes on: it meets its own time limit (one hour for
-`message_agent`, four for the other two), or the program that drives a run of the Claude plan is killed and started again. The helper is not stopped, and a
-plan's step stays in progress until the run marks it. The helper works on in the background, the run is told so in one note ("The call that
-waited was cut, not the work: ..."), and the report comes when the helper ends, as below. A run that ends done without
-having read that note, its call still open, takes the helper with it: its answer does not wait for the part, and nobody
+`message_agent`, four for the other two), or the program that drives a run of the Claude plan is killed and started
+again. The helper is not stopped, and a plan's step stays in progress until the run marks it. The helper works on in
+the background, the run is told so in one note ("The call that waited was cut, not the work: ..."), and the report comes
+when the helper ends, as below. A run that ends done without having read that note, its call still open, takes the helper with it: its answer does not wait for the part, and nobody
 would want the report. A run that is stopped or fails stops its helpers as always, and so does the daemon's own stop.
 With eight helpers already in the background of the chat there is no room, and the helper of the cut call is stopped.
 

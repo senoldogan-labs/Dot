@@ -1,4 +1,6 @@
 {
+  "Hides what it waits for": "Neyi beklediğini gizler",
+  "Shows what it waits for": "Neyi beklediğini gösterir",
   "Waiting on %lld commands": "%lld komut bekleniyor",
   "Waiting on 1 command and 1 check": "1 komut ve 1 kontrol bekleniyor",
   "Waiting on %lld commands and 1 check": "%lld komut ve 1 kontrol bekleniyor",

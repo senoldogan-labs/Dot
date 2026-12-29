@@ -343,6 +343,22 @@ async def test_the_reaper_keeps_running_after_a_terminal_watcher_fails(runtime: 
         await terminals.aclose()
 
 
+async def test_the_page_shows_a_command_and_its_words_with_no_secret(runtime: Runtime) -> None:
+    """Item 4413: the chat's page draws the command now, so a key in it, or in the words its model gave it, is masked
+    there as in the log; the command runs as it was written."""
+    terminals: Terminals = Terminals(4, 60.0, runtime.shell_env)
+    key: str = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"
+    try:
+        session: TerminalSession = await terminals.open(
+            "chat", f"sleep 30; echo {key}", (), workspace_dir(), False, "run_test", f"Try {key}"
+        )
+        assert key in session.command
+        assert key not in session.shown and session.shown.startswith("sleep 30; echo ")
+        assert key not in session.title and session.title.startswith("Try ")
+    finally:
+        await terminals.aclose()
+
+
 async def test_the_end_of_a_command_in_the_background_is_taken_once(runtime: Runtime) -> None:
     """Item 437: the end of a command in the background is handed out once, to the run at work that is told in a note or
     to the run started to tell it, with how long the command ran; a command still running, a session that is no command
