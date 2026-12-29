@@ -16,7 +16,7 @@ Command Line Tools with `xcode-select --install`. Install [Google Chrome](https:
 Dot to use its browser tools.
 
 ```sh
-git clone https://github.com/senoldogann/Dot.git
+git clone https://github.com/senoldogan-labs/Dot.git
 cd Dot
 uv run dotx setup
 pair/install.sh
@@ -29,7 +29,7 @@ pair/install.sh
 
 Dot Next is experimental and is not in the App Store. Install **Dot Next Agent** from TestFlight if you were invited.
 If not, build it with Xcode and your own Apple developer account
-([Install from Xcode](https://github.com/senoldogann/Dot/blob/main/ios/README.md#install-from-xcode), steps 1 to 3,
+([Install from Xcode](https://github.com/senoldogan-labs/Dot/blob/main/ios/README.md#install-from-xcode), steps 1 to 3,
 after you put your own team and app identifiers in `ios/project.yml`).
 
 ## Pair the iPhone

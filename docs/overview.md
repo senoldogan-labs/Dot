@@ -25,9 +25,9 @@ default model (Dot's own work runs on it too) and for the tasks you start, leave
 standby models empty or local, and keep the memory's embeddings on Ollama.
 [What leaves this Mac](safety.md#what-leaves-this-mac) lists everything that goes out.
 
-![A finished task in Dot Next on an iPhone in dark mode](images/phone.png)
+![A chat in Dot Next with three helpers at work](images/screen-helpers-light.webp)
 
-The picture shows a run of Dot's scripted test model, under the name of a real one.
+The screen is real, the chat is made up.
 
 ## Requirements
 
@@ -50,7 +50,7 @@ The picture shows a run of Dot's scripted test model, under the name of a real o
 
 1. Install the tools Dot uses: `brew install uv ripgrep`, [Google Chrome](https://www.google.com/chrome/), and
    Xcode's Command Line Tools (`xcode-select --install`).
-2. Get Dot: `git clone https://github.com/senoldogann/Dot.git`, then `cd Dot`.
+2. Get Dot: `git clone https://github.com/senoldogan-labs/Dot.git`, then `cd Dot`.
 3. Install its packages: `uv sync`.
 4. Set it up: `uv run dotx setup`.
 5. Pair your iPhone: build the Mac's pairing window with `pair/install.sh`. **Dot Pair** shows the code the phone scans
@@ -122,13 +122,13 @@ starts a run too, and its answer comes back in that conversation ([Channels](cha
   uses get what it sends them. See [What leaves this Mac](safety.md#what-leaves-this-mac).
 - **The daemon** listens on this Mac's loopback address alone. Its API needs its token, except for a health check,
   the daemon's proof that it holds the token, and the pairing of a phone. A phone comes in through your own tailnet.
-- **A vulnerability** is reported privately, as [SECURITY.md](https://github.com/senoldogann/Dot/blob/main/SECURITY.md) says.
+- **A vulnerability** is reported privately, as [SECURITY.md](https://github.com/senoldogan-labs/Dot/blob/main/SECURITY.md) says.
 
 ## Integrations
 
-`integrations/` carries ready-made additions. [REA](https://github.com/senoldogann/Dot/blob/main/integrations/rea/README.md) (Reverse Engineer Anything) adds its MCP
+`integrations/` carries ready-made additions. [REA](https://github.com/senoldogan-labs/Dot/blob/main/integrations/rea/README.md) (Reverse Engineer Anything) adds its MCP
 server and workflow skill: a run can inspect a shipped app or binary and explain how a feature works, with the evidence
-and its limits. [replica-skill](https://github.com/senoldogann/Dot/blob/main/integrations/replica-skill/DOT.md) adds eleven skills that turn an app into a recon map,
+and its limits. [replica-skill](https://github.com/senoldogan-labs/Dot/blob/main/integrations/replica-skill/DOT.md) adds eleven skills that turn an app into a recon map,
 a rebuild, a bug hunt and a launch (MIT, by Jake Schincariol).
 
 ## Documentation
@@ -162,16 +162,16 @@ a rebuild, a bug hunt and a launch (MIT, by Jake Schincariol).
 - [Status and known limits](limits.md)
 - [Maturity: what was last proven on the real Mac](maturity.md)
 
-[Development](development.md) says how a change lands, and [CHANGELOG.md](https://github.com/senoldogann/Dot/blob/main/CHANGELOG.md) what changed.
+[Development](development.md) says how a change lands, and [CHANGELOG.md](https://github.com/senoldogan-labs/Dot/blob/main/CHANGELOG.md) what changed.
 
 ## License and security
 
-Dot is released under the MIT License ([LICENSE](https://github.com/senoldogann/Dot/blob/main/LICENSE)). The parts it carries from others keep their own licences,
+Dot is released under the MIT License ([LICENSE](https://github.com/senoldogan-labs/Dot/blob/main/LICENSE)). The parts it carries from others keep their own licences,
 each with its notice under `src/dotagent/server/`: the Inter and Geist Mono fonts (SIL Open Font License,
 `assets/fonts`), the plugins' logos (`assets/icons/plugins/LICENSE`), and, under `assets/licences`, the AI services'
 marks, the theme colours ported from an MIT-licensed project, and the bots' faces, a port of bloub (MIT).
 
-Report a security problem privately, as [SECURITY.md](https://github.com/senoldogann/Dot/blob/main/SECURITY.md) says, not in a public issue. Dependabot raises
+Report a security problem privately, as [SECURITY.md](https://github.com/senoldogan-labs/Dot/blob/main/SECURITY.md) says, not in a public issue. Dependabot raises
 alerts and fixes for dependencies with a known vulnerability, and each week one pull request per kind of dependency
 that brings it up to date (`.github/dependabot.yml`: Python and the CI's actions), which merges by itself once the
 checks pass when it raises no major version. The major versions of croniter and PyObjC are not proposed: a person takes

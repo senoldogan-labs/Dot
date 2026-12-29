@@ -1,6 +1,6 @@
 site_name: Dot
-site_url: https://senoldogann.github.io/Dot/
-repo_url: https://github.com/senoldogann/Dot
+site_url: https://senoldogan-labs.github.io/Dot/
+repo_url: https://github.com/senoldogan-labs/Dot
 edit_uri: edit/main/docs/
 theme:
   name: readthedocs
