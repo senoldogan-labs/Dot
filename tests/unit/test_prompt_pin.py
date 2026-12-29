@@ -298,4 +298,4 @@ def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
     # words, gated the vault lines on their own tools and trimmed the lean text under half of the full one again.
     # Recaptured when item 4377 made scope_add and scope_list one tool, scope, which the security line names, and when
     # item 4419 took out of the full text what the tools say of themselves.
-    assert digest.hexdigest() == "ca35c54b5eeca30066dd7a1343ca64cd71010d4a8876c24e8f6955ef8db9edda"
+    assert digest.hexdigest() == "83b03866351b74b81ef6f51648bba966138bcfa4c48751229592b0d7b66ce713"

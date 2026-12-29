@@ -267,7 +267,7 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
     # The section is all that grouping adds to the prompt.
     assert grouped[:start] + grouped[end + 2 :] == full
     section: list[str] = grouped[start:end].split("\n")
-    assert "Turn a group on with use_tools before you use its tools." in section[1]
+    assert "turn its group on with use_tools;" in section[1]
     assert section[2:] == [
         "- browser: Chrome, for pages that need JavaScript, a log-in or clicking (browser_open, browser_new_tab, "
         "browser_snapshot, browser_find, browser_links, browser_act, browser_captcha, browser_handoff, browser_eval, "
