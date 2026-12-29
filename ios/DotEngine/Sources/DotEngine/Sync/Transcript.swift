@@ -1601,6 +1601,9 @@ private func settledRunItems(
 /// From how many characters words said right before the answer are an answer of their own, not a word on the way.
 private let versionChars: Int = 200
 
+/// How many times as long as the answer words may be and still be a version of it.
+private let versionRatio: Int = 3
+
 /// `rows` of an ended run with the answers it wrote before its last as one line over it (item 4416). A model can answer,
 /// be told to finish, and answer again: Hide all showed every one of them under the other, and Show all hid all but the
 /// last among the steps, so that one chat read as two on two devices. An answer the last one is short beside, a letter
@@ -1618,7 +1621,7 @@ func withEarlierVersions(_ rows: [Built]) -> [Built] {
             out.append(row)
             continue
         }
-        if answer.count * 4 >= text.count {
+        if answer.count * versionRatio >= text.count {
             earlier.append(row)
         } else {
             out.append(Built(item: row.item, category: .version, start: row.start, end: row.end))
