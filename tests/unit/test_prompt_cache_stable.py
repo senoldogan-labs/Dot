@@ -116,7 +116,7 @@ def test_the_prompt_teaches_code_mode_in_the_same_few_lines_whenever_the_run_has
     with_code: str = build_system_prompt(_with_tools("shell", "code_run"))
     without: str = build_system_prompt(_with_tools("shell"))
     assert "# Code\ncode_run runs Python in a sandbox" in with_code and "# Code" not in without
-    for words in ("many calls, a lot of data, a loop or a poll", "at most 5 rows", "For one call"):
+    for words in ("many calls, a lot of data, a loop or a poll", "print a short summary"):
         assert words in with_code
     assert "the same approvals as one of yours" in with_code
     assert build_system_prompt(_with_tools("shell", "code_run")) == with_code

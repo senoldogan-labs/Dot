@@ -432,8 +432,8 @@ use) makes a bot as you would, under your approvals (the `persistence` flag,
 like saving a note: `ask` asks once the run has read untrusted content, `yolo` makes it, though once the run has read
 untrusted content the main model checks the step first and may refuse it, item 525); the bot lasts after the
 run, its record keeps the run that made it. The prompt's Team section
-tells a run with no team that when the work splits into roles (finding sources, writing, checking) or into parts
-that recur, it makes the teammates it needs, each with one job (and every tool unless it names some), and sends them the parts with
+tells a run with no team to make a teammate when you ask for one or a role will be needed again (item 4419), with one
+job (and every tool unless it names some), and to send it work with
 `message_agent` (several at once work in parallel); with a team, it reuses a member before it makes one, never for a
 single step. `delegate` takes a part at once and asks nothing about your bots (item 4406; the rule that a part a bot's
 role fits is that bot's stands in the prompt). `create_agent` takes `agents_considered`, the bots nearest the work and

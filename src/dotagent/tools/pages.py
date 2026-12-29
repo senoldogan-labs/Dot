@@ -34,7 +34,7 @@ PAGE_SUFFIXES: frozenset[str] = frozenset({".html", ".htm", ".xhtml", ".svg"})
 # The bytes a page file may hold before it is read: four for each character a page may have, UTF-8's most.
 _PAGE_MAX_BYTES: int = PAGE_MAX_CHARS * 4
 
-# What the tool says of a page; since item 521 it asks for one that lives: animated, with values on hover.
+# What the tool says of a page (item 521).
 _DESCRIPTION: str = (
     "Show an interactive HTML page (chart, table, diagram, 3D view, mockup, document): one page per question. The "
     "conversation holds a card with its title; a tap opens it full screen. Keep body's own padding; "
