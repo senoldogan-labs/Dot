@@ -567,7 +567,11 @@ struct WorkFoldView: View {
             .haptic(.selection, trigger: open)
             .accessibilityLabel(foldWords(fold, locale: locale))
             .accessibilityValue(open ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
-            .accessibilityHint(open ? String(localized: "Hides the steps", comment: "VoiceOver hint of an open work-log group") : String(localized: "Shows the steps", comment: "VoiceOver hint of a closed work-log group"))
+            .accessibilityHint(
+                fold.versions > 0 ? ""
+                    : open ? String(localized: "Hides the steps", comment: "VoiceOver hint of an open work-log group")
+                    : String(localized: "Shows the steps", comment: "VoiceOver hint of a closed work-log group"))
+            .accessibilityIdentifier(fold.versions > 0 ? "answer.versions" : "work.fold")
             if open {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     ForEach(TranscriptBlock.of(fold.items)) { block in

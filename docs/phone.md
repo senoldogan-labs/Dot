@@ -840,6 +840,11 @@ chat says when no model could write the summary, or when its check found somethi
 While a task works, the chat's ⋯ menu holds **Stop the task** (item 3591), so stopping never means deleting a draft
 first; the draft stays in the box. A Stop the Mac refused, or gave no answer to until Dot Next gave up, is offered
 again (item 4199); one still waiting for the connection stays as asked.
+When a task answered more than once, its last answer stands and the ones before it are one line over it, **2 previous
+versions**, which opens them (item 4416): the same with Show steps off and in every way of showing the steps but Zen, so a
+chat reads the same on every device. Words under 200 characters are no answer of their own and are told as before. Words
+more than three times as long as the answer after them, such as a letter it asks to send, are no version of it and stay
+a message.
 The rest of this paragraph is the chat without developer mode, whose own telling comes below. Hide successful keeps
 failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572): the task keeps what it
 showed while it worked, its words and its answer; Show all and Hide successful fold its steps under that line, drawn

@@ -114,6 +114,9 @@
         case jank = "n2-jank"
         /// A run that wrote its answer and finished with it in slightly other words (item 1996): the answer stands once.
         case restated = "n2-restated"
+        /// A run that answered, was told to finish and answered twice more in other words (item 4416): the last answer
+        /// stands under one line of the two before it.
+        case versions = "n2-versions"
         /// A page in the transcript, loaded from the UI test's loopback server.
         case shownPage = "n2-shown-page"
         /// Three chart cards (line, bar, pie) and a page in one finished run: the chart check and the scroll-cost
@@ -513,7 +516,7 @@
             switch self {
             case .failed, .failedEnds, .runEnds: "failed"
             case .stoppedAsk: "cancelled"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .check, .queueIdle, .editedFile, .recovered, .lines, .notices, .quote, .helpersFree, .background:
+            case .deleted, .restated, .versions, .shownPage, .charts, .products, .postCards, .left, .check, .queueIdle, .editedFile, .recovered, .lines, .notices, .quote, .helpersFree, .background:
                 "done"
             default: "running"
             }
@@ -991,6 +994,18 @@
                 events.append(contentsOf: [
                     #"{"id":29,"run_id":"run_b","ts":\#(b + 44),"kind":"tool_result","data":{"call_id":"b4","ok":true,"text":"ready"}}"#,
                     #"{"id":33,"run_id":"run_b","ts":\#(b + 80),"kind":"run_finished","data":{"status":"done","result":"The build and the checks run in the background. I will tell you when they end."}}"#,
+                ])
+            case .versions:
+                let first: String = "**Tuesday 14:00** suits you best: the afternoon is free until six, and the clinic is ten minutes from the office. Thursday 10:30 is the second choice, but it cuts the design review in two, so you would have to move that first.\\n\\n1. Tuesday 14:00 with Dr. Lind\\n2. Thursday 10:30 with Dr. Aalto"
+                let second: String = "Both slots are still open on the booking page. Tuesday 14:00 leaves the rest of your day as it is. Thursday 10:30 falls in the design review with four other people, so it needs a new time for all of you. I would take Tuesday, and keep Thursday only if Dr. Aalto matters to you."
+                let last: String = "Take **Tuesday 14:00** with Dr. Lind: your afternoon is free, and nothing has to move. Thursday 10:30 would cut the design review."
+                events.append(contentsOf: [
+                    #"{"id":29,"run_id":"run_b","ts":\#(b + 44),"kind":"tool_result","data":{"call_id":"b4","ok":true,"text":"ready"}}"#,
+                    #"{"id":30,"run_id":"run_b","ts":\#(b + 50),"kind":"assistant","data":{"text":"\#(first)","step":5,"tool_calls":[],"finish":"stop"}}"#,
+                    #"{"id":31,"run_id":"run_b","ts":\#(b + 60),"kind":"assistant","data":{"text":"\#(second)","step":6,"tool_calls":["finish"]}}"#,
+                    #"{"id":32,"run_id":"run_b","ts":\#(b + 60),"kind":"tool_call","data":{"call_id":"f1","tool":"finish","args":{"answer":"\#(last)"}}}"#,
+                    #"{"id":33,"run_id":"run_b","ts":\#(b + 61),"kind":"tool_result","data":{"call_id":"f1","ok":true,"text":"done"}}"#,
+                    #"{"id":34,"run_id":"run_b","ts":\#(b + 61),"kind":"run_finished","data":{"status":"done","result":"\#(last)"}}"#,
                 ])
             case .restated:
                 events.append(contentsOf: [

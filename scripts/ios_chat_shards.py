@@ -105,6 +105,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testASwipeOnAMessageQuotesWhileTheEdgeSwipeStillGoesBack",
         "testAVideoAndASoundPlayAndAnotherKindSaysSoInThePhonesLanguage",
         "testAnAnswerTheFinishSaysAgainStandsOnce",
+        "testAnswersBeforeTheLastAreOneLineWhateverTheStepsDo",
         "testChartCardsDrawWhereTheyWereShown",
         "testHoldingAMessageOpensItsReactionsAndMenu",
         "testRecoveredRewindWordsStandInTheComposer",

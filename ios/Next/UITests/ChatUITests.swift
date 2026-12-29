@@ -1760,6 +1760,28 @@ final class ChatUITests: XCTestCase {
         }
     }
 
+    /// Item 4416 (the owner read two paragraphs on the Mac and four on the phone): a run that answered three times shows its
+    /// last answer under one line of the two before it, the same with the steps hidden and shown.
+    func testAnswersBeforeTheLastAreOneLineWhateverTheStepsDo() {
+        for mode in ["hideAll", "showAll"] {
+            let app: XCUIApplication = launch("n2-versions", defaults: ["-toolCallMode", mode, "-showSteps", "YES", "-stepsOverrides", "{}"])
+            let line: XCUIElement = app.buttons["answer.versions"]
+            swipeUntil(4, found: { line.exists }) { app.swipeUp() }
+            XCTAssertTrue(line.waitForExistence(timeout: 15), mode)
+            XCTAssertEqual(line.label, "2 previous versions", mode)
+            let earlier: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "keep Thursday only if Dr. Aalto")).firstMatch
+            XCTAssertFalse(earlier.exists, "\(mode): folded until a tap")
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "nothing has to move")).firstMatch.exists, "\(mode): the last answer")
+            line.tap()
+            XCTAssertTrue(earlier.waitForExistence(timeout: 5), "\(mode): a tap shows them")
+            let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "answer-versions-\(mode)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+    }
+
     /// Item 2018: Dot's first words stand under the owner's message as one of its short messages, with the steps shown and
     /// with Show steps off, while the run has said nothing of its own; item 2573: once it speaks, its words take their
     /// place, so one bubble of Dot's answers the owner's message.

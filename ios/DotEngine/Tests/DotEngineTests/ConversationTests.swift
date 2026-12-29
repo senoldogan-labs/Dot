@@ -103,6 +103,39 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(conversation(of: chat(status: "done", said, pageEvents: nil), pending: [], streaming: true, context: .none).map(\.id), ["u:run_a", "r:run_a"])
     }
 
+    /// Item 4416: a run answered in 4,600 characters, was told to finish, answered again in 3,500 and finished with 1,700.
+    /// One device read three answers, another one. Every mode but Zen shows the last, under one line of those before it.
+    func testTheAnswersBeforeTheLastAreOneLineInEveryMode() {
+        let long: String = String(repeating: "The first answer says it at length. ", count: 40)
+        let again: String = String(repeating: "The second says it in other words. ", count: 30)
+        let last: String = String(repeating: "The last one is short. ", count: 30).trimmingCharacters(in: .whitespaces)
+        let said: [EventRecord] = [step(3, "Let me look.", ["shell"]),
+            event(4, "tool_call", ["call_id": .string("c1"), "tool": .string("shell"), "args": .object(["command": .string("ls")])]),
+            event(5, "tool_result", ["call_id": .string("c1"), "ok": .bool(true), "text": .string("done")]),
+            step(6, long, []), step(7, again, ["finish"])]
+            + finish(8, last, ok: true) + [event(10, "run_finished", ["status": .string("done"), "result": .string(last)])]
+        for mode in ToolCallMode.allCases {
+            let items: [TranscriptItem] = transcript(of: chat(status: "done", said, pageEvents: nil), pending: [], mode: mode, streaming: true, context: .none)
+            let versions: [Int] = items.compactMap { if case .work(let fold) = $0, fold.versions > 0 { fold.items.count } else { nil } }
+            XCTAssertEqual(versions, mode == .zen ? [] : [2], "\(mode)")
+            XCTAssertEqual(items.last?.id, "r:run_a", "\(mode): the last answer ends the turn")
+            XCTAssertFalse(items.contains { if case .answer(_, let text, _, _) = $0 { text.hasPrefix("The first") || text.hasPrefix("The second") } else { false } }, "\(mode)")
+        }
+        // A letter under a word that it is written is no version of that word: it stands, also where the steps fold.
+        let letter: [EventRecord] = [step(3, long, [])] + finish(4, "It is written. Shall I send it?", ok: true)
+            + [event(6, "run_finished", ["status": .string("done"), "result": .string("It is written. Shall I send it?")])]
+        for mode in [ToolCallMode.showAll, .hideSuccessful, .hideAll] {
+            let items: [TranscriptItem] = transcript(of: chat(status: "done", letter, pageEvents: nil), pending: [], mode: mode, streaming: true, context: .none)
+            XCTAssertEqual(items.map(\.id), ["u:run_a", "a:3", "r:run_a"], "\(mode)")
+        }
+        let mail: String = String(repeating: "A line of the mail. ", count: 25)
+        let ask: String = "The mail to the clinic is written, with both times and your number in it. Shall I send it now, or do you want to change something first?"
+        let mailed: [EventRecord] = [step(3, mail, [])] + finish(4, ask, ok: true)
+            + [event(6, "run_finished", ["status": .string("done"), "result": .string(ask)])]
+        let shown: [TranscriptItem] = transcript(of: chat(status: "done", mailed, pageEvents: nil), pending: [], mode: .hideAll, streaming: true, context: .none)
+        XCTAssertEqual(shown.map(\.id), ["u:run_a", "a:3", "r:run_a"], "a short mail stands too")
+    }
+
     private func finish(_ id: Int, _ answer: String, ok: Bool) -> [EventRecord] {
         [
             event(id, "tool_call", ["call_id": .string("f\(id)"), "tool": .string("finish"), "args": .object(["answer": .string(answer), "success": .bool(true)])]),
