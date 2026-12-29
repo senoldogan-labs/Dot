@@ -19,13 +19,14 @@ are masked. None of the reading tools changes anything, and every chat is its ow
 of Dot's may already be shown by the owner."""
 
 import asyncio
+import contextlib
 import secrets
 import time
 from collections.abc import Sequence
 
 from pydantic import Field
 
-from dotagent.core.errors import ToolExecutionError, ToolInputError
+from dotagent.core.errors import NotFoundError, ToolExecutionError, ToolInputError
 from dotagent.core.text import redact_known, truncate_tail, unclosing
 from dotagent.llm.types import Message
 from dotagent.policy.types import ActionInfo
@@ -320,7 +321,10 @@ async def _chat_by_name(store: Store, asked: str, agents: Sequence[AgentRecord])
 async def _chat_by_id(store: Store, asked: str, agents: Sequence[AgentRecord]) -> tuple[str, RunRecord | None]:
     """What the chat ``asked`` is called and its newest run (``None`` before its first): ``asked`` is the chat's id, or
     that of one of its runs (item 902: a helper reads the work it was sent to help, not that agent's newest chat)."""
-    chat: str = (await store.get_run(asked)).thread_id if asked.startswith("run_") else asked
+    chat: str = asked
+    if asked.startswith("run_"):
+        with contextlib.suppress(NotFoundError):
+            chat = (await store.get_run(asked)).thread_id
     if await store.chats_gone([chat]):
         names: list[str] = [DOT_NAME, *(agent.name for agent in agents)]
         more: str = f" and {len(names) - _MOST_NAMED} more, which agents_now lists" if len(names) > _MOST_NAMED else ""

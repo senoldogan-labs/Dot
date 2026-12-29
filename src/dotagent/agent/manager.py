@@ -2430,16 +2430,21 @@ class RunManager:
             return
         try:
             await self._detach(helper, parent, plan_step, False)
-            # One that ended meanwhile reports by itself.
-            if not handle_ended(helper):
-                asking.inbox.put_nowait(works_on_note(helper.run_id, agent, plan_step))
+        except (DotError, sqlite3.Error, OSError) as error:
+            log.error("cut_helper_not_left_at_work", run_id=helper.run_id, parent_run_id=parent.id, error=str(error))
+            # No room in the chat, or the store cannot keep it: the helper was stopped. One kept before what failed
+            # (its page's event) works on, and the run is told as of any.
+            if helper.run_id not in self._detached:
+                return
+        # One that ended meanwhile reports by itself.
+        if handle_ended(helper):
+            return
+        try:
+            asking.inbox.put_nowait(works_on_note(helper.run_id, agent, plan_step))
         except asyncio.QueueShutDown:
             await self._stop_detached(
                 parent.id, [one for one in self._detached.values() if one.helper_run_id == helper.run_id]
             )
-        except (DotError, sqlite3.Error, OSError) as error:
-            # No room in the chat, or the store cannot keep it: the helper was stopped (:meth:`_detach`).
-            log.error("cut_helper_not_left_at_work", run_id=helper.run_id, parent_run_id=parent.id, error=str(error))
 
     async def _stop_and_wait(self, helper: RunHandle) -> None:
         """Stop ``helper`` unless it has ended, and wait until its end is stored."""
@@ -2515,6 +2520,8 @@ class RunManager:
             step=plan_step,
             since=time.time(),
         )
+        # Before anything awaits, so that calls let go together each find the room the others took.
+        self._detached[helper.run_id] = entry
         await uncancelled(self._keep_followed(helper, entry))
         await self._runtime.bus.emit(
             parent.id,
@@ -3439,6 +3446,7 @@ class RunManager:
                 "your answer, which the lead reads",
                 {"run_id": from_run_id, "agent": names},
             )
+        writer: str = (await store.get_agent(sender.agent_id)).name
         refusal: str | None = self._peers.refusal(from_run_id, to_agent_id, target.id)
         if refusal is not None:
             raise RunConflict(refusal, {"run_id": from_run_id, "agent": names})
@@ -3449,10 +3457,10 @@ class RunManager:
                 "first: put what it needs in your answer, which the lead reads",
                 {"run_id": from_run_id, "agent": names},
             )
-        writer: str = (await store.get_agent(sender.agent_id)).name
         tainted: bool = (held := self._handles.get(from_run_id)) is not None and held.gate.tainted
-        await self.peer_note(from_run_id, target.id, message_note(writer, text), tainted)
+        # Counted before the note goes, so that notes sent together keep the limit.
         self._peers.sent(from_run_id, to_agent_id, target.id)
+        await self.peer_note(from_run_id, target.id, message_note(writer, text), tainted)
         log.info("agent_told", run_id=from_run_id, to_run_id=target.id, chat_id=member[0])
 
     async def tell_part(self, from_run_id: str, to_run_id: str, text: str) -> bool:
@@ -3480,11 +3488,11 @@ class RunManager:
                 "first: wait for its reply, which comes as a note, and send the rest as its next part",
                 {"run_id": to_run_id},
             )
+        self._peers.took(to_run_id)
         try:
             await self.peer_note(from_run_id, to_run_id, lead_note(text), lead.gate.tainted)
         except RunConflict:
             return False
-        self._peers.took(to_run_id)
         log.info("agent_told_by_lead", run_id=from_run_id, to_run_id=to_run_id)
         return True
 
@@ -3507,11 +3515,9 @@ class RunManager:
                 continue
             if _asks_less(reader.gate.approval_mode_now(), asked):
                 continue
-            try:
-                await self.peer_note(run.id, other.id, note, tainted)
-            except RunConflict:
-                continue
             self._peers.took(other.id)
+            with contextlib.suppress(RunConflict):
+                await self.peer_note(run.id, other.id, note, tainted)
 
     async def _after_recorded_end(self, run: RunRecord, status: RunStatus, result: str) -> None:
         """What a run's recorded end leaves to do: its trace of notes (:meth:`_trace_notes`) and, for an agent of a

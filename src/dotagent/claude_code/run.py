@@ -259,6 +259,7 @@ from dotagent.tools.groups import CORE_GROUP, group_of
 from dotagent.tools.meta import (
     FINISH_TOOL,
     NOTIFY_TOOL,
+    UPDATE_PLAN_TOOL,
     FinishArgs,
 )
 from dotagent.tools.registry import ToolRegistry, tools_for_mode
@@ -802,8 +803,8 @@ class _Record:
         self.ledger = with_actions(self.ledger, [(outcome.call, not result.is_error, result.text)])
 
 
-# The calls that wait for a helper as long as it works.
-_HANDS_OVER: frozenset[str] = frozenset({DELEGATE_TOOL, MESSAGE_AGENT_TOOL})
+# The calls that wait for a helper as long as it works; ``update_plan`` waits for those it hands the plan's steps to.
+_HANDS_OVER: frozenset[str] = frozenset({DELEGATE_TOOL, MESSAGE_AGENT_TOOL, UPDATE_PLAN_TOOL})
 
 
 async def _outcome_of(quiet: _Quiet, run: _OutcomeRunner, call: ToolCall) -> ToolOutcome:

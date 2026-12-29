@@ -173,6 +173,9 @@ async def test_an_agent_sees_the_others_and_reads_one_s_chat_tainted_as_that_cha
     assert not back.untrusted and "<agent_chat" not in back.text and "owner: Write the notes of 2.1" in back.text
 
     # A wrong name is answered with the names there are (item 4408): "no agent has that name" alone left a run guessing.
+    for unknown in ("Nobody", "run_nobody"):
+        with pytest.raises(ToolInputError, match=r"^no chat has that id and no agent that name"):
+            await _call(runtime, mine, writer.id, READ_CHAT_TOOL, {"chat": unknown})
     with pytest.raises(ToolInputError) as wrong:
         await _call(runtime, mine, writer.id, READ_CHAT_TOOL, {"chat": "Nobody"})
     assert wrong.value.message == (

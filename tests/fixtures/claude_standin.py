@@ -58,7 +58,8 @@ first message on its input, and answers as the message says:
 - ``die after sending``: the same call, which returns, then a step that says it went, then a SIGKILL: the model had
   read the result of the call, so nothing of it is in flight (item 1581: that is continued);
 - ``die after handing over``: a call of ``delegate`` that waits for its helper, and a SIGKILL while it does (item 4406);
-  the program that goes on also reads the note that the helper works on before it finishes;
+  the program that goes on also reads the note that the helper works on before it finishes; ``die after handing over a
+  plan``: the same with a call of ``update_plan`` whose two steps go to helpers;
 - ``die with a message waiting``: a call of ``shell`` that sleeps 2 s, then a SIGKILL before the program reads its
   input again, so that a message sent meanwhile is never taken in (item 1581: the next program is sent it again);
 - ``my old session is gone``, started with ``--resume`` of a session that is no ``die`` goal's: what Claude Code says
@@ -370,6 +371,13 @@ def _read_message() -> str | None:
     return json.dumps(message["content"])
 
 
+def _notes_of(said: str) -> list[str]:
+    """What the notes on the helpers left at work hold, one for each helper."""
+    if "handing over" not in said:
+        return []
+    return ["Plan step 1 stays", "Plan step 2 stays"] if "over a plan" in said else ["works on"]
+
+
 def _starts_of(session: str) -> int:
     """How many programs of the session were started, this one included."""
     lines: list[str] = (RECORD / "starts.log").read_text(encoding="utf-8").splitlines()
@@ -472,6 +480,10 @@ async def _work(
     if plan is not None and plan.get("silent_first"):
         os.kill(os.getpid(), signal.SIGKILL)
     if plan is not None and plan["after_cut"]:
+        if plan.get("planned"):
+            # A run ends done only with no step of its plan open.
+            _step([("text", "The plan waits."), ("tool_use", f"mcp__{door}__update_plan")], "tool_use")
+            await client.call_tool("update_plan", {"steps": [{"text": part, "status": "skipped"} for part in "ab"]})
         _go_on(plan, said, resumed is not None)
         return
     growing: re.Match[str] | None = re.search(r"Grow a session from (\d+) tokens by (\d+) a step, (\d+) steps", said)
@@ -504,8 +516,15 @@ async def _work(
         _step([("text", "It went.")], "end_turn")
         os.kill(os.getpid(), signal.SIGKILL)
     if "die after handing over" in said:
-        _step([("text", "Handing it over."), ("tool_use", f"mcp__{door}__delegate")], "tool_use")
+        handing: str = "update_plan" if "over a plan" in said else "delegate"
+        _step([("text", "Handing it over."), ("tool_use", f"mcp__{door}__{handing}")], "tool_use")
         threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGKILL)).start()
+        if "over a plan" in said:
+            steps = [
+                {"text": part, "status": "pending", "brief": f"{part}. Do it: finish then check."} for part in "ab"
+            ]
+            await client.call_tool("update_plan", {"steps": steps})
+            return
         await client.call_tool("delegate", {"goal": "The long part. Do it: finish then check."})
         return
     if "die while sending" in said:
@@ -736,7 +755,8 @@ def _plan_of(record: Path, said: str, resumed: str | None) -> dict[str, object] 
         "how": _how_of(said),
         # ``twice``: the note about the cut is taken in late, so that what the owner sent after it is sent first.
         "slow_taken": " twice" in said,
-        "until": ["was cut off at", *(["works on"] if "handing over" in said else [])],
+        "planned": "over a plan" in said,
+        "until": ["was cut off at", *_notes_of(said)],
     }
     (record / f"plan-{SESSION}.json").write_text(json.dumps(plan), encoding="utf-8")
     return {**plan, "after_cut": False}

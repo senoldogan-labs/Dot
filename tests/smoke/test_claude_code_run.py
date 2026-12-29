@@ -1595,23 +1595,26 @@ async def test_a_call_that_may_have_sent_something_for_the_owner_is_not_continue
     assert "outward action was in flight (shell)" in str(context["not_continued"])
 
 
+@pytest.mark.parametrize(("goal", "count"), [("handing over.", 1), ("handing over a plan.", 2)])
 async def test_a_program_cut_while_it_waits_for_a_helper_leaves_the_helper_at_work(
-    room: Room, ends: EndedTogether, monkeypatch: pytest.MonkeyPatch
+    room: Room, ends: EndedTogether, monkeypatch: pytest.MonkeyPatch, goal: str, count: int
 ) -> None:
-    """Item 4406: three helpers with 6,145 s of work between them were stopped in the second the program of the run that
-    waited for them was killed from outside, and that run went on two seconds later without them."""
+    """Item 4406, for a call of ``delegate`` and for a plan whose steps go to helpers at once: three helpers with
+    6,145 s of work between them were stopped in the second the program of the run that waited for them was killed from
+    outside, and that run went on two seconds later without them."""
     await _continuing(room, monkeypatch, 2)
     _forget_starts(room)
     async with _shell_runs(room, _UNTIL_GO):
-        ended: RunRecord = await _finished(room, await _start(room, "Please die after handing over."))
+        ended: RunRecord = await _finished(room, await _start(room, f"Please die after {goal}"))
         assert ended.status == "done" and ended.result == "Continued.", ended.result
         assert len(await _continued_events(room, ended.id)) == 1
-        (helper,) = await room.runtime.store.list_child_runs(ended.id)
-        assert helper.status in WORKING_STATUSES, (helper.status, helper.result)
+        helpers: list[RunRecord] = await room.runtime.store.list_child_runs(ended.id)
+        assert [helper.status in WORKING_STATUSES for helper in helpers] == [True] * count
         told: list[Message] = await room.runtime.store.load_messages(ended.thread_id, 0)
-        assert sum(f"(run {helper.id}) was not stopped and works on" in one.content for one in told) == 1
-        # Its report is not what is tried here: the owner's Stop of the chat ends the helper the run left at work.
-        assert await room.manager.stop_chat(ended.thread_id) == [helper.id]
+        for helper in helpers:
+            assert sum(f"(run {helper.id}) was not stopped and works on" in one.content for one in told) == 1
+        # Their reports are not what is tried here: the owner's Stop of the chat ends the helpers the run left at work.
+        assert sorted(await room.manager.stop_chat(ended.thread_id)) == sorted(helper.id for helper in helpers)
 
 
 async def test_a_call_whose_result_the_model_read_does_not_stop_the_continuation(
