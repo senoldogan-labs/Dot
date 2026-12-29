@@ -12,6 +12,7 @@ from typing import Literal
 
 import pytest
 
+from dotagent.agent.attachments import StoredAttachment, store_attachment
 from dotagent.agent.manager import RunManager
 from dotagent.agent.parking import KEPT_SEND_KEY
 from dotagent.config import AppConfig, load_default_config
@@ -232,6 +233,24 @@ async def test_a_stop_of_the_run_an_answer_waits_behind_starts_no_other(kind: Ca
         # An answer given after the Stop goes on.
         await manager.decide(card.id, True, "ui", "Green", None)
         assert len(await _runs(runtime, run)) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_stop_while_an_answer_with_files_waits_for_another_answer_starts_nothing() -> None:
+    async with _session(1) as (runtime, manager, _):
+        run: RunRecord = await _ended_run(runtime)
+        card: ApprovalRecord = await _card(runtime, run, "question")
+        file: StoredAttachment = store_attachment(runtime.workspace, "colour.txt", "text/plain", b"Green")
+        async with manager._answering:
+            answer: asyncio.Task[ApprovalRecord] = asyncio.create_task(
+                manager.answer_with_files(card.id, "ui", "This one", (file,))
+            )
+            await asyncio.sleep(0)
+            await manager.stop_chat(run.thread_id)
+        with pytest.raises(StartStopped):
+            await answer
+        assert [found.id for found in await _runs(runtime, run)] == [run.id]
+        assert (await runtime.store.get_approval(card.id)).status == "left"
 
 
 @pytest.mark.asyncio

@@ -190,8 +190,14 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
 
     public var isMessage: Bool { kind != nil }
 
-    /// Whether the Mac cannot have the message: nothing but its files has left the phone.
-    var isStillHere: Bool { isMessage && !(keyLeft ?? (attempts > 0)) }
+    /// An answer with files (item 4423), which starts or goes on with work as a message does.
+    var isAnswer: Bool {
+        if case .answer = action { return true }
+        return false
+    }
+
+    /// Whether the Mac cannot have the message or the answer: nothing but its files has left the phone.
+    var isStillHere: Bool { (isMessage || isAnswer) && !(keyLeft ?? (attempts > 0)) }
 
     /// Whether it makes a message of the Mac's queue start or reach the work.
     var startsQueued: Bool {

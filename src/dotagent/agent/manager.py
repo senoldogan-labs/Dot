@@ -24,6 +24,7 @@ from dotagent.agent.attachments import (
     StoredAttachment,
     UserInput,
     load_attachments,
+    message_with_attachments,
     steer_event,
 )
 from dotagent.agent.bounds import bounded_tools
@@ -5034,7 +5035,7 @@ class RunManager:
                         {"message_id": message_id, "thread_id": taken.thread_id, "approval_id": question.id},
                     )
                 try:
-                    await self._hand_answer(handle, question, asked, taken)
+                    await self._hand_answer(handle, question, asked, taken, files)
                 except asyncio.QueueShutDown as exc:
                     raise RunConflict("the run is not active", {"run_id": handle.run_id}) from exc
             elif taken.follow_up is None:
@@ -5195,12 +5196,14 @@ class RunManager:
             entered: StopMarks = self._entered_marks()
             return await uncancelled(self._decide_left(entered, record, approve, source, note, proof, ()))
 
+    @_enters
     async def answer_with_files(
         self, approval_id: str, source: str, note: str, files: tuple[StoredAttachment, ...]
     ) -> ApprovalRecord:
         """Answer a question with ``note`` and the ``files`` that go with it (item 4423). To a question a run left they
         go wherever its answer goes (:meth:`decide`); a run that waits on its question gets the answer from its call and
-        reads the files before its next step. A run of another process cannot be handed them, so it is refused."""
+        reads the files before its next step, and one that ends before it does keeps them in its thread. A run of
+        another process cannot be handed them, so it is refused."""
         async with self._answering:
             record: ApprovalRecord = await self._runtime.store.get_approval(approval_id)
             if record.tool != ASK_USER_TOOL or record.kept_until is not None:
@@ -5217,11 +5220,13 @@ class RunManager:
                     {"approval_id": approval_id, "run_id": record.run_id},
                 )
             answered: ApprovalRecord = await self._runtime.approvals.resolve(approval_id, True, source, note, None)
+            sent: UserInput = _answer_files_input(answered, files, source)
             try:
-                waiting.inbox.put_nowait(_answer_files_input(answered, files, source))
+                waiting.inbox.put_nowait(sent)
             except asyncio.QueueShutDown:
-                # Stopped as the answer came: it reads neither, and the files stay in the workspace.
-                log.warning("answer_files_not_read", approval_id=approval_id, run_id=record.run_id)
+                # Stopped as the answer came: the chat's next run reads them, as it does what an ended run left unread.
+                run: RunRecord = await self._runtime.store.get_run(record.run_id)
+                await uncancelled(self._keep_in_thread(run, sent, await self._ended_tainted(run.id)))
             return answered
 
     async def _decide_left(
@@ -6846,18 +6851,23 @@ class RunManager:
         return await load_attachments(self._runtime.workspace, message.attachments)
 
     async def _hand_answer(
-        self, handle: RunHandle, card: ApprovalRecord, asked: RunRecord, message: QueuedMessage
+        self,
+        handle: RunHandle,
+        card: ApprovalRecord,
+        asked: RunRecord,
+        message: QueuedMessage,
+        files: tuple[StoredAttachment, ...],
     ) -> None:
         """Give the run at work ``handle``, which takes the answers of ``asked`` (:meth:`_takes_answers_of`), the
-        owner's answer ``message`` to ``card`` that waited in the queue: as the answer to a question of ``asked`` (item
-        2280), or as Dot's words of a step kept for them (:meth:`_hand_kept`), each with what it does to trust when it
-        is given to the run at work at once. Raises :class:`asyncio.QueueShutDown` when the run reads nothing more."""
+        owner's answer ``message`` to ``card`` that waited in the queue, with its ``files``: as the answer to a question
+        of ``asked`` (item 2280), or as Dot's words of a step kept for them (:meth:`_hand_kept`), each with what it does
+        to trust when it is given to the run at work at once. Raises :class:`asyncio.QueueShutDown` when the run reads
+        nothing more."""
         if card.severity == SECRET_SEVERITY and card.status == "approved":
             await self._hand_secret(handle, card, message.source)
         elif card.kept_until is not None:
             self._hand_kept(handle, card, message.text, message.source, await self._ended_tainted(asked.id))
         else:
-            files: tuple[StoredAttachment, ...] = await self._answer_files(message)
             tainted: bool = await self._ended_tainted(asked.id)
             handle.inbox.put_nowait(_answer_input(card, asked, message.text, message.source, tainted, files))
 
@@ -6877,13 +6887,15 @@ class RunManager:
             if (await self._asker_of(card)).id != asked.id:
                 continue
             try:
+                # The files first: an answer whose files cannot be read stays in the queue.
+                files: tuple[StoredAttachment, ...] = await self._answer_files(message)
                 taken: QueuedMessage = await store.take_queued(message.id)
             except (RunConflict, NotFoundError) as exc:
                 # Started, edited or taken out by another hand meanwhile: it is not this run's to take.
                 log.info("queued_answer_not_handed", run_id=run.id, message_id=message.id, error=exc.message)
                 continue
             try:
-                await self._hand_answer(handle, card, asked, taken)
+                await self._hand_answer(handle, card, asked, taken, files)
             except asyncio.QueueShutDown:
                 await store.put_back_queued(taken)
                 return
@@ -9392,9 +9404,17 @@ class RunManager:
     async def _keep_in_thread(self, run: RunRecord, sent: UserInput, tainted: bool) -> None:
         """Keep what reached ``run`` too late in its thread, as a message the chat's next run reads, and tell the pages
         of the steer (item 482). Each step has its own try (item 2737): an event the store refuses is logged, and the
-        message is in the thread all the same, as the next one is kept."""
+        message is in the thread all the same, as the next one is kept. Its files are in it (item 4423), pictures as
+        they are: no model is asked here to describe them, and a run whose model sees none leaves them out. Files that
+        cannot be read are logged, and the words are kept without them."""
+        kept: Message
         try:
-            await self._runtime.store.append_messages(run.thread_id, [user_message(sent.text, ())])
+            kept = await message_with_attachments(self._runtime, run.thread_id, run.id, sent.text, sent.files, True)
+        except (DotError, OSError):
+            log.exception("late_files_not_kept", run_id=run.id, approval_id=sent.question_id)
+            kept = user_message(sent.text, ())
+        try:
+            await self._runtime.store.append_messages(run.thread_id, [kept])
         except DotError:
             _log_late_message_not_kept(run, sent)
             return

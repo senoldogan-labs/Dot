@@ -1348,6 +1348,23 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(daemon.count("POST", "/api/threads/thr_2/queue/resume"), 1)
     }
 
+    /// Item 4423: sent after the Stop, the answer would go on with the work the owner just ended.
+    func testAnAnswerWhoseFilesWereStillGoingWhenItsChatWasStoppedIsNotSent() async throws {
+        daemon.parkRequests(endingIn: ["/api/attachments/stream"])
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let outcomes: Collected = await collect(outbox)
+        let photo: OutgoingAttachment = OutgoingAttachment(name: "Label.jpg", mediaType: "image/jpeg", data: Data([0xFF, 0xD8, 0xFF]))
+        try await outbox.enqueue(
+            .answer(approval: "apr_ok", run: "run_1", thread: "thr_1", note: "This port", images: [], uploaded: []), id: newMessageKey(), attachments: [photo])
+        try await parked(1)
+        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await items(outbox, "the Stop left and took the answer") { $0.isEmpty }
+        daemon.releaseParked()
+        try await outcomes.wait { $0.contains { if case .refused(_, .heldByStop) = $0 { true } else { false } } }
+        XCTAssertEqual(daemon.count("POST", "/api/approvals/apr_ok/decision"), 0)
+        XCTAssertEqual(daemon.count("POST", "/cancel"), 1)
+    }
+
     func testAMessageWhoseUploadFailedBeforeTheStopIsHeldTooAlsoAfterTheAppWasGone() async throws {
         daemon.failNext("/api/attachments/stream", status: 503, body: "{}")
         let first: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })

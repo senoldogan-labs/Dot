@@ -3,9 +3,12 @@ waits, the one at work, the one that goes on after it ended and the one the queu
 files hold them. No network and no model service is used."""
 
 import asyncio
+import io
+from collections.abc import Awaitable
 
 import pytest
 import pytest_asyncio
+from PIL import Image
 from test_chat_lanes import _emptied, _Model, _served, _until
 from test_chat_lanes import _ended as _lane_ended
 from test_chat_lanes import _start as _start_lane
@@ -25,6 +28,7 @@ from test_left_questions import (
     _start,
 )
 
+from dotagent.agent import loop
 from dotagent.agent.approvals import QUESTION_LEFT_EVENT
 from dotagent.agent.attachments import StoredAttachment, store_attachment
 from dotagent.config import load_default_config
@@ -34,6 +38,7 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.events import Subscription
 from dotagent.llm.router import parse_model_ref
+from dotagent.llm.types import Message, ModelReply
 from dotagent.runtime import Runtime
 from dotagent.server import UI_SOURCE
 from dotagent.server.gallery import Gallery
@@ -104,6 +109,62 @@ async def test_a_run_at_work_reads_them_with_the_answer(login_env: dict[str, str
         assert (await _ended(manager, run)).status == "done"
         (read,) = await _read_by(runtime, run)
         assert read.startswith(CARRIED)
+
+
+async def test_a_run_stopped_before_it_read_them_keeps_them_in_its_thread(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model: _HeldModel = _HeldModel([ASK, DONE], held=2)
+    heard: asyncio.Event = asyncio.Event()
+    real_step = loop._complete_unless_steered
+
+    async def hold_unread(inbox: loop.RunInbox, call: Awaitable[ModelReply]) -> ModelReply | None:
+        reply: ModelReply | None = await real_step(inbox, call)
+        if reply is None:
+            heard.set()
+            await asyncio.Event().wait()
+        return reply
+
+    monkeypatch.setattr(loop, "_complete_unless_steered", hold_unread)
+    drawn: io.BytesIO = io.BytesIO()
+    Image.new("RGB", (8, 8), "teal").save(drawn, "PNG")
+    async with _session(login_env, model) as (runtime, manager):
+        async with runtime.bus.subscribe(None) as subscription:
+            run: RunRecord = await _start(manager, UI_SOURCE, "yolo")
+            left: str = await _question(subscription, QUESTION_LEFT_EVENT)
+        await model.entered.wait()
+        photo: StoredAttachment = await asyncio.to_thread(
+            store_attachment, runtime.workspace, "label.png", "image/png", drawn.getvalue()
+        )
+        await manager.answer_with_files(left, UI_SOURCE, ANSWER, (*await _label(runtime), photo))
+        async with asyncio.timeout(10):
+            await heard.wait()
+        manager.cancel(run.id)
+        assert (await _ended(manager, run)).status == "cancelled"
+        kept: Message = (await runtime.store.load_messages(run.thread_id, 1))[-1]
+        assert kept.role == "user" and kept.content.startswith(CARRIED)
+        assert WORDS in kept.content and len(kept.images) == 1
+
+
+async def test_a_run_that_waits_and_is_stopped_as_the_answer_comes_keeps_them_in_its_thread(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model: ScriptedProvider = ScriptedProvider(_PROVIDER, [ASK_WAITING, DONE])
+    async with _session(login_env, model) as (runtime, manager):
+        async with runtime.bus.subscribe(None) as subscription:
+            run: RunRecord = await _start(manager, UI_SOURCE, "ask")
+            asked: str = await _question(subscription, "approval_requested")
+        real_resolve = runtime.approvals.resolve
+
+        async def resolve_and_end(*args: object) -> ApprovalRecord:
+            answered: ApprovalRecord = await real_resolve(*args)  # type: ignore[arg-type]
+            manager._handles[run.id].inbox.shutdown()
+            return answered
+
+        monkeypatch.setattr(runtime.approvals, "resolve", resolve_and_end)
+        await manager.answer_with_files(asked, UI_SOURCE, ANSWER, await _label(runtime))
+        await _ended(manager, run)
+        assert len(await _read_by(runtime, run)) == 1
 
 
 async def test_the_run_that_goes_on_after_the_one_that_asked_opens_with_them(login_env: dict[str, str]) -> None:

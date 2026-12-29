@@ -279,14 +279,15 @@ public actor Outbox {
 
     /// The Mac holds what waits in a chat when it is stopped; a message still on the phone would arrive after the Stop
     /// and start work the owner just ended, and so would a word to the queue made before it (send now, go on). One whose
-    /// key may be at the Mac already is the Mac's to hold, which the Stop names to it (`onTheWay`).
+    /// key may be at the Mac already is the Mac's to hold, which the Stop names to it (`onTheWay`). So would an answer
+    /// with files (item 4423), also one that waits to be sent again: its card, when still open, takes another.
     private func holdBehindStop(_ stop: OutboxItem) {
         switch stop.action {
         case .stop, .stopChat: break
         default: return
         }
         let unsent: [OutboxItem] = items.filter {
-            $0.thread == stop.thread && ($0.isStillHere ? $0.phase != .failed : $0.startsQueued && $0.phase == .waiting)
+            $0.thread == stop.thread && ($0.isStillHere ? $0.phase != .failed : ($0.startsQueued || $0.isAnswer) && $0.phase == .waiting)
         }
         for item in unsent {
             if activeUpload?.item == item.id { activeUpload?.task.cancel() }
