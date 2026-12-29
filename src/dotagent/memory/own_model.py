@@ -20,8 +20,10 @@ import json
 import os
 import platform
 import sys
-from collections.abc import Sequence
+import tempfile
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
+from typing import IO
 
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -77,6 +79,8 @@ BATCH: int = 4
 # it is told not to.
 _NO_NETWORK: tuple[str, ...] = ("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)")
 _ENVIRONMENT: dict[str, str] = {"PATH": "/usr/bin:/bin", "ORT_DISABLE_TELEMETRY": "1"}
+_COMPLAINT_LINES: int = 3
+_COMPLAINT_CHARS: int = 300
 _LINE_BYTES: int = 4 * 1024 * 1024
 _FETCH_TIMEOUT: httpx.Timeout = httpx.Timeout(60.0, connect=15.0)
 _PIECE_BYTES: int = 1024 * 1024
@@ -150,9 +154,12 @@ async def fetch_own_model(folder: Path, url: str) -> None:
         ) from error
 
 
-async def keep_own_model(folder: Path, stopping: asyncio.Event) -> bool:
-    """Fetch the model unless it is there, again an hour after a failure, until ``stopping`` is set. Whether it was
-    fetched now."""
+async def keep_own_model(
+    folder: Path, stopping: asyncio.Event, tell: Callable[[ProviderError], Awaitable[None]]
+) -> bool:
+    """Fetch the model unless it is there, again an hour after a failure, until ``stopping`` is set. The first failure
+    is given to ``tell``. Whether it was fetched now."""
+    told: bool = False
     if files_ready(folder) or not runs_here():
         return False
     url: str = source_url()
@@ -162,6 +169,9 @@ async def keep_own_model(folder: Path, stopping: asyncio.Event) -> bool:
             await fetch_own_model(folder, url)
         except ProviderError as error:
             log.warning("memory_model_not_fetched", error=error.message, context=error.context)
+            if not told:
+                told = True
+                await tell(error)
         else:
             log.info("memory_model_fetched")
             return True
@@ -203,6 +213,8 @@ class OwnEmbedder:
         self._asked: int = 0
         self._starting: asyncio.Task[None] | None = None
         self._resting: asyncio.TimerHandle | None = None
+        # What the process says of its own trouble: a file, which never fills up and holds it back as a pipe would.
+        self._complaints: IO[bytes] | None = None
 
     @property
     def model(self) -> str:
@@ -231,7 +243,7 @@ class OwnEmbedder:
             except (TimeoutError, OSError, ValueError) as error:
                 await self._end()
                 raise ProviderTransportError(
-                    "the memory's model did not answer", {**context, "error": f"{type(error).__name__}: {error}"[:300]}
+                    "the memory's model did not answer", {**context, "error": f"{type(error).__name__}: {error}"[:500]}
                 ) from error
             except asyncio.CancelledError:
                 # Who asked gave up (a run's start waits for its notes only so long): the process goes on, and its
@@ -255,7 +267,15 @@ class OwnEmbedder:
                 raise ValueError("a line that is no answer") from error
             if answer.id == asked:
                 return answer
-        raise ConnectionError(f"its process ended ({await process.wait()})")
+        raise ConnectionError(f"its process ended ({await process.wait()}): {await asyncio.to_thread(self._complaint)}")
+
+    def _complaint(self) -> str:
+        """The last the process wrote to its standard error: what it failed on."""
+        if self._complaints is None:
+            return ""
+        self._complaints.seek(0)
+        lines: list[str] = self._complaints.read().decode("utf-8", errors="replace").strip().splitlines()
+        return " ".join(lines[-_COMPLAINT_LINES:])[-_COMPLAINT_CHARS:]
 
     async def _running(self) -> asyncio.subprocess.Process:
         if self._process is None or self._process.returncode is not None:
@@ -267,6 +287,7 @@ class OwnEmbedder:
         return self._process
 
     async def _start(self) -> None:
+        self._complaints = await asyncio.to_thread(tempfile.TemporaryFile)
         self._process = await asyncio.create_subprocess_exec(
             *_NO_NETWORK,
             sys.executable,
@@ -277,7 +298,7 @@ class OwnEmbedder:
             str(self._folder / VOCABULARY.name),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=self._complaints,
             cwd="/",
             env=_ENVIRONMENT,
             limit=_LINE_BYTES,

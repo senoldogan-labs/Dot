@@ -29,7 +29,7 @@ for line in sys.stdin:
     asked = json.loads(line)
     texts = asked["texts"]
     if "die" in texts:
-        sys.exit(3)
+        sys.exit("the model file is broken")
     if "wait" in texts:
         time.sleep(0.4)
     if "bad" in texts:
@@ -114,13 +114,18 @@ async def test_the_daemon_fetches_unless_no_address_is_named_or_it_is_there(
     url, _, asked = served
     stopping: asyncio.Event = asyncio.Event()
     monkeypatch.setenv("DOT_MEMORY_MODEL_URL", "")
-    assert not await keep_own_model(tmp_path, stopping) and not asked
+    told: list[ProviderError] = []
+
+    async def tell(error: ProviderError) -> None:
+        told.append(error)
+
+    assert not await keep_own_model(tmp_path, stopping, tell) and not asked
     monkeypatch.setenv("DOT_MEMORY_MODEL_URL", f"{url}/")
-    assert await keep_own_model(tmp_path, stopping) and files_ready(tmp_path)
-    assert not await keep_own_model(tmp_path, stopping) and asked == list(_BODIES)
+    assert await keep_own_model(tmp_path, stopping, tell) and files_ready(tmp_path)
+    assert not await keep_own_model(tmp_path, stopping, tell) and asked == list(_BODIES) and not told
 
 
-async def test_a_failed_fetch_is_tried_again_until_the_daemon_stops(
+async def test_a_failed_fetch_is_told_once_and_tried_again_until_the_daemon_stops(
     tmp_path: Path, served: tuple[str, dict[str, bytes], list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     url, bodies, asked = served
@@ -128,12 +133,18 @@ async def test_a_failed_fetch_is_tried_again_until_the_daemon_stops(
     monkeypatch.setattr(own_model, "RETRY_AFTER_S", 0.02)
     bodies.clear()
     stopping: asyncio.Event = asyncio.Event()
-    keeping: asyncio.Task[bool] = asyncio.create_task(keep_own_model(tmp_path, stopping))
+    told: list[ProviderError] = []
+
+    async def tell(error: ProviderError) -> None:
+        told.append(error)
+
+    keeping: asyncio.Task[bool] = asyncio.create_task(keep_own_model(tmp_path, stopping, tell))
     async with asyncio.timeout(10):
         while len(asked) < 3:  # noqa: ASYNC110 - the server's thread counts them
             await asyncio.sleep(0.01)
         stopping.set()
         assert not await keeping
+    assert len(told) == 1 and "404" in str(told[0].context["error"])
 
 
 @pytest.fixture
@@ -182,8 +193,9 @@ async def test_one_who_gives_up_leaves_the_next_its_own_answer(embedder: OwnEmbe
 
 
 async def test_a_process_that_ends_is_an_error_and_the_next_text_starts_another(embedder: OwnEmbedder) -> None:
-    with pytest.raises(ProviderTransportError):
+    with pytest.raises(ProviderTransportError) as failed:
         await embedder.embed(["die"])
+    assert "the model file is broken" in str(failed.value.context["error"])
     assert _lengths(await embedder.embed(["four"])) == [4]
 
 

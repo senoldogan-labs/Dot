@@ -31,6 +31,20 @@ def degraded_text(model: str, error: ProviderError) -> str:
     )
 
 
+async def tell_not_fetched(bus: EventBus, error: ProviderError) -> None:
+    """Tell the owner that the memory's own model could not be fetched (item 4420), and why: until it is there, notes
+    are found by their words, and :class:`WatchedEmbedder` says nothing of a model that is only on its way."""
+    why: str = str(error.context.get("error", error.message))[:_ERROR_CHARS]
+    text: str = (
+        f"The model that finds notes by meaning could not be fetched ({why}), so Dot finds notes by their words. "
+        "Nothing is lost, and it tries again every hour."
+    )
+    try:
+        await tell_owner(bus, DEGRADED_TITLE, text, MEMORY_ROUTE, "system", "")
+    except (DotError, OSError) as failure:
+        log.warning("memory_model_not_told", error=str(failure))
+
+
 class WatchedEmbedder:
     """``inner``, with a note to the owner the first time it fails after it worked (or since Dot started)."""
 

@@ -46,6 +46,7 @@ from dotagent.loop_watch import LoopWatch
 from dotagent.mcp.hub import rest_unused
 from dotagent.memory.embedder import embeds_with
 from dotagent.memory.own_model import keep_own_model
+from dotagent.memory.watch import tell_not_fetched
 from dotagent.memory_watch import watch_memory
 from dotagent.notify.apns import ApnsSender, HttpTransport, apns_set, read_key
 from dotagent.notify.apns_watch import APNS_KINDS, ApnsWatch, wake_phones, watch_apns
@@ -298,7 +299,7 @@ async def _find_by_meaning(runtime: Runtime, stopping: asyncio.Event) -> None:
     """Bring what finds notes and skills by meaning in place: the memory's own model, fetched once where Dot runs it
     itself (item 4420), then the skills' embeddings (item 404), so that the first run finds them."""
     if runtime.memory.embedder is not None and embeds_with(runtime.config.memory) == "builtin":
-        await keep_own_model(models_dir(), stopping)
+        await keep_own_model(models_dir(), stopping, partial(tell_not_fetched, runtime.bus))
     await warm_help_vectors(runtime)
 
 

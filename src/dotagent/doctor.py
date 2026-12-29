@@ -88,7 +88,7 @@ from dotagent.mcp.builtin import builtin_servers, switch_of, web_research_instal
 from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.types import LeftOutTool
 from dotagent.memory.embedder import OpenAIEmbedder, build_openai_embedder, embeds_with
-from dotagent.memory.own_model import DOWNLOAD_MB, OWN_MODEL, files_ready
+from dotagent.memory.own_model import DOWNLOAD_MB, OWN_MODEL, OwnEmbedder, files_ready
 from dotagent.opencode.server import find_program, program_version, refusal, resolve_program
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
@@ -615,9 +615,17 @@ async def _check_openai_embeddings(config: AppConfig) -> CheckResult:
     )
 
 
-def _check_own_model() -> CheckResult:
-    """The memory's own model (item 4420): there, or still to come, which stops nothing."""
-    if files_ready(models_dir()):
+async def _check_own_model() -> CheckResult:
+    """The memory's own model (item 4420): asked for one vector where it is there; still to come stops nothing."""
+    if await asyncio.to_thread(files_ready, models_dir()):
+        embedder: OwnEmbedder = OwnEmbedder(models_dir())
+        try:
+            await embedder.embed(["ping"])
+        except ProviderError as exc:
+            why: str = f"{OWN_MODEL} does not run on this Mac: {exc.context.get('error', exc.message)}"
+            return _result("memory", False, False, f"{why} (notes are found by their words)")
+        finally:
+            await embedder.aclose()
         return _result(
             "memory", True, False, f"{OWN_MODEL}, run by Dot itself (notes are found by meaning and by words)"
         )
@@ -639,7 +647,7 @@ async def _check_memory(router: ModelRouter, app: AppConfig, down: Mapping[str, 
         return _result("memory", True, False, "notes are searched by words only ([memory] embed_enabled = false)")
     who: EmbedProvider = embeds_with(config)
     if who == "builtin":
-        return await asyncio.to_thread(_check_own_model)
+        return await _check_own_model()
     if who == "openai":
         return await _check_openai_embeddings(app)
     if "ollama" in down:
