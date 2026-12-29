@@ -565,7 +565,7 @@ extension ComposerView {
                 return
             }
             let taken: Set<String> = Set(attachments.compactMap(\.outgoing).filter { $0.secretId != nil }.map(\.name))
-            do {
+            do throws(DaemonRequestError) {
                 let sent: OutgoingAttachment = try await api.addSecret(name: freeSecretName(key.name, taken: taken), value: key.value)
                 guard !Task.isCancelled else { return }
                 attachments.append(.secret(sent))
