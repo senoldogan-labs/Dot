@@ -624,7 +624,8 @@ the bot's header.
    phone says that it could not confirm it. A message sent again that the Mac has taken is answered as taken, though its
    files are gone since (item 3708). Stops and answers to cards
    do not wait behind any of this (item 3889): they are sent beside the messages, at once, also while a file is still
-   going up, and nothing made after one of them reaches the Mac before it. A message of the same chat that
+   going up, and nothing made after one of them reaches the Mac before it. An answer with files (item 4423) goes in turn
+   instead, as a message does, so a Stop or another answer can reach the Mac before it. A message of the same chat that
    has not left the phone when **Stop** is pressed is not sent after it: it stays under its words as not sent, with
    **Try again**. The **Stop** names the messages that had left before it and have no answer yet, so that one which
    reaches the Mac after it is held in the chat's queue and starts nothing (item 3918). A press on **Send now**, **Send into the task** or **Resume queue** that still waited on the phone is
@@ -989,7 +990,8 @@ them all.
 
 **Add a photo or a file**, the last row of a question, sends up to ten with the answer (item 4423): from the camera, the
 photo library or Files. They go with what was picked or written, or alone. Dot reads them with the answer, and they stand
-in the chat as your own files do. An answer given offline keeps them on the phone until the Mac is reachable. When the
+in the chat as your own files do. An answer given offline keeps them on the phone until the Mac is reachable; **Stop**
+takes back one that still waits there, with its files, and a card that is still open asks for the answer again. When the
 question was closed meanwhile, the answer and its files are not sent and the card says so. A video too long to send whole
 is refused here; the message box can trim one.
 
