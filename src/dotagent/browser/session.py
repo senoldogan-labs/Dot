@@ -32,7 +32,7 @@ from contextlib import AbstractContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import urldefrag, urlsplit, urlunsplit
 
 from playwright.async_api import (
@@ -73,6 +73,7 @@ from dotagent.browser.driver import (
     Pulse,
     StepResult,
     TextWaitEnd,
+    aim,
     any_field,
     bring_to_front,
     capture_page,
@@ -147,6 +148,7 @@ from dotagent.browser.pages import (
     watch_downloads,
 )
 from dotagent.browser.payment_guard import PAYMENT_GUARD_BINDING, PAYMENT_GUARD_SCRIPT, PAYMENT_GUARD_TELL
+from dotagent.browser.pointer import watched
 from dotagent.browser.profile_lock import (
     ask_handover,
     handover_asked,
@@ -216,6 +218,7 @@ from dotagent.browser.types import (
     HeldValue,
     HumanCheckOutcome,
     PageView,
+    Pointed,
     Screenshot,
     ScriptRun,
     SecretField,
@@ -357,6 +360,31 @@ _TIDY_MOST_S: float = 60.0
 _CAST_QUALITY: int = 80
 _CAST_MAX_EDGE: int = 1280
 _CAST_POLL_S: float = 1.0
+
+
+class _Pointing(NamedTuple):
+    """Where the pointer goes in the tab that is cast, as :func:`dotagent.browser.pointer.watched` tells it."""
+
+    x: float
+    y: float
+    click: bool
+
+
+def _pointed_in(cast: asyncio.Queue[JsonObject | _Pointing], x: float, y: float, click: bool) -> None:
+    cast.put_nowait(_Pointing(x, y, click))
+
+
+def _cast_size(frame: JsonObject) -> tuple[float, float] | None:
+    """The viewport of the page a cast ``frame`` shows, in CSS pixels, as Chrome says it with the frame."""
+    metadata: JsonValue = frame.get("metadata")
+    if not isinstance(metadata, dict):
+        return None
+    width, height = metadata.get("deviceWidth"), metadata.get("deviceHeight")
+    if not isinstance(width, int | float) or not isinstance(height, int | float) or min(width, height) <= 0:
+        return None
+    return float(width), float(height)
+
+
 # The longest a step waits for the tabs Chrome made for its page to be taken in by its thread (item 342).
 _POPUP_WAIT_S: float = 1.0
 # How long asking which document an element a card names stands in may take (item 4292).
@@ -4718,11 +4746,12 @@ class BrowserSession:
         url: str = tab.page.url
         return url not in _BLANK_URLS and not url.startswith("about:blank")
 
-    async def screencast(self, thread_id: str) -> AsyncGenerator[Frame | None]:
-        """Frames of the thread's current tab as Chrome paints it (``Page.startScreencast``), for as long as the caller
-        reads them: a tab that does not change sends nothing, and ``None`` comes once a second in between so the caller
-        can check whether it still wants frames. The cast follows the current tab when the model switches or closes it,
-        waits while the thread has no tab yet, and ends when the browser is closed."""
+    async def screencast(self, thread_id: str) -> AsyncGenerator[Frame | Pointed | None]:
+        """Frames of the thread's current tab as Chrome paints it (``Page.startScreencast``), and where Dot's pointer
+        goes in it, which Chrome does not paint (item 4418), for as long as the caller reads them: a tab that does not
+        change sends nothing, and ``None`` comes once a second in between so the caller can check whether it still
+        wants frames. The cast follows the current tab when the model switches or closes it, waits while the thread has
+        no tab yet, and ends when the browser is closed."""
         # The owner watches the tab: a use of Chrome the idle close waits for (item 454).
         with self._in_use():
             while not self._closed:
@@ -4731,7 +4760,8 @@ class BrowserSession:
                     await asyncio.sleep(_CAST_POLL_S)
                     yield None
                     continue
-                frames: asyncio.Queue[JsonObject] = asyncio.Queue()
+                frames: asyncio.Queue[JsonObject | _Pointing] = asyncio.Queue()
+                size: tuple[float, float] | None = None
                 try:
                     session: CDPSession = await tab.page.context.new_cdp_session(tab.page)
                 except PlaywrightError:
@@ -4750,14 +4780,20 @@ class BrowserSession:
                             "everyNthFrame": 1,
                         },
                     )
-                    while self._tab_of(thread_id) is tab:
-                        try:
-                            frame: JsonObject = await asyncio.wait_for(frames.get(), _CAST_POLL_S)
-                        except TimeoutError:
-                            yield None
-                            continue
-                        await session.send("Page.screencastFrameAck", {"sessionId": frame["sessionId"]})
-                        yield Frame(url=tab.page.url, data=base64.b64decode(str(frame["data"])))
+                    with watched(tab.page, partial(_pointed_in, frames)):
+                        while self._tab_of(thread_id) is tab:
+                            try:
+                                item: JsonObject | _Pointing = await asyncio.wait_for(frames.get(), _CAST_POLL_S)
+                            except TimeoutError:
+                                yield None
+                                continue
+                            if isinstance(item, _Pointing):
+                                if size is not None:
+                                    yield Pointed(x=item.x, y=item.y, width=size[0], height=size[1], click=item.click)
+                                continue
+                            await session.send("Page.screencastFrameAck", {"sessionId": item["sessionId"]})
+                            size = _cast_size(item)
+                            yield Frame(url=tab.page.url, data=base64.b64decode(str(item["data"])))
                 except PlaywrightError:
                     # The tab went away under the cast; the loop attaches to whatever tab is current now.
                     pass
@@ -4921,6 +4957,7 @@ class BrowserSession:
         verified, and the waits the batch has left. ``goes_to`` is the ref the step acts on, its own or, for a key that
         names none, where the batch last put the focus; ``written`` is every text the batch writes; ``approved`` the
         elements a card named, which the step's refs are checked against right before it acts (item 2647)."""
+        await aim(tab.page, step)
         before: _Watch = self._watch(thread, tab)
         pulse: Pulse | None = await page_pulse(tab.page) if _moves_the_page(step) else None
         # Whether the page changed by itself since Dot last looked (item 1744): then its changes tell nothing.

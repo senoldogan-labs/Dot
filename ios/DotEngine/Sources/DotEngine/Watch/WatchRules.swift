@@ -55,6 +55,38 @@ public func castNews(of messages: [SSEMessage]) -> CastNews {
     return .unchanged
 }
 
+/// Where Dot's pointer goes in the tab the cast shows (event `pointer`, item 4418), as shares of the page's width and
+/// height, and whether it presses there. Chrome paints no pointer into its picture.
+public struct CastPointer: Sendable, Equatable {
+    public let x: Double
+    public let y: Double
+    public let click: Bool
+
+    public init(x: Double, y: Double, click: Bool) {
+        self.x = x
+        self.y = y
+        self.click = click
+    }
+}
+
+private struct CastPointerWire: Decodable {
+    let x: Double
+    let y: Double
+    let width: Double
+    let height: Double
+    let click: Bool
+}
+
+/// The ways of the pointer `messages` tell, in their order; one off the page is left out.
+public func castPointers(of messages: [SSEMessage]) -> [CastPointer] {
+    messages.compactMap { message in
+        guard message.event == "pointer", let wire: CastPointerWire = try? JSONDecoder().decode(CastPointerWire.self, from: Data(message.data.utf8)),
+            wire.width > 0, wire.height > 0, (0...wire.width).contains(wire.x), (0...wire.height).contains(wire.y)
+        else { return nil }
+        return CastPointer(x: wire.x / wire.width, y: wire.y / wire.height, click: wire.click)
+    }
+}
+
 // MARK: What a run drives
 
 /// Where a run acts that the phone can show live: its browser (the cast of its tab) or the Mac's desktop (the screen).

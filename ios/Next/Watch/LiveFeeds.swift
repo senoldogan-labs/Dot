@@ -523,7 +523,8 @@ final class ScreenFeed {
 
 // MARK: A run's browser
 
-/// A run's browser tab as Chrome paints it (`GET /api/runs/{id}/screencast`), the newest frame on `picture`.
+/// A run's browser tab as Chrome paints it (`GET /api/runs/{id}/screencast`), the newest frame on `picture`, with Dot's
+/// pointer over it.
 @MainActor
 @Observable
 final class CastFeed {
@@ -538,12 +539,7 @@ final class CastFeed {
     private(set) var address: String = ""
     private(set) var fps: Double = 0
     private(set) var firstFrameMs: Int?
-    @ObservationIgnored let picture: UIImageView = {
-        let view: UIImageView = UIImageView()
-        view.contentMode = .scaleAspectFit
-        view.backgroundColor = .black
-        return view
-    }()
+    @ObservationIgnored let picture: CastPicture = CastPicture()
     @ObservationIgnored private var task: Task<Void, Never>?
 
     init(run: String) {
@@ -562,6 +558,9 @@ final class CastFeed {
         let show: @Sendable (Shown) async -> Void = { [weak self] frame in
             await self?.show(frame)
         }
+        let point: @Sendable (CastPointer) async -> Void = { [weak self] pointer in
+            await self?.point(pointer)
+        }
         let idle: @Sendable () async -> Void = { [weak self] in
             await self?.showNoPage()
         }
@@ -570,7 +569,7 @@ final class CastFeed {
             while !Task.isCancelled {
                 let opened: Double = ProcessInfo.processInfo.systemUptime
                 do {
-                    try await Self.pump(api: api, run: run, opened: opened, show: show, idle: idle)
+                    try await Self.pump(api: api, run: run, opened: opened, show: show, point: point, idle: idle)
                     if Task.isCancelled { return }
                     // The cast ends with the run.
                     self?.state = .ended
@@ -606,9 +605,10 @@ final class CastFeed {
     }
 
     #if DEBUG
-        /// A still picture of a page at `address`, for the screenshot harness.
-        func showSample(_ image: UIImage, address: String) {
+        /// A still picture of a page at `address`, for the screenshot harness, with Dot's pointer pressing at `pointer`.
+        func showSample(_ image: UIImage, address: String, pointer: CastPointer?) {
             picture.image = image
+            if let pointer { picture.point(pointer) }
             pictureSize = image.size
             self.address = address
             state = .live
@@ -628,6 +628,12 @@ final class CastFeed {
         guard !Task.isCancelled, task != nil else { return }
         fps = 0
         state = .noPage
+        picture.hidePointer()
+    }
+
+    private func point(_ pointer: CastPointer) {
+        guard !Task.isCancelled, task != nil else { return }
+        picture.point(pointer)
     }
 
     private func show(_ frame: Shown) {
@@ -647,14 +653,18 @@ final class CastFeed {
     /// Reads the cast until it ends; decodes only the newest frame of what came at once, so a slow phone shows the page
     /// as it is now.
     private nonisolated static func pump(
-        api: DaemonAPI, run: String, opened: Double, show: @escaping @Sendable (Shown) async -> Void, idle: @escaping @Sendable () async -> Void
+        api: DaemonAPI, run: String, opened: Double, show: @escaping @Sendable (Shown) async -> Void,
+        point: @escaping @Sendable (CastPointer) async -> Void, idle: @escaping @Sendable () async -> Void
     ) async throws {
         var parser: SSEParser = SSEParser()
         var meter: LiveFrameMeter = LiveFrameMeter(opened: opened)
         var noted: Double = 0
         for try await chunk in api.screencast(run: run) {
+            let messages: [SSEMessage] = parser.feed(chunk)
+            // Before the picture, which takes a moment to decode: the pointer is told ahead of what it does.
+            for pointer in castPointers(of: messages) { await point(pointer) }
             let frame: CastFrame
-            switch castNews(of: parser.feed(chunk)) {
+            switch castNews(of: messages) {
             case .frame(let newest): frame = newest
             case .noPage:
                 await idle()

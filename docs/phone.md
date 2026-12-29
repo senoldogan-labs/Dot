@@ -1568,7 +1568,7 @@ paired`) and nothing is kept for it.
 | `GET /api/threads/{id}/view?tail=&before=` | any token | 1686 | 200, the chat at its revision |
 | `GET /api/threads/{id}/stream?cursors=` | any token | 1686 | the chat's event stream |
 | `GET /api/screen/live?quality=hd\|light\|sharp&notices=1` | any token; not a phone's while another phone holds the Mac | 1264, 1837, 3770, 3779, 4125 | the Mac's screen, H.264 frames and black notices |
-| `GET /api/runs/{id}/screencast` | any token | 1838 | the run's browser tab, JPEG frames |
+| `GET /api/runs/{id}/screencast` | any token | 1838 | the run's browser tab, JPEG frames, and where Dot's pointer goes in it |
 | `POST /api/runs/{id}/takeover/screen` | any token | 470, 1840 | 202, the run held for this screen |
 | `POST /api/runs/{id}/input` | any token | 470, 1840 | 200, what the page took |
 | `POST /api/runs/{id}/handback` | any token | 1840 | 202, the run goes on |
@@ -2154,8 +2154,9 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   between every run of the chat that can be followed now. Choosing a different run shows that run's picture fitted to
   the screen, with its helper's name in the title. Only the chat on screen is
   followed. The browser subscription stays open while the chat is on screen so that fresh frames can bring back the
-  player or its folded Live pill. No click point of Dot's is drawn: a step names its element by a ref, whose place
-  on the picture the phone does not know.
+  player or its folded Live pill. Dot's pointer is drawn on its browser's picture (item 4418): it glides to what a step
+  will use, rings where it presses and dims after a few seconds; it is gone while you hold the page. Under Reduce Motion
+  it stands at its new place at once.
 - **A question while you watch** (full screen, item 2936): while the full screen is open, a question, approval,
   hand-off or secret of the chat that waits on you shows a banner over the picture ("Dot needs you", its first line,
   "+N more" when others wait) and the phone gives a tap of feedback once for each one that comes while the picture is

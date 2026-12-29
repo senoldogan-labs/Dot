@@ -6,9 +6,11 @@ The run is played by the scripted model (no model quota); its tools are shell co
 and no window opens, which is what lets the takeover be exercised with ``[browser] headless = false``."""
 
 import asyncio
+import re
 import threading
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from contextlib import aclosing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import Mock
@@ -16,13 +18,16 @@ from unittest.mock import Mock
 import httpx
 import pytest
 import pytest_asyncio
+from playwright.async_api import Page
 from tests.unit.test_desktop_remote_hold import _enabled, _hold, _started
 
 from dotagent.agent.gate import HANDBACK_EVENT, TAKEOVER_EVENT
 from dotagent.agent.manager import RunManager
+from dotagent.browser.driver import aim
 from dotagent.browser.pages import Tab, ThreadTabs
+from dotagent.browser.pointer import GLIDE_S, is_watched
 from dotagent.browser.session import BrowserSession, no_runs_at_work
-from dotagent.browser.types import Frame
+from dotagent.browser.types import Frame, PageView, Pointed, SecretField, Step
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
@@ -50,6 +55,12 @@ _HOLD_S: float = 1.5
 _RUN_WAIT_S: float = 60.0
 _JPEG_MAGIC: bytes = b"\xff\xd8"
 _PAGE: bytes = b"<!doctype html><title>Cast</title><h1>A page to cast</h1><p>It paints once and then stays still.</p>"
+# A button and a field whose places are known, and a button below the fold.
+_FORM: bytes = (
+    b"<!doctype html><title>Form</title><style>body{margin:0}button,input{position:absolute;width:100px;height:40px;"
+    b"box-sizing:border-box;border:0;padding:0}</style><button style='left:200px;top:100px'>Send</button>"
+    b"<input aria-label='Name' style='left:400px;top:300px'><button style='left:20px;top:4000px'>Below</button>"
+)
 
 
 class _Site(ThreadingHTTPServer):
@@ -65,9 +76,10 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(_PAGE)))
+        page: bytes = _FORM if self.path == "/form" else _PAGE
+        self.send_header("Content-Length", str(len(page)))
         self.end_headers()
-        self.wfile.write(_PAGE)
+        self.wfile.write(page)
 
     def log_message(self, format: str, *args: object) -> None:
         return
@@ -200,16 +212,67 @@ _FINISH: ScriptedTurn = ScriptedTurn(
 )
 
 
-async def _next_frame(frames: AsyncIterator[Frame | None], within_s: float) -> Frame | None:
+async def _next_frame(frames: AsyncIterator[Frame | Pointed | None], within_s: float) -> Frame | Pointed | None:
     """The next item of the cast within ``within_s``: a frame, or ``None`` when only keepalives came."""
     # The cast yields at least once a second (a keepalive), so the loop never waits much past the deadline; a
     # ``wait_for`` would cancel the generator from inside and end it.
     deadline: float = time.monotonic() + within_s
     while time.monotonic() < deadline:
-        item: Frame | None = await anext(frames)
+        item: Frame | Pointed | None = await anext(frames)
         if item is not None:
             return item
     return None
+
+
+async def _refuse_secret_field(field: SecretField, text: str | None) -> None:
+    raise AssertionError(f"no field of this page takes a secret: {field}")
+
+
+def _ref_in(lines: str, name: str) -> str:
+    found: re.Match[str] | None = re.search(rf'"{name}"[^\n]*\[ref=([^\]]+)\]', lines)
+    assert found is not None, lines
+    return found.group(1)
+
+
+async def test_the_screencast_says_where_the_pointer_goes_and_only_while_it_is_watched(
+    cast_browser: BrowserSession, site: _Site
+) -> None:
+    """Chrome's cast draws no pointer (item 4418): a watched tab is told of it on the way to a field and to a button,
+    then pressing there, before the press; an element out of view is not pointed at beforehand, and a tab nobody
+    watches is not waited for."""
+    thread: str = "pointer-thread"
+    view: PageView = await cast_browser.open_url(thread, f"{site.base}/form", True)
+    send, name = _ref_in(view.body, "Send"), _ref_in(view.body, "Name")
+    below: str = _ref_in("\n".join((await cast_browser.find(thread, "Below", 5, True)).hits), "Below")
+    steps: list[Step] = [Step(action="fill", ref=name, text="Ada"), Step(action="click", ref=send)]
+    seen: list[Pointed] = []
+
+    async def watch() -> None:
+        async with aclosing(cast_browser.screencast(thread)) as items:
+            async for item in items:
+                if isinstance(item, Frame):
+                    painted.set()
+                elif item is not None:
+                    seen.append(item)
+
+    painted: asyncio.Event = asyncio.Event()
+    watching: asyncio.Task[None] = asyncio.create_task(watch())
+    try:
+        await asyncio.wait_for(painted.wait(), _FRAME_WAIT_S)
+        await cast_browser.act(thread, steps, False, _refuse_secret_field, True)
+        assert [(one.x, one.y, one.click) for one in seen] == [(450, 320, False), (250, 120, False), (250, 120, True)]
+        assert seen[0].width > 450 and seen[0].height > 320
+        seen.clear()
+        await cast_browser.act(thread, [Step(action="click", ref=below)], False, _refuse_secret_field, True)
+        assert [one.click for one in seen] == [True]
+    finally:
+        watching.cancel()
+        await asyncio.gather(watching, return_exceptions=True)
+    page: Page = cast_browser._threads[thread].tabs[0].page
+    assert not is_watched(page)
+    began: float = time.monotonic()
+    await aim(page, Step(action="click", ref=send))
+    assert time.monotonic() - began < GLIDE_S / 2
 
 
 async def test_the_screencast_sends_a_frame_when_the_page_paints_and_nothing_while_it_is_still(
@@ -218,14 +281,14 @@ async def test_the_screencast_sends_a_frame_when_the_page_paints_and_nothing_whi
     """A thread without a tab yields keepalives only; once a page is open, a JPEG of it arrives with its address; a
     page that does not change sends no further frame."""
     thread: str = "cast-thread"
-    idle: AsyncGenerator[Frame | None] = cast_browser.screencast(thread)
+    idle: AsyncGenerator[Frame | Pointed | None] = cast_browser.screencast(thread)
     assert await _next_frame(idle, _QUIET_WAIT_S) is None
     await idle.aclose()
     await cast_browser.open_url(thread, f"{site.base}/cast", True)
-    frames: AsyncGenerator[Frame | None] = cast_browser.screencast(thread)
+    frames: AsyncGenerator[Frame | Pointed | None] = cast_browser.screencast(thread)
     try:
-        first: Frame | None = await _next_frame(frames, _FRAME_WAIT_S)
-        assert first is not None, "no frame came from the open page"
+        first: Frame | Pointed | None = await _next_frame(frames, _FRAME_WAIT_S)
+        assert isinstance(first, Frame), "no frame came from the open page"
         assert first.url == f"{site.base}/cast"
         assert first.data.startswith(_JPEG_MAGIC)
         # Chrome may paint once or twice more while the page settles; after that the cast is silent.

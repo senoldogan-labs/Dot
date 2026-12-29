@@ -201,6 +201,17 @@ final class WatchRulesTests: XCTestCase {
         XCTAssertEqual(castNews(of: [idle, frame("https://b.example/")]), second)
     }
 
+    /// Item 4418: the pointer comes beside the pictures, in its order, as shares of the page; one off the page is no way.
+    func testTheCastTellsWhereThePointerGoes() {
+        func told(_ x: Double, _ y: Double, _ click: Bool) -> SSEMessage {
+            SSEMessage(event: "pointer", data: "{\"x\": \(x), \"y\": \(y), \"width\": 1280, \"height\": 800, \"click\": \(click)}", id: nil)
+        }
+        let picture: SSEMessage = SSEMessage(event: "frame", data: "{\"url\": \"https://a.example/\", \"jpeg_b64\": \"/9j/2Q==\"}", id: nil)
+        let messages: [SSEMessage] = [told(640, 200, false), picture, told(640, 200, true), told(1500, 200, false)]
+        XCTAssertEqual(castPointers(of: messages), [CastPointer(x: 0.5, y: 0.25, click: false), CastPointer(x: 0.5, y: 0.25, click: true)])
+        XCTAssertEqual(castNews(of: [picture, told(1, 1, false)]), castNews(of: [picture]), "a pointer after a picture does not hide it")
+    }
+
     func testTheMeterCountsTheLastTwoSeconds() {
         var meter: LiveFrameMeter = LiveFrameMeter(opened: 10)
         XCTAssertNil(meter.firstFrameMs)

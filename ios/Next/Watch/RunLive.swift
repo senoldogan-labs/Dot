@@ -626,7 +626,8 @@ struct RunLiveScreen: View {
         private var single: some View {
             RunLiveScreen(follow: follow, facts: facts, menu: [], asks: sample == .waiting ? asks : nil, close: {})
                 .onAppear {
-                    follow.cast?.showSample(Self.page, address: "https://shop.example.com/checkout")
+                    follow.cast?.showSample(
+                        Self.page, address: "https://shop.example.com/checkout", pointer: sample == .watched ? CastPointer(x: 0.516, y: 0.633, click: true) : nil)
                     if sample != .watched { follow.control.holdSample() }
                     if sample == .waiting { follow.control.busySample() }
                 }

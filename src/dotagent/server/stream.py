@@ -23,7 +23,7 @@ from dotagent.agent.helper_reports import HELPER_RELEASED_EVENT
 from dotagent.agent.manager import QUEUE_CHANGED_EVENT, TERMINALS_CHANGED_EVENT
 from dotagent.agent.reaction_words import REACTION_ADDED_EVENT, REACTION_REMOVED_EVENT
 from dotagent.agent.rewind import CHAT_REWOUND_EVENT, REWIND_RECEIPT_EVENT
-from dotagent.browser.types import Frame
+from dotagent.browser.types import Frame, Pointed
 from dotagent.drafts.service import DRAFT_CREATED_EVENT, DRAFT_DECIDED_EVENT
 from dotagent.events import (
     LOOP_STATE_EVENT,
@@ -51,6 +51,8 @@ OPENING: bytes = b": open\n\n"
 RESYNC: bytes = b"event: resync\ndata: {}\n\n"
 # The event of the screencast stream (``GET /runs/{id}/screencast``).
 FRAME_EVENT: str = "frame"
+# Where Dot's pointer goes in the tab the frames show (item 4418). A phone that does not know the event passes it over.
+POINTER_EVENT: str = "pointer"
 CAST_IDLE: bytes = b"event: cast_idle\ndata: {}\n\n"
 
 # What the lifecycle stream carries: the moments a client must refetch its lists for (the Activity sections among them:
@@ -138,18 +140,25 @@ def encode_frame(frame: Frame) -> bytes:
     return f"event: {FRAME_EVENT}\ndata: {data}\n\n".encode()
 
 
+def encode_pointer(pointed: Pointed) -> bytes:
+    """Where Dot's pointer goes, as a server-sent event of the screencast."""
+    return f"event: {POINTER_EVENT}\ndata: {pointed.model_dump_json()}\n\n".encode()
+
+
 def _screencast_going(ctx: ServerContext, run_id: str) -> bool:
     """Whether ``run_id`` is active in this daemon and the daemon is not stopping."""
     return not ctx.stopping.is_set() and run_id in ctx.manager.active_run_ids()
 
 
-def _browser_cast_chunk(frame: Frame | None, *, has_tab: bool, showing: bool) -> tuple[bytes, bool]:
+def _browser_cast_chunk(item: Frame | Pointed | None, *, has_tab: bool, showing: bool) -> tuple[bytes, bool]:
     """The event chunk for one browser screencast tick and whether a frame is now showing."""
     if not has_tab:
         return (CAST_IDLE if showing else KEEPALIVE), False
-    if frame is None:
+    if item is None:
         return KEEPALIVE, showing
-    return encode_frame(frame), True
+    if isinstance(item, Pointed):
+        return encode_pointer(item), showing
+    return encode_frame(item), True
 
 
 async def follow_screencast(ctx: ServerContext, run_id: str) -> AsyncIterator[bytes]:
