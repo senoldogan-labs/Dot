@@ -195,6 +195,8 @@ struct ComposerView: View {
     @State private var keyboardSuggestion: String?
     @State private var dismissedSuggestionsFor: String?
     @State private var trimming: ComposerAttachment?
+    /// How many messages went from this box: each leaves with its field, and the next is written in a new one (item 4415).
+    @State private var sends: Int = 0
 
     private var blocksSending: Bool {
         buttons.primary != .stop && (preparing != nil || attachments.contains { $0.outgoing == nil })
@@ -331,7 +333,17 @@ struct ComposerView: View {
         // words are read: read first, the box held other words than the ones sent, so it was not emptied (item 4035).
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         isFocused = false
-        Task { @MainActor in perform(action) }
+        Task { @MainActor in
+            perform(action)
+            // The correction can also come later than that. It would then stand in the box beside the message that went, so
+            // that field ends here, and what it still writes is not heard (`typed`, item 4415).
+            sends += 1
+        }
+    }
+
+    /// The box's words as the field after `sent` messages writes them: nothing, once a message went from it.
+    private func typed(after sent: Int) -> Binding<String> {
+        Binding(get: { text }, set: { words in if sent == sends { text = words } })
     }
 
     /// Whether the round button beside the box is the microphone: not while words wait for the Mac to name a new chat,
@@ -362,7 +374,7 @@ struct ComposerView: View {
                 // take the focus away again (found in the N1 end-to-end check).
                 HStack(alignment: .bottom, spacing: 0) {
                     // The system's placeholder colour reads at 1.72:1 on a light chat (item 3895). Lighter than words that were typed.
-                    TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(Tone.tertiary), axis: .vertical)
+                    TextField(placeholder, text: typed(after: sends), prompt: Text(placeholder).foregroundStyle(Tone.tertiary), axis: .vertical)
                         .textRole(.body).foregroundStyle(Tone.text).tint(Tone.text)
                         .lineLimit(compact ? 1...4 : 1...6)
                         .focused($isFocused)
@@ -371,6 +383,7 @@ struct ComposerView: View {
                         .onKeyPress(keys: [.return], phases: .down) { press in pressReturn(press) }
                         .onKeyPress(.escape) { dismissSuggestions() }
                         .accessibilityIdentifier("composer.field")
+                        .id(sends)
                         .padding(.vertical, compact ? Space.s : 0)
                         .padding(.leading, Space.m - Space.xxs)
                         .padding(.trailing, compact ? 0 : Space.m - Space.xxs)

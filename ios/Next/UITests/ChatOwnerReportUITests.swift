@@ -67,6 +67,13 @@ extension ChatUITests {
         field.typeText("Also check teh")
         app.buttons["composer.send"].firstMatch.tap()
         XCTAssertTrue(waitUntil(seconds: 5) { !((field.value as? String) ?? "").contains("Also check") }, "the box is empty")
+        // The next one, written in the box the first left (item 4415), goes the same way and holds nothing of the first.
+        let next: XCUIElement = app.descendants(matching: .any).matching(identifier: "composer.field").firstMatch
+        next.tap()
+        next.typeText("And the footer adn")
+        XCTAssertFalse(((next.value as? String) ?? "").contains("Also check"), "the box holds the second message alone")
+        app.buttons["composer.send"].firstMatch.tap()
+        XCTAssertTrue(waitUntil(seconds: 5) { !((next.value as? String) ?? "").contains("And the") }, "the box is empty again")
     }
 
     /// A message sent puts the keyboard away; a tap on the field brings it back (item 2133).
