@@ -39,7 +39,7 @@ derleyebilecek bir geliştirici gerekir. Uygulama olmadan bu rehberi tamamlayama
    ```sh
    brew install uv ripgrep
    uv python install 3.13
-   git clone https://github.com/senoldogann/Dot.git
+   git clone https://github.com/senoldogan-labs/Dot.git
    cd Dot
    ```
 
