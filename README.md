@@ -88,8 +88,9 @@ The [plain guide](docs/guide.md) walks through every step, from an empty Mac to 
 
 - **No telemetry.** Nothing goes to the people who make Dot. The model you choose and the services a task uses get what
   that task sends them. [What leaves this Mac](docs/safety.md#what-leaves-this-mac)
-- **Your choice of model.** The default runs in Ollama's cloud. Pick a local one to keep a task's conversation on your
-  Mac, or use OpenAI, Anthropic, Google, OpenRouter and others. [Models](docs/models.md)
+- **Your choice of model.** The default runs in Ollama's cloud; OpenAI, Anthropic, Google, OpenRouter and others work
+  too. To keep conversations on your Mac, make a local model the default and use it for your tasks.
+  [Models](docs/models.md) · [What else that takes](docs/safety.md#what-leaves-this-mac)
 - **Rules you can read.** Every action passes one written policy. How much it leaves to you is your choice, chat by chat.
   [Safety](docs/safety.md#safety) · [Threat model](docs/threat-model.md)
 - **A stop that stops.** One task, or everything at once.
