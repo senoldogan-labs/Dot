@@ -191,6 +191,8 @@ struct ComposerView: View {
     /// The re-encoding of each video on show, so that the × of one gives that export up and not the whole pick.
     @State private var exports: [UUID: Task<ComposerAttachment, any Error>] = [:]
     @State private var mediaError: String?
+    /// A key just pasted into the words, while the owner is asked whether it goes as a secret (item 4422).
+    @State private var offeredKey: PastedKey?
     @State private var selectedStarter: PickerItem?
     @State private var keyboardSuggestion: String?
     @State private var dismissedSuggestionsFor: String?
@@ -239,9 +241,20 @@ struct ComposerView: View {
             }
         }
         .haptic(.medium, trigger: voice.phase == .recording)
-        .onChange(of: text) {
+        .onChange(of: text) { before, now in
             keyboardSuggestion = nil
             dismissedSuggestionsFor = nil
+            // Not while a queued message is edited, which takes no attachments, nor while others are prepared.
+            if buttons.primary != .confirmEdit, preparing == nil, let pasted = keyPasted(into: before, giving: now) { offeredKey = pasted }
+        }
+        .alert(
+            String(localized: "Keep this key out of the chat?", comment: "Composer: an API key was pasted into the message"),
+            isPresented: Binding(get: { offeredKey != nil }, set: { if !$0 { offeredKey = nil } }), presenting: offeredKey
+        ) { key in
+            Button(String(localized: "Add as a secret", comment: "Composer: takes a pasted key out of the message's words and adds it as a secret")) { keepOut(key) }
+            Button(String(localized: "Leave it in the message", comment: "Composer: a pasted key stays in the message's words"), role: .cancel) {}
+        } message: { key in
+            Text(String(localized: "\(key.name) looks like an API key. As a secret, the chat shows its name alone and its commands can read it for 24 hours.", comment: "Composer: why a pasted key is better added as a secret; the argument is the name it would have"))
         }
         .onChange(of: quote) { _, now in if now != nil { isFocused = true } }
         .onAppear { if focusesOnAppear { isFocused = true } }
@@ -535,6 +548,32 @@ extension ComposerView {
         .disabled(preparing != nil)
         .accessibilityIdentifier("composer.attach")
         .accessibilityLabel(String(localized: "Attach", comment: "VoiceOver: the composer's button that adds a photo or file"))
+    }
+
+    /// Adds a pasted key as a secret and takes it out of the words (item 4422), in that order: until the Mac holds it, it
+    /// stands where it was pasted, so no refusal loses it. The message cannot go meanwhile (``preparing``).
+    private func keepOut(_ key: PastedKey) {
+        guard preparing == nil else { return }
+        guard attachments.count < OutgoingAttachment.maximumCount else {
+            mediaError = ComposerMediaError.tooMany.localizedDescription
+            return
+        }
+        preparing = Task {
+            defer { preparing = nil }
+            guard let api: DaemonAPI = app.settingsAPI else {
+                mediaError = failureWords(.unreachable)
+                return
+            }
+            let taken: Set<String> = Set(attachments.compactMap(\.outgoing).filter { $0.secretId != nil }.map(\.name))
+            do throws(DaemonRequestError) {
+                let sent: OutgoingAttachment = try await api.addSecret(name: freeSecretName(key.name, taken: taken), value: key.value)
+                guard !Task.isCancelled else { return }
+                attachments.append(.secret(sent))
+                text = key.takenOut(of: text)
+            } catch {
+                if !Task.isCancelled { mediaError = addSecretFailureWords(error) }
+            }
+        }
     }
 
     private func take(_ action: ComposerAttachAction) {

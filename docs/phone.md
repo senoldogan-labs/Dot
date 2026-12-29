@@ -1365,7 +1365,9 @@ with a message.
 **Secret**, the last action of the menu, adds a key, a token or a password to the message (item 4421). You paste its value
 and give it the name commands read it by; a pasted line `API_KEY=value` and a key of a well-known shape name themselves.
 **Add to message** sends the value to the Mac, once, and the message, its draft and the phone keep its name alone, on a
-chip with a lock. What the Mac does with it is in [Safety](safety.md#safety).
+chip with a lock. What the Mac does with it is in [Safety](safety.md#safety). An API key of a well-known service that you
+paste into the words is asked about (item 4422): **Add as a secret** takes it out of them and adds it the same way.
+It is not asked while a queued message is edited or while files are being prepared.
 
 The composer is a messenger's (item 3802): a round **+**, the box, and one round button beside it. The button is the
 microphone while there is nothing to send, **Send** as soon as there is, and **Stop** while a task works and the box is

@@ -495,6 +495,17 @@
         }
       }
     },
+    "%@ looks like an API key. As a secret, the chat shows its name alone and its commands can read it for 24 hours.": {
+      "comment": "Composer: why a pasted key is better added as a secret; the argument is the name it would have",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bir API anahtarına benziyor. Gizli bilgi olarak eklersen sohbette yalnızca adı görünür, komutları onu 24 saat okuyabilir."
+          }
+        }
+      }
+    },
     "%@ min": {
       "comment": "Speed › Day by day: minutes; the argument is the figure",
       "localizations": {
@@ -3113,6 +3124,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adresle uygulama ekle"
+          }
+        }
+      }
+    },
+    "Add as a secret": {
+      "comment": "Composer: takes a pasted key out of the message's words and adds it as a secret",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gizli bilgi olarak ekle"
           }
         }
       }
@@ -13569,6 +13591,17 @@
         }
       }
     },
+    "Keep this key out of the chat?": {
+      "comment": "Composer: an API key was pasted into the message",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu anahtar sohbetin dışında kalsın mı?"
+          }
+        }
+      }
+    },
     "Keep working until the goal is reached": {
       "comment": "Chat settings: what goal mode does",
       "localizations": {
@@ -13950,6 +13983,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boş bırak; Oluştur'a bastığında Dot adından ve işinden yazar."
+          }
+        }
+      }
+    },
+    "Leave it in the message": {
+      "comment": "Composer: a pasted key stays in the message's words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesajda kalsın"
           }
         }
       }
