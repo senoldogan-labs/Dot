@@ -170,7 +170,9 @@ async def runtime(home: Path) -> AsyncIterator[Runtime]:
     try:
         patch.setenv("DOT_HOME", str(home))
         patch.setenv("DOT_CHROME_DIR", str(home / "chrome"))
-        built: Runtime = await build_runtime(load_config(home / "config.toml"))
+        config: AppConfig = load_config(home / "config.toml")
+        by_ollama = config.memory.model_copy(update={"embed_provider": "ollama"})
+        built: Runtime = await build_runtime(config.model_copy(update={"memory": by_ollama}))
         try:
             yield built
         finally:

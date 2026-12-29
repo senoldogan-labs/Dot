@@ -147,6 +147,11 @@ class ProviderTransportError(ProviderError):
     """Connection, timeout or stream-interruption failure."""
 
 
+class EmbedderNotReadyError(ProviderError):
+    """The memory's own model is still on its way to this Mac (item 4420): nothing is broken, notes are found by their
+    words until it is there."""
+
+
 class ProviderIncompleteReplyError(ProviderTransportError):
     """The model answered successfully, but its response body ended before a complete reply arrived."""
 

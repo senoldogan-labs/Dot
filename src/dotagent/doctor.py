@@ -40,6 +40,7 @@ from dotagent.config import (
     AppConfig,
     CustomProviderConfig,
     DesktopConfig,
+    EmbedProvider,
     JudgeConfig,
     McpServerConfig,
     MemoryConfig,
@@ -62,6 +63,7 @@ from dotagent.core.paths import (
     db_path,
     dot_home,
     env_file_path,
+    models_dir,
     opencode_command,
     playbooks_dir,
     plugins_dir,
@@ -85,7 +87,8 @@ from dotagent.llm.types import WHOLE_RUN_AGENTS, ChatProvider, ModelInfo
 from dotagent.mcp.builtin import builtin_servers, switch_of, web_research_installed
 from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.types import LeftOutTool
-from dotagent.memory.embedder import OpenAIEmbedder, build_openai_embedder
+from dotagent.memory.embedder import OpenAIEmbedder, build_openai_embedder, embeds_with
+from dotagent.memory.own_model import ANSWER_S, DOWNLOAD_MB, OWN_MODEL, OwnEmbedder, files_ready
 from dotagent.opencode.server import find_program, program_version, refusal, resolve_program
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
@@ -612,13 +615,39 @@ async def _check_openai_embeddings(config: AppConfig) -> CheckResult:
     )
 
 
+async def _check_own_model() -> CheckResult:
+    """The memory's own model (item 4420): asked for one vector where it is there; still to come stops nothing."""
+    if await asyncio.to_thread(files_ready, models_dir()):
+        embedder: OwnEmbedder = OwnEmbedder(models_dir())
+        try:
+            await embedder.embed(["ping"])
+        except ProviderError as exc:
+            return _result("memory", False, False, f"{exc.message} (notes are found by their words)")
+        finally:
+            await embedder.aclose()
+        return _result(
+            "memory", True, False, f"{OWN_MODEL}, run by Dot itself (notes are found by meaning and by words)"
+        )
+    return _result(
+        "memory",
+        False,
+        False,
+        f"the model that finds notes by meaning is not here yet: the daemon fetches it once ({DOWNLOAD_MB} MB from "
+        "huggingface.co) and tries again every hour; until then notes are found by their words",
+    )
+
+
 async def _check_memory(router: ModelRouter, app: AppConfig, down: Mapping[str, str]) -> CheckResult:
-    """With embeddings on, the embedding model must be reachable: installed in Ollama (an English-centric one gets a
-    hint) or served to the OpenAI key. An Ollama server that could not be reached (``down``) is not asked (item 212)."""
+    """With embeddings on, the embedding model must be reachable: Dot's own, installed in Ollama (an English-centric
+    one gets a hint) or served to the OpenAI key. An Ollama server that could not be reached (``down``) is not asked
+    (item 212)."""
     config: MemoryConfig = app.memory
     if not config.embed_enabled:
         return _result("memory", True, False, "notes are searched by words only ([memory] embed_enabled = false)")
-    if config.embed_provider == "openai":
+    who: EmbedProvider = embeds_with(config)
+    if who == "builtin":
+        return await _check_own_model()
+    if who == "openai":
         return await _check_openai_embeddings(app)
     if "ollama" in down:
         return _result("memory", False, True, f"the embedding models cannot be listed, as {down['ollama']}")
@@ -1228,7 +1257,8 @@ def _waiting_limits(config: AppConfig) -> tuple[tuple[str, float], ...]:
         ("opencode version", VERSION_TIMEOUT_S),
         # The programs a standby works in are asked for their versions again (_standby_programs).
         *(("standby program", VERSION_TIMEOUT_S) for model in config.models.standby if whole_run_program(model)),
-        ("memory", _PROBE_TIMEOUT_S),
+        # Dot's own model is loaded for its one question; the others' lists are asked for within a probe's time.
+        ("memory", max(ANSWER_S, _PROBE_TIMEOUT_S)),
         *(("model row", _PROBE_TIMEOUT_S) for _ in range(model_rows)),
     )
 

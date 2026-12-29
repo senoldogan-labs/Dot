@@ -13,13 +13,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
 from dotagent.config import AppConfig, McpServerConfig, load_config
-from dotagent.core.errors import ProviderTransportError
-from dotagent.doctor import CheckResult, _service_checks, mcp_checks
+from dotagent.core.errors import ProviderError, ProviderTransportError
+from dotagent.doctor import CheckResult, _check_own_model, _service_checks, mcp_checks
 from dotagent.llm.ollama import OllamaProvider
+from dotagent.memory.own_model import OwnEmbedder
 
 LOGIN_TIMEOUT_S: float = 15.0
 # Time enough for checks that ask no server, and less than the retries of one call to a server out of reach (15 s at
@@ -300,6 +302,7 @@ async def test_an_ollama_server_that_is_not_running_is_reported_at_once(
     root: str = f"http://127.0.0.1:{_closed_port()}"
     (tmp_path / "config.toml").write_text(
         '[models]\nmain = "ollama:qwen3"\nhelpers = ["ollama:gemma3"]\n\n'
+        '[memory]\nembed_provider = "ollama"\n\n'
         f'[providers.ollama]\nbase_url = "{root}"\napi_key_env = "{UNSET_SECRET}"\n\n'
         f'[providers.openai]\napi_key_env = "{UNSET_SECRET}"\n\n'
         f'[providers.opencode_go]\napi_key_env = "{UNSET_SECRET}"\n\n'
@@ -329,6 +332,19 @@ async def test_an_ollama_server_that_is_not_running_is_reported_at_once(
     main: CheckResult = rows["model main"]
     assert (main.ok, main.required, main.detail) == (False, False, f"ollama:qwen3: not checked, as {server.detail}")
     assert (rows["helpers"].ok, rows["helpers"].detail) == (False, f"ollama:gemma3: not checked, as {server.detail}")
+
+
+async def test_the_memorys_own_model_is_there_or_on_its_way(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4420: a model still to come stops nothing, as the notes are found by their words meanwhile."""
+    monkeypatch.setenv("DOT_HOME", str(tmp_path))
+    waiting: CheckResult = await _check_own_model()
+    assert (waiting.ok, waiting.required) == (False, False) and "574 MB" in waiting.detail
+    monkeypatch.setattr("dotagent.doctor.files_ready", lambda folder: folder == tmp_path / "models")
+    monkeypatch.setattr(OwnEmbedder, "embed", AsyncMock(return_value=[(1.0,)]))
+    assert (await _check_own_model()).ok
+    broken: ProviderError = ProviderTransportError("no answer: the file is broken", {})
+    monkeypatch.setattr(OwnEmbedder, "embed", AsyncMock(side_effect=broken))
+    assert "the file is broken" in (await _check_own_model()).detail
 
 
 _RETIRED_MODEL: str = "minimax-m2.7:cloud"

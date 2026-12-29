@@ -542,6 +542,8 @@ def prepare_home(model: str, approvals: str, chat_tasks: int, talk: bool) -> Non
     for name in ("DOT_HOME", "DOT_LOG_DIR", "DOT_CHROME_DIR"):
         if name not in os.environ:
             raise SystemExit(f"{name} must name a throwaway folder")
+    # A throwaway home never fetches the memory's model, 574 MB (item 4420).
+    os.environ.setdefault("DOT_MEMORY_MODEL_URL", "")
     home: Path = Path(os.environ["DOT_HOME"])
     config: Path = home / "config.toml"
     # Only a throwaway home: one that does not exist yet, an empty one, or one this script made before (its config

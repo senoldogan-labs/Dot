@@ -8,7 +8,7 @@ has answered once and failed anew."""
 
 from collections.abc import Sequence
 
-from dotagent.core.errors import DotError, ProviderError
+from dotagent.core.errors import DotError, EmbedderNotReadyError, ProviderError
 from dotagent.core.logs import get_logger
 from dotagent.events import EventBus
 from dotagent.memory.embedder import Embedder
@@ -29,6 +29,20 @@ def degraded_text(model: str, error: ProviderError) -> str:
         f"The embedding model {model} is not answering ({error.message[:_ERROR_CHARS]}), so Dot finds and compares "
         "notes by their words until it does. Nothing is lost; `dotx doctor` says what to fix."
     )
+
+
+async def tell_not_fetched(bus: EventBus, error: ProviderError) -> None:
+    """Tell the owner that the memory's own model could not be fetched (item 4420), and why: until it is there, notes
+    are found by their words, and :class:`WatchedEmbedder` says nothing of a model that is only on its way."""
+    why: str = str(error.context.get("error", error.message))[:_ERROR_CHARS]
+    text: str = (
+        f"The model that finds notes by meaning could not be fetched ({why}), so Dot finds notes by their words. "
+        "Nothing is lost, and it tries again every hour."
+    )
+    try:
+        await tell_owner(bus, DEGRADED_TITLE, text, MEMORY_ROUTE, "system", "")
+    except (DotError, OSError) as failure:
+        log.warning("memory_model_not_told", error=str(failure))
 
 
 class WatchedEmbedder:
@@ -53,6 +67,8 @@ class WatchedEmbedder:
             return await self._inner.embed(texts)
         try:
             vectors: list[Vector] = await self._inner.embed(texts)
+        except EmbedderNotReadyError:
+            raise
         except ProviderError as error:
             await self._failed(error)
             raise

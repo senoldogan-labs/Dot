@@ -29,6 +29,7 @@ from dotagent.core.paths import (
     db_path,
     screenshots_dir,
 )
+from dotagent.memory.embedder import embeds_with
 from dotagent.memory.lifecycle import (
     Decided,
     ForgetProposal,
@@ -251,7 +252,7 @@ async def cmd_memory_reindex(command: MemoryReindexCommand) -> int:
         raise ConfigError("embeddings are switched off ([memory] embed_enabled = false); nothing to embed", {})
     async with _memory_index(config) as index:
         count: int = await reindex(index)
-    sys.stdout.write(f"{count} notes embedded with {config.memory.embed_provider}:{config.memory.embed_model}\n")
+    sys.stdout.write(f"{count} notes embedded with {embeds_with(config.memory)}:{config.memory.embed_model}\n")
     return 0
 
 

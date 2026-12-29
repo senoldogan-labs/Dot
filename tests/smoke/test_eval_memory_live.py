@@ -20,8 +20,14 @@ pytestmark = pytest.mark.live
 _DRIFT: float = 0.02
 
 
-def _model_is_ready() -> bool:
+def _config() -> AppConfig:
+    """The defaults with the notes embedded by Ollama, whose vectors the scripted cosines were read from."""
     config: AppConfig = load_default_config()
+    return config.model_copy(update={"memory": config.memory.model_copy(update={"embed_provider": "ollama"})})
+
+
+def _model_is_ready() -> bool:
+    config: AppConfig = _config()
     try:
         answer: httpx.Response = httpx.get(f"{config.providers.ollama.base_url}/api/tags", timeout=2.0)
     except httpx.HTTPError:
@@ -36,7 +42,7 @@ requires_model = pytest.mark.skipif(not _model_is_ready(), reason="needs the loc
 
 @requires_model
 async def test_the_scripted_cosines_are_what_bge_m3_measures_on_the_same_texts() -> None:
-    config: AppConfig = load_default_config()
+    config: AppConfig = _config()
     embedder: Embedder = await build_embedder(config)
     try:
         for case in CASES:
@@ -59,7 +65,7 @@ async def test_a_search_with_bge_m3_over_the_benchmark_replaces_what_a_subject_o
     """Item 1729: with the real model the numbers are those of the scripted run: every case that gives a subject finds
     the newest fact first with no outdated note beside it, nothing that is still true is put aside, and no more than
     the 10 cases a note worded apart or a name swapped leave open show an outdated note."""
-    config: AppConfig = load_default_config()
+    config: AppConfig = _config()
     results: list[CaseResult] = await play_configured(config, tmp_path)
     groups: dict[str, Tally] = {group.name.strip(): group for group in tallies(results)}
     keyed: Tally = groups["saved with a subject"]

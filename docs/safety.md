@@ -40,8 +40,12 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   Important finding is kept as an issue, or a comment on the open one of its title, of the repository it reviewed,
   through `gh` with your sign-in: its verdict, its run's id and its answer, with every secret Dot holds and every secret
   by its form masked. A review is never told to you otherwise.
-- **To the embedding model: each note and each search of the memory.** It is Ollama's `bge-m3` on this Mac by default;
-  with `[memory] embed_provider = "openai"` the texts go to OpenAI (see [Memory](memory-and-schedules.md#memory)).
+- **To the embedding model: each note and each search of the memory.** It is `bge-m3`, which Dot runs itself on this
+  Mac, by default; with `[memory] embed_provider = "openai"` the texts go to OpenAI (see
+  [Memory](memory-and-schedules.md#memory)).
+- **To huggingface.co: one request for each of that model's two files, once (item 4420).** It names the files and
+  nothing of yours. `[memory] embed_enabled = false`, another `embed_provider` or an empty `DOT_MEMORY_MODEL_URL` asks
+  for none.
 - **To the search engines: the query.** The `[web] search_backend` ladder asks the owner's SearXNG instance when `[web]
   searxng_url` names one (the instance passes the query on to its own engines, Google and the others), then Ollama's
   hosted search when `OLLAMA_API_KEY` is saved, then DuckDuckGo and Brave Search, then DuckDuckGo in Dot's own Chrome;
@@ -245,7 +249,7 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
 The record of the runs, the notes, the logs and the screenshots stay on this Mac in Dot's folders (see
 [Configuration](configuration.md#configuration)), and a key goes only to its own service. To keep a run's conversation here too, choose
 a model of the Ollama server on this Mac (one whose name has no `cloud`) as the default model and for your tasks, leave the helpers and standby
-models empty or local, and keep the embeddings on Ollama; the searches and pages a run asks for still go to the sites it
+models empty or local, and leave the embeddings to Dot itself or to Ollama; the searches and pages a run asks for still go to the sites it
 reaches (item 216).
 
 ## Safety

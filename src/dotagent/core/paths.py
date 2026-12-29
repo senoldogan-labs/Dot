@@ -217,6 +217,11 @@ def checks_dir() -> Path:
     return dot_home() / "checks"
 
 
+def models_dir() -> Path:
+    """Where Dot keeps the model that finds the notes by meaning (item 4420): 574 MB, fetched once."""
+    return dot_home() / "models"
+
+
 def plugins_dir() -> Path:
     """Where the user's plugins live: one folder per plugin in the Claude Code layout."""
     return dot_home() / "plugins"

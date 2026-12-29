@@ -111,11 +111,12 @@ def nothing_in_the_environment(monkeypatch: pytest.MonkeyPatch) -> AppConfig:
 async def test_the_memory_opens_with_a_keychain_that_refuses_the_ollama_key(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, nothing_in_the_environment: AppConfig, code: int
 ) -> None:
-    """The default config embeds with Ollama, whose key the daemon starts without: it was read through the lookup that
+    """A config that embeds with Ollama has a key the daemon starts without: it was read through the lookup that
     raises, so a Keychain that refused it stopped the daemon from starting (the review of item 561)."""
     monkeypatch.setattr(subprocess, "run", _security(code, stderr=DENIED))
     config: AppConfig = load_config(tmp_path / "config.toml")
-    assert (config.memory.embed_enabled, config.memory.embed_provider) == (True, "ollama")
+    config = config.model_copy(update={"memory": config.memory.model_copy(update={"embed_provider": "ollama"})})
+    assert config.memory.embed_enabled
     store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
     try:
         with capture_logs() as logs:

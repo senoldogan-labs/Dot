@@ -4,9 +4,8 @@
 [Install](overview.md#install)); `dotx --help` lists every command, and `dotx COMMAND --help` its flags. The model it
 asks for is the one model of every task (item 2725: the model Dot's own work, such as summaries, checks and descriptions of
 screenshots, uses too), and `dotx setup` refuses a model that answers only as its own agent (one of Zen's free models
-through OpenCode), which cannot do that work. With the models of a provider other than
-Ollama it asks the Ollama of this Mac for `bge-m3`, and where there is none it writes `[memory] embed_enabled = false`
-(the notes are found by their words alone, as `dotx doctor` then expects) and says how to switch it back on.
+through OpenCode), which cannot do that work. Where Ollama embeds the
+notes (an Intel Mac, or the config says so) and has no `bge-m3`, it writes `[memory] embed_enabled = false` (the notes are found by their words alone, as `dotx doctor` then expects) and says how to switch it back on.
 
 `dotx doctor` checks the home directory, ripgrep, Chrome (with a throwaway start of it), whether the sandbox of code mode
 starts Python and holds (item 1503: its row `code mode`, which `code_run` goes by: where it fails, no code runs), the macOS version and the

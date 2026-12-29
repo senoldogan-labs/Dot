@@ -11,16 +11,18 @@ from dotagent.cli_daemon import cmd_service_install
 from dotagent.cli_doctor import check_line
 from dotagent.cli_models import cmd_auth_set
 from dotagent.cli_ui import read_line
-from dotagent.config import AppConfig, MemoryConfig, load_user_config
+from dotagent.config import AppConfig, EmbedProvider, MemoryConfig, load_user_config
 from dotagent.config_edit import set_default_model, set_embeddings
 from dotagent.core.errors import ConfigError, DotError, InvalidValueError, MissingSecretError
-from dotagent.core.paths import config_path
+from dotagent.core.paths import config_path, models_dir
 from dotagent.core.types import FrozenModel
 from dotagent.doctor import CheckResult, model_is_installed, setup_checks
 from dotagent.llm.calls import log_model_call
 from dotagent.llm.ollama import OllamaProvider
 from dotagent.llm.router import ModelRef, ModelRouter, parse_model_ref
 from dotagent.llm.types import WHOLE_RUN_AGENTS, ChatProvider, ModelInfo, answers_single_question
+from dotagent.memory.embedder import embeds_with
+from dotagent.memory.own_model import DOWNLOAD_MB, files_ready
 from dotagent.secrets import resolve_secret
 
 
@@ -175,14 +177,22 @@ async def _ollama_models(config: AppConfig) -> tuple[str, ...] | None:
 
 
 async def _keep_notes_working(config: AppConfig, provider: str, ollama: tuple[str, ...] | None) -> str | None:
-    """Notes are embedded by Ollama's ``[memory] embed_model`` unless the config says otherwise, and nothing moves them
+    """Notes are embedded by Dot's own model, which the daemon fetches once: say so before it does (item 4420). Where
+    Ollama embeds them (an Intel Mac, or the config says so), nothing moves them
     when that server is not there (item 558): with the models of another provider on a Mac whose Ollama does not
     answer, or has not the embedding model, ``dotx doctor`` would fail and every run would wait out the embedder and
     warn. Switch the embeddings off there, so that the notes are found by their words alone, and say so; the other
     ways are the person's to choose (OpenAI's embedder is sent the text of every note). ``ollama`` is what
-    :func:`_ollama_models` found. The lines to print, ``None`` when nothing changed."""
+    :func:`_ollama_models` found. The lines to print, ``None`` when there is nothing to say."""
     memory: MemoryConfig = config.memory
-    if provider == "ollama" or not memory.embed_enabled or memory.embed_provider != "ollama":
+    who: EmbedProvider = embeds_with(memory)
+    if memory.embed_enabled and who == "builtin" and not await asyncio.to_thread(files_ready, models_dir()):
+        return (
+            "\nNotes\n  found by meaning with a model that runs on this Mac: Dot fetches it once, as it starts "
+            f"({DOWNLOAD_MB} MB from huggingface.co).\n  Until then they are found by their words alone, and always "
+            "with [memory] embed_enabled = false.\n"
+        )
+    if provider == "ollama" or not memory.embed_enabled or who != "ollama":
         return None
     if ollama is not None and model_is_installed(ollama, memory.embed_model):
         return None

@@ -22,7 +22,7 @@ settings), everything it does is recorded, and it can be stopped at once. In `yo
 this Mac passes each call on to Ollama's servers, with the goal, the messages, the text of the files and pages the run
 read, what its commands printed and its screenshots. To keep a run's conversation on this Mac, choose a local model as the
 default model (Dot's own work runs on it too) and for the tasks you start, leave the helpers and the
-standby models empty or local, and keep the memory's embeddings on Ollama.
+standby models empty or local, and leave the memory's embeddings to Dot itself or to Ollama.
 [What leaves this Mac](safety.md#what-leaves-this-mac) lists everything that goes out.
 
 ![A chat in Dot Next with three helpers at work](images/screen-helpers-light.webp)
@@ -42,9 +42,9 @@ The screen is real, the chat is made up.
     once.
   - an API key for OpenAI, OpenCode Go, Anthropic or OpenRouter
   - [OpenCode](https://opencode.ai), for Zen's free models (no key)
-- An embedding model for the memory, whichever provider runs the models: Ollama's `bge-m3` by default (Ollama running,
-  and `ollama pull bge-m3`), or OpenAI's with `[memory] embed_provider = "openai"`. Without one, saving a note fails
-  and `dotx doctor` says so; `[memory] embed_enabled = false` searches the notes by their words alone.
+- Nothing for the memory: Dot fetches the model that finds notes by meaning itself (`bge-m3`, 574 MB, once; item 4420).
+  A Mac with an Intel processor cannot run it: there Ollama's `bge-m3` is asked (Ollama running, and
+  `ollama pull bge-m3`), or the notes are found by their words alone.
 
 ## Install
 
@@ -65,9 +65,9 @@ The screen is real, the chat is made up.
 - It offers the provider's models that can call tools. The one you pick becomes the model new chats start on, and the
   model of Dot's own work. One of Zen's free models is refused as that model: they answer only as OpenCode's own
   agent, so a task is given one in the message box instead.
-- With the models of a provider other than Ollama, it checks that Ollama serves `bge-m3`, which finds the notes by
-  meaning. Where it does not (no Ollama, or no `bge-m3`), it sets `[memory] embed_enabled = false`, so that the notes
-  are found by their words alone, and says how to turn it back on.
+- It says that Dot will fetch the model that finds notes by meaning as it starts. Where Ollama embeds the notes (an
+  Intel Mac, or `[memory] embed_provider = "ollama"`) and does not serve `bge-m3`, it sets `[memory] embed_enabled =
+  false`, so that the notes are found by their words alone, and says how to turn it back on.
 
 Without a terminal, flags give each answer: `--model provider:model`, `--key-stdin` (the key on standard input) and
 `--no-service` (the service is left as it is).

@@ -139,7 +139,8 @@ def _config_text(openai: str, ollama: str) -> str:
     return (
         f'[providers.openai]\nbase_url = "{openai}/v1"\napi_key_env = "{KEY_NAME}"\n'
         f'organization_env = "{UNSET}"\nproject_env = "{UNSET}"\n\n'
-        f'[providers.ollama]\nbase_url = "{ollama}"\napi_key_env = "{UNSET}"\n'
+        f'[providers.ollama]\nbase_url = "{ollama}"\napi_key_env = "{UNSET}"\n\n'
+        '[memory]\nembed_provider = "ollama"\n'
     )
 
 
@@ -190,4 +191,4 @@ def test_setup_leaves_the_embeddings_on_where_ollama_serves_them(tmp_path: Path)
         )
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert load_config(config_file).memory.embed_enabled
-    assert "Notes" not in done.stdout and "[memory]" not in config_file.read_text(encoding="utf-8")
+    assert "Notes" not in done.stdout and "embed_enabled" not in config_file.read_text(encoding="utf-8")

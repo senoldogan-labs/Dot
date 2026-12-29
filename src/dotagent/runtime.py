@@ -51,6 +51,7 @@ from dotagent.core.paths import (
     log_dir,
     mcp_sign_ins_dir,
     meetings_profile_dir,
+    models_dir,
     opencode_dir,
     payment_keys_path,
     phones_path,
@@ -470,7 +471,7 @@ def _dot_paths(config: AppConfig) -> tuple[Path, ...]:
     daemon builds the program that writes recordings down in and runs it from (item 626), the home of the OpenCode
     server it starts (its config says what OpenCode's agent may do), its skills (the copies of those added from other
     agents too) and the playbooks it saved, which shape later runs, the owner's checks, which schedules and watchers
-    run without a model (item 1855), and the file of its emergency stop."""
+    run without a model (item 1855), the model that finds its notes (item 4420), and the file of its emergency stop."""
     return (
         *_own_code(),
         *plugin_roots(config.plugins),
@@ -486,6 +487,7 @@ def _dot_paths(config: AppConfig) -> tuple[Path, ...]:
         *(Path(entry).expanduser() for entry in config.skills.dirs),
         playbooks_dir(),
         checks_dir(),
+        models_dir(),
         failsafe_path(),
     )
 

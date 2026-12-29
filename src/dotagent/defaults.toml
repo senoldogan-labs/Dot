@@ -987,17 +987,20 @@ first_after_steps = 4
 every_steps = 8
 
 [memory]
-# Who embeds the notes, for finding them by meaning: "ollama" (the local server; nothing leaves this Mac) or "openai"
-# (the OpenAI API with OPENAI_API_KEY; the text of every note and search is sent to OpenAI). embed_model names a model of
-# that provider, e.g. "text-embedding-3-small" for "openai". Nothing switches provider by itself when one fails.
+# Who embeds the notes, for finding them by meaning: "builtin" (Dot itself, item 4420: it fetches bge-m3 once, 574 MB
+# from huggingface.co, and runs it on this Mac; nothing else to install), "ollama" (the Ollama server of this Mac) or
+# "openai" (the OpenAI API with OPENAI_API_KEY; the text of every note and search is sent to OpenAI). embed_model names a
+# model of that provider, e.g. "text-embedding-3-small" for "openai". "builtin" runs bge-m3 alone, on Apple silicon: any
+# other model, and an Intel Mac's, is asked of Ollama. Nothing switches provider by itself when one fails.
 # bge-m3 is multilingual: Turkish and English notes are found by meaning. "embed_enabled = false" searches by words only.
-embed_provider = "ollama"
+embed_provider = "builtin"
 embed_model = "bge-m3"
 embed_enabled = true
 # How long a run's start waits for its notes, and then for its skills, to be found by meaning, in seconds each (item
 # 2004): past it, the run starts with them found by their words, as when the embedding service fails, and says so. The
-# local server answers in well under a second, and loads its model in 1 to 4 s after keep_alive (54 of 56 loads within
-# 5 s, item 4392); a local chat model it serves at the same time held a start for 304 s.
+# model answers in well under a second, and loads in about two once it rested. Ollama loads it in 1 to 4 s after
+# keep_alive (54 of 56 loads within 5 s, item 4392); a local chat model it served at the same time held a start for
+# 304 s.
 start_recall_s = 5.0
 # Beside each message you send in the app, one small question of the main model listens to what it tells of you (item
 # 4367): your message alone, never a page or a mail. A taste, your health, someone close to you is kept as a note, which

@@ -193,7 +193,9 @@ async def test_a_run_goes_whole_to_claude_code_and_its_calls_go_through_the_gate
     # The plan's models were asked for first (item 1367): with the telemetry the list comes over, nothing else of the
     # program's own traffic.
     listed: dict[str, object] = await asyncio.to_thread(_json, room.record / "listed.json")
+    # The daemon's own switch for its voice models' runtime (item 4420) stands in what its programs inherit.
     assert listed["env"] == {
+        "ORT_DISABLE_TELEMETRY": "1",
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
         "DISABLE_AUTOUPDATER": "1",
         "DISABLE_ERROR_REPORTING": "1",
