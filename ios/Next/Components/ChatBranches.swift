@@ -81,11 +81,10 @@ struct ChatBranches<MenuContent: View>: View {
 
     var body: some View {
         LazyVStack(spacing: 0) {
-            ForEach(live, id: \.summary.id) { chat in
+            // One list, not one for the live chats and one for the others: a chat that stopped went from the first to the
+            // second, and the lazy stack kept its old row, "Working" with it, for as long as the screen stood (item 4414).
+            ForEach(expanded ? live + others : live, id: \.summary.id) { chat in
                 line(chat, last: others.isEmpty && chat.summary.id == live.last?.summary.id)
-            }
-            if expanded {
-                ForEach(others, id: \.summary.id) { chat in line(chat, last: false) }
             }
             if !others.isEmpty {
                 Button { expanded.toggle() } label: {
