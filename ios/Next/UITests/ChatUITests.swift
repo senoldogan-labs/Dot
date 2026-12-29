@@ -357,6 +357,10 @@ final class ChatUITests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
         XCTAssertTrue(picture.waitForNonExistence(timeout: 5), "a pull down closes it")
         XCTAssertTrue(show.exists, "back in the composer")
+        // The × on the tile takes the photo off, and is no tap on the photo (item 4423).
+        app.buttons["composer.remove"].tap()
+        XCTAssertTrue(show.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(picture.exists)
     }
 
     /// While a run works the composer's button, the field empty, is its one Stop (items 2105 and 2982), and nothing stands
@@ -1998,7 +2002,15 @@ final class ChatUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         app.buttons["Remove Photo.jpg"].firstMatch.tap()
-        XCTAssertTrue(next.waitForExistence(timeout: 3) && !next.isEnabled, "without it nothing answers")
+        XCTAssertTrue(app.otherElements["composer.photoTile"].firstMatch.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(next.exists && !next.isEnabled, "without it nothing answers")
+        // One tap on a way opens it, though the dock is drawn again while the task works.
+        for _ in 0..<4 where !attach.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        attach.tap()
+        let picks: XCUIElement = app.buttons["Files"]
+        XCTAssertTrue(picks.waitForExistence(timeout: 10), app.debugDescription)
+        picks.tap()
+        XCTAssertTrue(picks.waitForNonExistence(timeout: 5), app.debugDescription)
     }
 
     /// Item 2001, after another coding agent's question card: three questions page in one card ("1 / 3", never wrapped);

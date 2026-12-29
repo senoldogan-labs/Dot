@@ -409,6 +409,8 @@ struct ComposerAttachmentChip: View {
                         Image(pen: "xmark.circle.fill")
                             .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
                             .frame(width: Metric.hit, height: Metric.hit)
+                            // Without its own shape the tap falls through to the photo, which opens (item 4423).
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel(String(localized: "Remove \(attachment.name)", comment: "VoiceOver: removes an attachment from the message"))
                     .accessibilityIdentifier("composer.remove")
@@ -468,7 +470,7 @@ struct ComposerAttachmentChip: View {
                 Text(verbatim: attachment.size).textRole(.label).foregroundStyle(Tone.secondary)
             }
             Button(action: remove) {
-                Image(pen: "xmark.circle.fill").foregroundStyle(Tone.secondary).frame(width: Metric.hit, height: Metric.hit)
+                Image(pen: "xmark.circle.fill").foregroundStyle(Tone.secondary).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
             }
             .accessibilityLabel(String(localized: "Remove \(attachment.name)", comment: "VoiceOver: removes an attachment from the message"))
         }
