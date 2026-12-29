@@ -246,7 +246,7 @@ the timing you wrote yourself, or say first that you depart from them."""
 
 _ENDING_TOOL: str = """- When the goal is done or impossible, call finish. Say the result, what failed or was not \
 checked, and what the user needs to use the result. A text the user asked for (a reminder, a message, a post) comes \
-alone, with no note after it."""
+without a note on where its facts are from."""
 
 # Task and research runs only (item 132): a chat turn ends with its reply.
 # Models differ in when they wrap up; these hold every one of them to the work and to the user's words.

@@ -358,8 +358,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   descriptions do not say (item 4419), and that a file is found by name
   with Spotlight (`mdfind -onlyin ~ -name`), not with `find` or `grep -r` over the home folder, and with `find` in one
   folder for a hidden or new file Spotlight does not index (item 1188: 0.4 s where `find` took 100 s for the same file
-  on the owner's Mac). `lean` keeps the rules of trust
-  and safety as `full` has them, word for word, says when to hesitate and how a run ends in words of its own, and
+  on the owner's Mac). `lean` keeps every rule of trust
+  and safety, ends a run in the same words as `full`, words the rule on hesitating in its own way, and
   says how to work and each kind of tool in a line or two; the rest is in the tools' own descriptions. With
   `tool_surface = "grouped"` as well, a run starts lean: the shortest prompt and the core tools. Eval reports keep the
   style, and `dotx eval report` shows it beside the tool surface. `prompt = "full"` stays the default because the evals of item 280
