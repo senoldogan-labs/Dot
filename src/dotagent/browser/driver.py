@@ -2739,44 +2739,36 @@ _POINTED_AT: frozenset[str] = _PRESSES | _TEXT_STEPS | {"hover", "drag"}
 _POINT_READ_S: float = 0.3
 
 
-async def _centre_in_view(page: Page, ref: str) -> tuple[float, float] | None:
-    """The centre of the element ``ref`` in the viewport, ``None`` when it stands outside it or cannot be read in
-    :data:`_POINT_READ_S`. Nothing is scrolled: a page that moved would seem to have changed by itself."""
+async def _aim_at(page: Page, element: Locator) -> bool:
+    """Bring the shown pointer to the centre of ``element``; whether anybody sees it there."""
+    box = await element.bounding_box()
+    return box is not None and pointer.aim_at(page, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+
+async def aim(page: Page, step: Step) -> bool:
+    """Show whoever watches ``page`` the pointer on its way to what ``step`` acts on, and give the eye the time to
+    follow it (item 4418); returns whether the page was scrolled for it, as the step itself would scroll it. Called
+    before the step's own looks at the page: nothing is asked of the page between what they judged and the press. A
+    page nobody watches waits for nothing."""
+    pointer.forget_aim(page)
+    if not pointer.is_watched(page) or step.action not in _POINTED_AT:
+        return False
+    if step.ref is None or _REF_FORMAT.fullmatch(step.ref) is None:
+        return False
+    element: Locator = page.locator(f"aria-ref={step.ref}")
+    scrolled: bool = False
     try:
         async with asyncio.timeout(_POINT_READ_S):
-            box, size = await asyncio.gather(
-                page.locator(f"aria-ref={ref}").bounding_box(), page.evaluate("[innerWidth, innerHeight]")
-            )
+            if not await _aim_at(page, element):
+                scrolled = True
+                await element.scroll_into_view_if_needed()
+                if not await _aim_at(page, element):
+                    return scrolled
     except (TimeoutError, PlaywrightError) as error:
-        _log.info("browser_pointer_place_unread", ref=ref, error=truncate_middle(str(error), _ERROR_CHARS))
-        return None
-    if box is None:
-        return None
-    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    return (x, y) if 0 <= x <= size[0] and 0 <= y <= size[1] else None
-
-
-async def aim(page: Page, step: Step) -> None:
-    """Show whoever watches ``page`` the pointer on its way to what ``step`` acts on, and give the eye the time to
-    follow it (item 4418). Called before the step's own looks at the page, so that no time passes between what they
-    judged and the press. A page nobody watches waits for nothing."""
-    if not pointer.is_watched(page) or step.action not in _POINTED_AT:
-        return
-    if step.ref is None or _REF_FORMAT.fullmatch(step.ref) is None:
-        return
-    at: tuple[float, float] | None = await _centre_in_view(page, step.ref)
-    if at is not None:
-        pointer.tell(page, *at, click=False)
-        await asyncio.sleep(pointer.GLIDE_S)
-
-
-async def _show_press(page: Page, ref: str) -> None:
-    """Show whoever watches ``page`` that the element ``ref`` is pressed now."""
-    if not pointer.is_watched(page):
-        return
-    at: tuple[float, float] | None = await _centre_in_view(page, ref)
-    if at is not None:
-        pointer.tell(page, *at, click=True)
+        _log.info("browser_pointer_place_unread", ref=step.ref, error=truncate_middle(str(error), _ERROR_CHARS))
+        return scrolled
+    await asyncio.sleep(pointer.GLIDE_S)
+    return scrolled
 
 
 async def _run_press_step(page: Page, locator: Locator, step: Step, ref: str, timeout_ms: int) -> StepResult:
@@ -2785,7 +2777,7 @@ async def _run_press_step(page: Page, locator: Locator, step: Step, ref: str, ti
     # slow page, and the press itself, which needs the page to answer, failed in the rest. The press keeps its whole
     # ``timeout_ms``; a page that never answers still fails the step, after the bounded looks and that time.
     force: bool = await _through_own_label(page, locator, step, ref, timeout_ms)
-    await _show_press(page, ref)
+    pointer.press_aimed(page)
     match step.action:
         case "click":
             return await _click_ref(locator, timeout_ms, force)

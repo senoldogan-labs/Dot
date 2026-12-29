@@ -27,7 +27,7 @@ from dotagent.browser.driver import aim
 from dotagent.browser.pages import Tab, ThreadTabs
 from dotagent.browser.pointer import GLIDE_S, is_watched
 from dotagent.browser.session import BrowserSession, no_runs_at_work
-from dotagent.browser.types import Frame, PageView, Pointed, SecretField, Step
+from dotagent.browser.types import Frame, PageView, Pointed, PointerGone, SecretField, Step
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
@@ -55,11 +55,12 @@ _HOLD_S: float = 1.5
 _RUN_WAIT_S: float = 60.0
 _JPEG_MAGIC: bytes = b"\xff\xd8"
 _PAGE: bytes = b"<!doctype html><title>Cast</title><h1>A page to cast</h1><p>It paints once and then stays still.</p>"
-# A button and a field whose places are known, and a button below the fold.
+# A button and a field whose places are known, and a button below the fold; its script says nonsense of its own size.
 _FORM: bytes = (
     b"<!doctype html><title>Form</title><style>body{margin:0}button,input{position:absolute;width:100px;height:40px;"
     b"box-sizing:border-box;border:0;padding:0}</style><button style='left:200px;top:100px'>Send</button>"
     b"<input aria-label='Name' style='left:400px;top:300px'><button style='left:20px;top:4000px'>Below</button>"
+    b"<script>window.innerWidth = 'wide'; window.innerHeight = undefined</script>"
 )
 
 
@@ -212,13 +213,15 @@ _FINISH: ScriptedTurn = ScriptedTurn(
 )
 
 
-async def _next_frame(frames: AsyncIterator[Frame | Pointed | None], within_s: float) -> Frame | Pointed | None:
+async def _next_frame(
+    frames: AsyncIterator[Frame | Pointed | PointerGone | None], within_s: float
+) -> Frame | Pointed | PointerGone | None:
     """The next item of the cast within ``within_s``: a frame, or ``None`` when only keepalives came."""
     # The cast yields at least once a second (a keepalive), so the loop never waits much past the deadline; a
     # ``wait_for`` would cancel the generator from inside and end it.
     deadline: float = time.monotonic() + within_s
     while time.monotonic() < deadline:
-        item: Frame | Pointed | None = await anext(frames)
+        item: Frame | Pointed | PointerGone | None = await anext(frames)
         if item is not None:
             return item
     return None
@@ -238,14 +241,14 @@ async def test_the_screencast_says_where_the_pointer_goes_and_only_while_it_is_w
     cast_browser: BrowserSession, site: _Site
 ) -> None:
     """Chrome's cast draws no pointer (item 4418): a watched tab is told of it on the way to a field and to a button,
-    then pressing there, before the press; an element out of view is not pointed at beforehand, and a tab nobody
-    watches is not waited for."""
+    then pressing there; an element out of view is brought into it first, as the step does; the pointer is gone when
+    the cast goes on to another tab; and a tab nobody watches is not waited for."""
     thread: str = "pointer-thread"
     view: PageView = await cast_browser.open_url(thread, f"{site.base}/form", True)
     send, name = _ref_in(view.body, "Send"), _ref_in(view.body, "Name")
     below: str = _ref_in("\n".join((await cast_browser.find(thread, "Below", 5, True)).hits), "Below")
     steps: list[Step] = [Step(action="fill", ref=name, text="Ada"), Step(action="click", ref=send)]
-    seen: list[Pointed] = []
+    seen: list[Pointed | PointerGone] = []
 
     async def watch() -> None:
         async with aclosing(cast_browser.screencast(thread)) as items:
@@ -254,24 +257,33 @@ async def test_the_screencast_says_where_the_pointer_goes_and_only_while_it_is_w
                     painted.set()
                 elif item is not None:
                     seen.append(item)
+                    told.set()
 
-    painted: asyncio.Event = asyncio.Event()
+    painted, told = asyncio.Event(), asyncio.Event()
     watching: asyncio.Task[None] = asyncio.create_task(watch())
     try:
         await asyncio.wait_for(painted.wait(), _FRAME_WAIT_S)
         await cast_browser.act(thread, steps, False, _refuse_secret_field, True)
-        assert [(one.x, one.y, one.click) for one in seen] == [(450, 320, False), (250, 120, False), (250, 120, True)]
-        assert seen[0].width > 450 and seen[0].height > 320
+        ways: list[Pointed] = [one for one in seen if isinstance(one, Pointed)]
+        assert [(one.x, one.y, one.click) for one in ways] == [(450, 320, False), (250, 120, False), (250, 120, True)]
+        assert ways[0].width > 450 and ways[0].height > 320
         seen.clear()
         await cast_browser.act(thread, [Step(action="click", ref=below)], False, _refuse_secret_field, True)
-        assert [one.click for one in seen] == [True]
+        ways = [one for one in seen if isinstance(one, Pointed)]
+        assert [one.click for one in ways] == [False, True]
+        assert 0 <= ways[0].y <= ways[0].height
+        seen.clear()
+        told.clear()
+        await cast_browser.new_tab(thread, f"{site.base}/cast", True)
+        await asyncio.wait_for(told.wait(), _FRAME_WAIT_S)
+        assert seen == [PointerGone()]
     finally:
         watching.cancel()
         await asyncio.gather(watching, return_exceptions=True)
     page: Page = cast_browser._threads[thread].tabs[0].page
     assert not is_watched(page)
     began: float = time.monotonic()
-    await aim(page, Step(action="click", ref=send))
+    assert not await aim(page, Step(action="click", ref=send))
     assert time.monotonic() - began < GLIDE_S / 2
 
 
@@ -281,13 +293,13 @@ async def test_the_screencast_sends_a_frame_when_the_page_paints_and_nothing_whi
     """A thread without a tab yields keepalives only; once a page is open, a JPEG of it arrives with its address; a
     page that does not change sends no further frame."""
     thread: str = "cast-thread"
-    idle: AsyncGenerator[Frame | Pointed | None] = cast_browser.screencast(thread)
+    idle: AsyncGenerator[Frame | Pointed | PointerGone | None] = cast_browser.screencast(thread)
     assert await _next_frame(idle, _QUIET_WAIT_S) is None
     await idle.aclose()
     await cast_browser.open_url(thread, f"{site.base}/cast", True)
-    frames: AsyncGenerator[Frame | Pointed | None] = cast_browser.screencast(thread)
+    frames: AsyncGenerator[Frame | Pointed | PointerGone | None] = cast_browser.screencast(thread)
     try:
-        first: Frame | Pointed | None = await _next_frame(frames, _FRAME_WAIT_S)
+        first: Frame | Pointed | PointerGone | None = await _next_frame(frames, _FRAME_WAIT_S)
         assert isinstance(first, Frame), "no frame came from the open page"
         assert first.url == f"{site.base}/cast"
         assert first.data.startswith(_JPEG_MAGIC)

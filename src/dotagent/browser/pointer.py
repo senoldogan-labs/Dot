@@ -39,9 +39,11 @@ _ANSWER_S: float = 2.0
 # eye still follows.
 GLIDE_S: float = 0.16
 
-# Who watches a page, told the point and whether it is pressed.
-type Watcher = Callable[[float, float, bool], None]
+# Who watches a page, told the point and whether it is pressed; answers whether the point is in the picture it shows.
+type Watcher = Callable[[float, float, bool], bool]
 _watchers: WeakKeyDictionary[Page, list[Watcher]] = WeakKeyDictionary()
+# Where the pointer of a watched page was brought for the step at hand (:func:`aim_at`).
+_aimed: WeakKeyDictionary[Page, Point] = WeakKeyDictionary()
 
 
 @contextlib.contextmanager
@@ -58,10 +60,30 @@ def is_watched(page: Page) -> bool:
     return bool(_watchers.get(page))
 
 
-def tell(page: Page, x: float, y: float, click: bool) -> None:
-    """Tell who watches ``page`` that the pointer goes to ``x``, ``y``, and presses there when ``click``."""
-    for watcher in tuple(_watchers.get(page, ())):
-        watcher(x, y, click)
+def tell(page: Page, x: float, y: float, click: bool) -> bool:
+    """Tell who watches ``page`` that the pointer goes to ``x``, ``y``, and presses there when ``click``; whether
+    anybody sees that point."""
+    return any([watcher(x, y, click) for watcher in tuple(_watchers.get(page, ()))])
+
+
+def aim_at(page: Page, x: float, y: float) -> bool:
+    """Bring the shown pointer of ``page`` to what the step at hand acts on; whether anybody sees that point."""
+    seen: bool = tell(page, x, y, click=False)
+    if seen:
+        _aimed[page] = (x, y)
+    return seen
+
+
+def forget_aim(page: Page) -> None:
+    _aimed.pop(page, None)
+
+
+def press_aimed(page: Page) -> None:
+    """Show the press where the pointer was brought (:func:`aim_at`), if it was. The page is asked nothing: this comes
+    after the last look a payment or an approval was judged by."""
+    at: Point | None = _aimed.pop(page, None)
+    if at is not None:
+        tell(page, *at, click=True)
 
 
 def path(start: Point, end: Point, count: int) -> list[Point]:

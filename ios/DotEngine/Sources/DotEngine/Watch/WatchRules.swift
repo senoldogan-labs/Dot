@@ -77,13 +77,20 @@ private struct CastPointerWire: Decodable {
     let click: Bool
 }
 
-/// The ways of the pointer `messages` tell, in their order; one off the page is left out.
-public func castPointers(of messages: [SSEMessage]) -> [CastPointer] {
+/// What a message of the cast says of the pointer: where it goes, or that the cast is on a tab it has not been in.
+public enum CastPointerNews: Sendable, Equatable {
+    case goes(CastPointer)
+    case gone
+}
+
+/// What `messages` say of the pointer, in their order; a way off the page is left out.
+public func castPointers(of messages: [SSEMessage]) -> [CastPointerNews] {
     messages.compactMap { message in
+        if message.event == "pointer_gone" { return .gone }
         guard message.event == "pointer", let wire: CastPointerWire = try? JSONDecoder().decode(CastPointerWire.self, from: Data(message.data.utf8)),
             wire.width > 0, wire.height > 0, (0...wire.width).contains(wire.x), (0...wire.height).contains(wire.y)
         else { return nil }
-        return CastPointer(x: wire.x / wire.width, y: wire.y / wire.height, click: wire.click)
+        return .goes(CastPointer(x: wire.x / wire.width, y: wire.y / wire.height, click: wire.click))
     }
 }
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from dotagent.browser.types import Frame, Pointed
+from dotagent.browser.types import Frame, Pointed, PointerGone
 from dotagent.events import LOOP_STATE_EVENT, SYSTEM_RUN_ID, THREAD_CHANGED_EVENT, EventBus
 from dotagent.server import stream
 from dotagent.server.stream import EventReader, SentEvents, encode_event
@@ -177,3 +177,4 @@ def test_screencast_helpers_track_showing_across_keepalives_and_tab_close() -> N
     told: bytes = b'event: pointer\ndata: {"x":250.0,"y":120.5,"width":1280.0,"height":800.0,"click":true}\n\n'
     assert stream._browser_cast_chunk(pointed, has_tab=True, showing=False) == (told, False)
     assert stream._browser_cast_chunk(pointed, has_tab=False, showing=True) == (idle, False)
+    assert stream._browser_cast_chunk(PointerGone(), has_tab=True, showing=True) == (stream.POINTER_GONE, True)

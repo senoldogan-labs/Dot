@@ -558,8 +558,8 @@ final class CastFeed {
         let show: @Sendable (Shown) async -> Void = { [weak self] frame in
             await self?.show(frame)
         }
-        let point: @Sendable (CastPointer) async -> Void = { [weak self] pointer in
-            await self?.point(pointer)
+        let point: @Sendable (CastPointerNews) async -> Void = { [weak self] news in
+            await self?.point(news)
         }
         let idle: @Sendable () async -> Void = { [weak self] in
             await self?.showNoPage()
@@ -631,9 +631,12 @@ final class CastFeed {
         picture.hidePointer()
     }
 
-    private func point(_ pointer: CastPointer) {
+    private func point(_ news: CastPointerNews) {
         guard !Task.isCancelled, task != nil else { return }
-        picture.point(pointer)
+        switch news {
+        case .goes(let pointer): picture.point(pointer)
+        case .gone: picture.hidePointer()
+        }
     }
 
     private func show(_ frame: Shown) {
@@ -654,7 +657,7 @@ final class CastFeed {
     /// as it is now.
     private nonisolated static func pump(
         api: DaemonAPI, run: String, opened: Double, show: @escaping @Sendable (Shown) async -> Void,
-        point: @escaping @Sendable (CastPointer) async -> Void, idle: @escaping @Sendable () async -> Void
+        point: @escaping @Sendable (CastPointerNews) async -> Void, idle: @escaping @Sendable () async -> Void
     ) async throws {
         var parser: SSEParser = SSEParser()
         var meter: LiveFrameMeter = LiveFrameMeter(opened: opened)
@@ -662,7 +665,7 @@ final class CastFeed {
         for try await chunk in api.screencast(run: run) {
             let messages: [SSEMessage] = parser.feed(chunk)
             // Before the picture, which takes a moment to decode: the pointer is told ahead of what it does.
-            for pointer in castPointers(of: messages) { await point(pointer) }
+            for news in castPointers(of: messages) { await point(news) }
             let frame: CastFrame
             switch castNews(of: messages) {
             case .frame(let newest): frame = newest

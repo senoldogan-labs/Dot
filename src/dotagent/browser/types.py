@@ -521,3 +521,7 @@ class Pointed(FrozenModel):
     width: float
     height: float
     click: bool
+
+
+class PointerGone(FrozenModel):
+    """The cast went on to another tab, where Dot's pointer has not been yet."""
