@@ -291,7 +291,7 @@ async def test_no_message_waits_for_the_model_to_load(
 async def test_a_packed_copy_that_fails_costs_no_lookup(
     embedder: OwnEmbedder, started: list[str], scripts: dict[str, str], monkeypatch: pytest.MonkeyPatch, fails: str
 ) -> None:
-    """Item 4441: at its start or in a question, the pinned file answers that question and the next, and rests."""
+    """Item 4441: at its start or in a question; the pinned file answers that question and the next ones, and rests."""
     scripts["packed_model answer"] = fails
     await _daemon_starts(embedder)
     monkeypatch.setattr(own_model, "IDLE_S", 0.05)
@@ -301,7 +301,20 @@ async def test_a_packed_copy_that_fails_costs_no_lookup(
     async with asyncio.timeout(10):
         assert await process.wait() == 0
     assert _lengths(await embedder.embed(["seventy"])) == [7]
-    assert started == ["packed_model make", "packed_model answer", "model_worker", "model_worker"]
+    assert started == ["packed_model make", *["packed_model answer"] * 2, *["model_worker"] * 2]
+
+
+async def test_a_copy_that_failed_once_is_asked_again(
+    embedder: OwnEmbedder, started: list[str], scripts: dict[str, str]
+) -> None:
+    """Item 4441: a process that something else ended is no reason to go back to loading the model after each pause."""
+    ended: str = "if not mark.exists(): mark.touch(); raise SystemExit('killed')"
+    scripts["packed_model answer"] = (
+        f"import pathlib, sys\nmark = pathlib.Path(sys.argv[2], 'ended')\n{ended}\n{_STAND_IN}"
+    )
+    await _daemon_starts(embedder)
+    assert _lengths(await embedder.embed(["four"])) == [4]
+    assert started == ["packed_model make", "packed_model answer", "packed_model answer"]
 
 
 async def test_a_making_that_fails_or_is_stopped_leaves_nothing(

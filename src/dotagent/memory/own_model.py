@@ -101,6 +101,8 @@ RETRY_AFTER_S: float = 3600.0
 _PACKED: str = "bge-m3-packed-"
 _PACKING_BYTES: int = 1_200_000_000
 _PACKING_S: float = 300.0
+# After as many failures in a row a copy is left to the daemon's next start.
+_COPY_FAILURES: int = 2
 
 
 def runs_here() -> bool:
@@ -305,9 +307,9 @@ class OwnEmbedder:
     def __init__(self, folder: Path) -> None:
         self._folder: Path = folder
         self._process: asyncio.subprocess.Process | None = None
-        # The packed copy the process answers from; ``None`` for the pinned file, and for good once a copy has failed.
+        # The packed copy the process answers from, ``None`` for the pinned file, and how often in a row one failed.
         self._copy: Path | None = None
-        self._copy_failed: bool = False
+        self._copy_failures: int = 0
         self._asking: asyncio.Lock = asyncio.Lock()
         self._asked: int = 0
         self._starting: asyncio.Task[None] | None = None
@@ -335,14 +337,7 @@ class OwnEmbedder:
         async with self._asking:
             self._stay()
             try:
-                answer: _Answer = await self._answer_or_end(texts, context)
-            except ProviderTransportError as error:
-                if self._copy is None:
-                    raise
-                # What is wrong with the packed copy fails no lookup: the pinned file answers, now and from here on.
-                log.warning("memory_model_copy_left", error=error.message)
-                self._copy_failed = True
-                answer = await self._answer_or_end(texts, context)
+                answer: _Answer = await self._answer(texts, context)
             finally:
                 # Also when who asked gave up (a run's start waits for its notes only so long): the process goes on, and
                 # its late answer is passed over by its number.
@@ -350,6 +345,22 @@ class OwnEmbedder:
         if answer.error:
             raise ProviderProtocolError(f"the memory's model could not read a text: {answer.error}", context)
         return _rows(answer, len(texts), context)
+
+    async def _answer(self, texts: list[str], context: JsonObject) -> _Answer:
+        """The answer of the packed copy or the pinned file. What is wrong with a copy fails no lookup: the texts are
+        asked again, of the pinned file once the copy failed twice in a row or was found broken and taken away."""
+        while True:
+            try:
+                answer: _Answer = await self._answer_or_end(texts, context)
+            except ProviderTransportError as error:
+                if self._copy is None or self._copy_failures >= _COPY_FAILURES:
+                    raise
+                self._copy_failures += 1
+                log.warning("memory_model_copy_failed", failures=self._copy_failures, error=error.message)
+            else:
+                if self._copy is not None:
+                    self._copy_failures = 0
+                return answer
 
     async def _answer_or_end(self, texts: list[str], context: JsonObject) -> _Answer:
         """The process's answer. One that gives none is ended, with an error that says why."""
@@ -388,7 +399,7 @@ class OwnEmbedder:
 
     def _copy_to_use(self) -> Path | None:
         copy: Path = packed_copy(self._folder)
-        return copy if not self._copy_failed and copy.is_dir() else None
+        return copy if self._copy_failures < _COPY_FAILURES and copy.is_dir() else None
 
     async def _running(self) -> asyncio.subprocess.Process:
         if self._process is not None and self._copy is None and await asyncio.to_thread(self._copy_to_use) is not None:

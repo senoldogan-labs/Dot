@@ -303,7 +303,7 @@ async def _find_by_meaning(runtime: Runtime, stopping: asyncio.Event) -> None:
     if embedder is not None and embeds_with(runtime.config.memory) == "builtin":
         await keep_own_model(models_dir(), stopping, partial(tell_not_fetched, runtime.bus))
         if await keep_packed_copy(models_dir(), floor_bytes(runtime.config.store.min_free_gb)):
-            # A failure is the embedder's to tell, as at any text.
+            # The runtime's embedder logs a failure and tells the owner itself (WatchedEmbedder, item 1308).
             with contextlib.suppress(ProviderError):
                 await embedder.embed(["ready"])
     await warm_help_vectors(runtime)

@@ -224,7 +224,7 @@ dotx memory reindex      # embed every note again, for example after changing [m
   stays, so no message waits for the model to load. A copy is for one version of the model's runtime and one processor:
   when either changes, the next start makes another from the fetched file and removes the old one. Where there is no
   copy (making one takes 1.2 GB for a moment, and is left out where that would leave the disk less than `[store]
-  min_free_gb`; `memory_model_not_packed` in the log says why) or it is damaged (`memory_model_copy_left`), the process
+  min_free_gb`; `memory_model_not_packed` in the log says why) or it is damaged (`memory_model_copy_failed`), the process
   reads the fetched file, as `model_worker`: it starts with the first text (some two seconds), holds half a gigabyte and
   more, and ends after five minutes without one. The vectors are the same either way, and those Ollama's `bge-m3` gives
   to within a hundredth or two, so notes embedded before stay as they are. `embed_provider = "ollama"` asks the Ollama
