@@ -9,6 +9,7 @@ nothing hidden there is read.
 
 import hashlib
 import io
+import threading
 from dataclasses import dataclass
 
 import Quartz
@@ -87,6 +88,10 @@ def read_lines(picture: Image.Image, languages: tuple[str, ...] = ()) -> tuple[T
 # The last frame read and its lines, in the picture's pixels (item 4430): a SHA-256 of the frame, never its pixels. One
 # slot, as the screen a run looks at again is the one it has just seen. A run's end empties it.
 _frame: tuple[bytes, tuple[TextLine, ...]] | None = None
+# Counts the reads begun and the times the slot was emptied: a read overtaken by either leaves its text nowhere.
+_turn: int = 0
+# Guards the two, and is never held while a frame is hashed or read.
+_frame_lock: threading.Lock = threading.Lock()
 
 
 def _identity(picture: Image.Image) -> bytes:
@@ -100,21 +105,27 @@ def _identity(picture: Image.Image) -> bytes:
 def read_frame(picture: Image.Image) -> tuple[TextLine, ...]:
     """:func:`read_lines` of a screenshot, what it hides blacked out already. The very frame read last gives the lines
     it gave then. A read that failed or found nothing is not kept, so the next look tries again."""
-    global _frame
+    global _frame, _turn
+    with _frame_lock:
+        _turn += 1
+        turn: int = _turn
     identity: bytes = _identity(picture)
-    # Taken once: another thread may put its own frame there meanwhile.
-    held: tuple[bytes, tuple[TextLine, ...]] | None = _frame
-    if held is not None and held[0] == identity:
-        return held[1]
-    # The text of a screen that is gone does not outlive it, even when this read fails.
-    _frame = None
+    with _frame_lock:
+        if _frame is not None and _frame[0] == identity:
+            return _frame[1]
+        if turn == _turn:
+            # The text of a screen that is gone does not outlive it, even when this read fails.
+            _frame = None
     lines: tuple[TextLine, ...] = read_lines(picture)
-    if lines:
-        _frame = (identity, lines)
+    with _frame_lock:
+        if lines and turn == _turn:
+            _frame = (identity, lines)
     return lines
 
 
 def forget_frame() -> None:
-    """Drop the text of the last frame."""
-    global _frame
-    _frame = None
+    """Drop the text of the last frame, and of one still being read."""
+    global _frame, _turn
+    with _frame_lock:
+        _turn += 1
+        _frame = None

@@ -6,8 +6,10 @@ The same frame looked at again within a run is read once (item 4430).
 The pictures are drawn here; nothing looks at the screen.
 """
 
+import threading
 import zlib
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
@@ -148,6 +150,36 @@ def test_a_read_that_failed_is_tried_again_and_leaves_no_older_text(monkeypatch:
         assert shots._text_of(config, picture, area) == ()
         assert ocr._frame is None
     assert [line.text for line in shots._text_of(config, picture, area)] == ["Archive"]
+
+
+@pytest.mark.parametrize("meanwhile", ["forgotten", "another frame read"])
+def test_a_read_overtaken_in_another_thread_leaves_no_text(
+    monkeypatch: pytest.MonkeyPatch, reads: list[tuple[int, int]], meanwhile: str
+) -> None:
+    """The slot is emptied, or takes a newer frame, while Vision still reads: the older text does not come back."""
+    older: Image.Image = _picture(1, [("Older", 50, 60)], size=(300, 200))
+    newer: Image.Image = _picture(1, [("Newer", 50, 60)], size=(320, 200))
+    vision = ocr.read_lines
+    began, go_on = threading.Event(), threading.Event()
+
+    def held_up(picture: Image.Image) -> tuple[ocr.TextLine, ...]:
+        if picture.size == older.size:
+            began.set()
+            assert go_on.wait(30)
+        return vision(picture)
+
+    monkeypatch.setattr(ocr, "read_lines", held_up)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reading = pool.submit(ocr.read_frame, older)
+        assert began.wait(30)
+        if meanwhile == "forgotten":
+            ocr.forget_frame()
+        else:
+            ocr.read_frame(newer)
+        go_on.set()
+        assert [line.text for line in reading.result(30)] == ["Older"]
+    assert "Older" not in repr(ocr._frame)
+    assert (ocr._frame is None) == (meanwhile == "forgotten")
 
 
 def _read(picture: Image.Image) -> None:
