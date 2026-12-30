@@ -421,39 +421,68 @@ def _known_ref(index: dict[int, list[tuple[int, AXElement]]], element: AXElement
     return next((ref for ref, candidate in index.get(hash(element), []) if candidate == element), None)
 
 
-def _rows_near(rows: Sequence[AXElement], shown: Sequence[AXElement], clip: Rect, deadline: float) -> list[int]:
+def _row_frame(row: AXElement) -> Rect | None:
+    """Where a row is; ``None`` when it does not say, or is folded to nothing."""
+    core, _ = _read_core(row)
+    frame: Rect | None = None if core is None else core.state.frame
+    return frame if frame is not None and frame.width > 0 and frame.height > 0 else None
+
+
+def _fills(frames: Collection[Rect], area: Rect, clip: Rect) -> bool:
+    """Whether rows at ``frames`` leave no room for one more in the part of a list (``area``) that is inside ``clip``.
+    A list may hold its rows in another order than it shows them; a row that was missed leaves its place empty."""
+    if any(frame.width * 2 <= area.width for frame in frames):  # another row may be beside it
+        return False
+    room: float = min(frame.height for frame in frames)
+    bottom: float = min(area.y + area.height, clip.y + clip.height)
+    reached: float = max(area.y, clip.y)
+    for frame in sorted(frames, key=lambda each: each.y):
+        if min(frame.y, bottom) - reached >= room:
+            return False
+        reached = max(reached, frame.y + frame.height)
+    return bottom - reached < room
+
+
+def _rows_near(
+    rows: Sequence[AXElement], shown: Sequence[AXElement], area: Rect, clip: Rect, deadline: float
+) -> list[int]:
     """The places in ``rows`` of those that can be inside ``clip``: the ones the list shows (``shown``), and from each
     of them on, up and down, the rows until one is wholly above or below. A window has room for rows its list has
     scrolled just out of sight, and a walk of every row shows them. Empty when that cannot be told: a shown row is not
-    among ``rows``, or one on the way does not say where it is."""
+    among ``rows``, one on the way does not say where it is, or they leave room for a row that was not met."""
     hashes: set[int] = {hash(row) for row in shown}
     seeds: list[int] = [at for at, row in enumerate(rows) if hash(row) in hashes and row in shown]
     if len(seeds) != len(shown):
         return []
     near: set[int] = set(seeds)
+    frames: list[Rect | None] = [_row_frame(rows[at]) for at in seeds]
     for step in (-1, 1):
         for seed in seeds:
             at: int = seed + step
             while 0 <= at < len(rows) and at not in near and time.perf_counter() < deadline:
-                core, _ = _read_core(rows[at])
-                frame: Rect | None = None if core is None else core.state.frame
-                if frame is None or frame.width <= 0 or frame.height <= 0:
-                    return []
-                if frame.y >= clip.y + clip.height or frame.y + frame.height <= clip.y:
+                frame: Rect | None = _row_frame(rows[at])
+                frames.append(frame)
+                if frame is None or frame.y >= clip.y + clip.height or frame.y + frame.height <= clip.y:
                     break
                 near.add(at)
                 at += step
-    return sorted(near)
+    placed: list[Rect] = [frame for frame in frames if frame is not None]
+    return sorted(near) if len(placed) == len(frames) and _fills(placed, area, clip) else []
 
 
 def _list_children(
-    element: AXElement, children: tuple[AXElement, ...], clip: Rect | None, deadline: float, skipped: dict[int, int]
+    element: AXElement,
+    children: tuple[AXElement, ...],
+    area: Rect | None,
+    clip: Rect | None,
+    deadline: float,
+    skipped: dict[int, int],
 ) -> tuple[AXElement, ...]:
     """The children of a list that a walk needs: a list of 10 000 rows answers with the ones on screen. A table of
     macOS names only its visible rows (item 4432), so the rows out of reach of ``clip`` leave its children and all else
     stays, in its order. With no ``clip``, or a list that does not say which rows those are, every child is walked."""
     visible: tuple[AXElement, ...] = _elements_of(_read_counted(element, "AXVisibleChildren", skipped))
-    if visible or clip is None:
+    if visible or area is None or clip is None:
         return visible or children
     shown: tuple[AXElement, ...] = _elements_of(_read_counted(element, "AXVisibleRows", skipped))
     if not shown:
@@ -465,7 +494,7 @@ def _list_children(
     # themselves took longer than all the rest of the walk.
     if [hash(child) for child in children[first:after]] != [hash(row) for row in rows]:
         return children
-    near: list[int] = _rows_near(rows, shown, clip, deadline)
+    near: list[int] = _rows_near(rows, shown, area, clip, deadline)
     return (*children[:first], *(rows[at] for at in near), *children[after:]) if near else children
 
 
@@ -525,7 +554,9 @@ def snapshot(
                 clip: Rect | None = root.clip if pending.strict else None
                 children: tuple[AXElement, ...] = core.children
                 if state.role in _VIRTUAL_LIST_ROLES:
-                    children = _list_children(pending.element, children, clip, started + limits.budget_s, skipped)
+                    children = _list_children(
+                        pending.element, children, state.frame, clip, started + limits.budget_s, skipped
+                    )
                 strict: bool = pending.strict and state.role not in _FREE_ROLES
                 stack.extend(_Pending(child, pending.depth + 1, indent, strict) for child in reversed(children))
     return Snapshot(
