@@ -58,18 +58,9 @@ def _key(row: LibraryItem | _Record) -> tuple[float, str]:
 
 
 async def _pinned(store: Store) -> _Pinned:
-    """A pinned page counts by each of its revisions, as every one of them was shown in a chat. A pinned output
-    deleted while this reads is left out, as a chat deleted while the list reads is (item 4215)."""
-    pages: list[str] = []
-    for output in await store.list_saved_outputs():
-        if output.pinned_at is None:
-            continue
-        try:
-            revisions = await store.list_saved_revisions(output.id)
-        except NotFoundError:
-            continue
-        pages.extend(revision.page_id for revision in revisions)
-    return frozenset(pages)
+    """A pinned page counts by each of its revisions, as every one of them was shown in a chat. One read takes them all,
+    so an output deleted meanwhile is in it whole or not at all (item 4427)."""
+    return await store.pinned_page_ids()
 
 
 async def _chat_records(gallery: Gallery, chat_id: str) -> list[_Record]:
