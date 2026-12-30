@@ -201,7 +201,7 @@ def test_a_password_manager_macos_has_no_id_for_is_looked_up_in_the_registry(
 
 
 def test_a_screenshot_of_known_applications_starts_no_lsappinfo(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Item 4433: listing every application took over 100 ms of each screenshot. The window server, whose windows (the
+    """Item 4433: listing every application was a process started for each screenshot. The window server, whose windows (the
     menu bar) are on every screen and which is no application, does not bring it back."""
 
     def listed() -> dict[int, str | None]:
