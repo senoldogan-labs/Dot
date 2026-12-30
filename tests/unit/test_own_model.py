@@ -8,6 +8,7 @@ import threading
 from collections.abc import AsyncIterator, Iterator, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -15,9 +16,19 @@ from numpy.typing import NDArray
 
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import EmbedderNotReadyError, ProviderError, ProviderProtocolError, ProviderTransportError
+from dotagent.core.paths import models_dir
 from dotagent.memory import model_worker, own_model
 from dotagent.memory.embedder import build_embedder, embeds_with
-from dotagent.memory.own_model import ModelFile, OwnEmbedder, fetch_own_model, files_ready, keep_own_model
+from dotagent.memory.own_model import (
+    ModelFile,
+    OwnEmbedder,
+    fetch_own_model,
+    files_ready,
+    keep_own_model,
+    keep_packed_copy,
+    packed_copy,
+)
+from dotagent.server.daemon import _find_by_meaning
 
 _BODIES: dict[str, bytes] = {"a/words.spm": b"words" * 40, "a/model.onnx": b"weights" * 400_000}
 
@@ -37,6 +48,13 @@ for line in sys.stdin:
         continue
     rows = array.array("f", [n for text in texts for n in (float(len(text)), 1.0)])
     print(json.dumps({"id": asked["id"], "width": 2, "vectors": base64.b64encode(rows.tobytes()).decode()}), flush=True)
+"""
+
+# The making's part: it writes the copy into the folder it is given.
+_MAKING: str = """
+import pathlib, sys, time
+make, model, vocabulary, folder = sys.argv[1:]
+pathlib.Path(folder, "graph.onnx").write_text("whole")
 """
 
 
@@ -148,22 +166,63 @@ async def test_a_failed_fetch_is_told_once_and_tried_again_until_the_daemon_stop
 
 
 @pytest.fixture
-async def embedder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[OwnEmbedder]:
-    """The embedder with its files there and the stand-in for its process."""
+def scripts() -> dict[str, str]:
+    """The stand-ins for the model's processes, each by its module and what it is told to do. A test may change them."""
+    return {"model_worker": _STAND_IN, "packed_model answer": _STAND_IN, "packed_model make": _MAKING}
+
+
+@pytest.fixture
+def started() -> list[str]:
+    """Which of ``scripts`` were started."""
+    return []
+
+
+@pytest.fixture
+async def embedder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started: list[str], scripts: dict[str, str]
+) -> AsyncIterator[OwnEmbedder]:
+    """The embedder with its files in Dot's home and stand-ins for its processes."""
+    monkeypatch.setenv("DOT_HOME", str(tmp_path))
+    models_dir().mkdir()
     for file, body in zip(own_model.FILES, _BODIES.values(), strict=True):
-        (tmp_path / file.name).write_bytes(body)
+        (models_dir() / file.name).write_bytes(body)
     real = asyncio.create_subprocess_exec
 
     async def stand_in(*words: str, **options: object) -> asyncio.subprocess.Process:
         assert words[0] == "/usr/bin/sandbox-exec" and "(deny network*)" in words[2]
-        assert words[3:7] == (sys.executable, "-I", "-m", "dotagent.memory.model_worker")
-        assert options["env"] == {"PATH": "/usr/bin:/bin", "ORT_DISABLE_TELEMETRY": "1"}
-        return await real(sys.executable, "-I", "-c", _STAND_IN, **options)  # type: ignore[arg-type]
+        assert words[3:6] == (sys.executable, "-I", "-m")
+        assert options["env"] == {
+            "PATH": "/usr/bin:/bin",
+            "ORT_DISABLE_TELEMETRY": "1",
+            "MallocSpaceEfficient": "1",
+        }
+        module: str = words[6].removeprefix("dotagent.memory.")
+        started.append(module if module == "model_worker" else f"{module} {words[7]}")
+        return await real(sys.executable, "-I", "-c", scripts[started[-1]], *words[7:], **options)  # type: ignore[arg-type]
 
     monkeypatch.setattr(own_model.asyncio, "create_subprocess_exec", stand_in)
-    made: OwnEmbedder = OwnEmbedder(tmp_path)
+    made: OwnEmbedder = OwnEmbedder(models_dir())
     yield made
     await made.aclose()
+
+
+async def _daemon_starts(embedder: OwnEmbedder) -> None:
+    """What the daemon does for the model as it starts, on a disk that has room."""
+    config: AppConfig = load_default_config()
+    store = config.store.model_copy(update={"min_free_gb": 0.0})
+    runtime = SimpleNamespace(
+        memory=SimpleNamespace(embedder=embedder),
+        config=config.model_copy(update={"store": store}),
+        bus=None,
+        help_vectors=None,
+    )
+    await _find_by_meaning(runtime, asyncio.Event())  # type: ignore[arg-type]
+
+
+async def _idle_end_passed(embedder: OwnEmbedder) -> None:
+    async with asyncio.timeout(10):
+        while embedder._resting is not None:  # noqa: ASYNC110 - the timer that ends an idle process has no event
+            await asyncio.sleep(0.01)
 
 
 def _lengths(vectors: Sequence[Sequence[float]]) -> list[int]:
@@ -213,6 +272,75 @@ async def test_the_process_ends_when_nobody_asks(embedder: OwnEmbedder, monkeypa
     async with asyncio.timeout(10):
         assert await process.wait() == 0
     assert _lengths(await embedder.embed(["four"])) == [4]
+
+
+async def test_no_message_waits_for_the_model_to_load(
+    embedder: OwnEmbedder, started: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4441: it is ready before the first message, and still there for the one after a pause."""
+    monkeypatch.setattr(own_model, "IDLE_S", 0.05)
+    await _daemon_starts(embedder)
+    before: list[str] = list(started)
+    assert _lengths(await embedder.embed(["four"])) == [4]
+    await _idle_end_passed(embedder)
+    assert _lengths(await embedder.embed(["seventy"])) == [7]
+    assert started == before
+
+
+@pytest.mark.parametrize("fails", ["raise SystemExit('broken')", "input(); raise SystemExit('broken')"])
+async def test_a_packed_copy_that_fails_costs_no_lookup(
+    embedder: OwnEmbedder, started: list[str], scripts: dict[str, str], monkeypatch: pytest.MonkeyPatch, fails: str
+) -> None:
+    """Item 4441: at its start or in a question, the pinned file answers that question and the next, and rests."""
+    scripts["packed_model answer"] = fails
+    await _daemon_starts(embedder)
+    monkeypatch.setattr(own_model, "IDLE_S", 0.05)
+    assert _lengths(await embedder.embed(["four"])) == [4]
+    process = embedder._process
+    assert process is not None
+    async with asyncio.timeout(10):
+        assert await process.wait() == 0
+    assert _lengths(await embedder.embed(["seventy"])) == [7]
+    assert started == ["packed_model make", "packed_model answer", "model_worker", "model_worker"]
+
+
+async def test_a_making_that_fails_or_is_stopped_leaves_nothing(
+    embedder: OwnEmbedder, started: list[str], scripts: dict[str, str]
+) -> None:
+    """Item 4441: a copy has its name only once it is whole, so half a one is never answered from."""
+    files: dict[str, bytes] = _held(models_dir())
+    scripts["packed_model make"] = f"{_MAKING}\nraise SystemExit('no space left on device')"
+    await _daemon_starts(embedder)
+    assert _held(models_dir()) == files
+    scripts["packed_model make"] = f"{_MAKING}\ntime.sleep(600)"
+    starting: asyncio.Task[None] = asyncio.create_task(_daemon_starts(embedder))
+    async with asyncio.timeout(10):
+        while not any(models_dir().glob("*/graph.onnx")):  # noqa: ASYNC110 - another process writes it
+            await asyncio.sleep(0.01)
+        starting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await starting
+    assert _held(models_dir()) == files
+    # Nor where the disk would be left too full.
+    assert not await keep_packed_copy(models_dir(), 1 << 62) and _held(models_dir()) == files
+    assert _lengths(await embedder.embed(["four"])) == [4]
+    assert started == ["packed_model make", "packed_model make", "model_worker"]
+
+
+async def test_a_copy_for_another_runtime_is_made_anew(
+    embedder: OwnEmbedder, started: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4441: it is laid out for one version of the runtime; the old one goes, and what a killed daemon left."""
+    await _daemon_starts(embedder)
+    old: Path = packed_copy(models_dir())
+    left: Path = models_dir() / f"{old.name}-part-killed"
+    await asyncio.to_thread(left.mkdir)
+    await embedder.aclose()
+    monkeypatch.setattr(own_model, "version", lambda name: "99.0")
+    await _daemon_starts(embedder)
+    new: Path = packed_copy(models_dir())
+    assert [path for path in models_dir().iterdir() if path.is_dir()] == [new] and new != old
+    assert started == ["packed_model make", "packed_model answer"] * 2
 
 
 async def test_without_its_files_the_words_are_all_there_is(tmp_path: Path) -> None:
