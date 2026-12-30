@@ -632,15 +632,18 @@ def _write_image(directory: Path, image: ImageData) -> str:
     return path.name
 
 
+# The extensions ``image_file_name`` gives.
+_IMAGE_EXTENSIONS: tuple[str, ...] = (*_EXTENSIONS.values(), "bin")
 # The shape of the names made by ``image_file_name``: how a screenshot file is told from any other file in its folder
 # and found in the text of a message or an event.
-_IMAGE_NAME: re.Pattern[str] = re.compile(rf"\b[0-9a-f]{{24}}\.(?:{'|'.join([*_EXTENSIONS.values(), 'bin'])})\b")
+_IMAGE_NAME: re.Pattern[str] = re.compile(rf"\b[0-9a-f]{{24}}\.(?:{'|'.join(_IMAGE_EXTENSIONS)})\b")
 
 
-def _names_an_image(column: str) -> str:
-    """What the stored text in ``column`` must hold to name a screenshot file (:data:`_IMAGE_NAME`), as SQL: a text that
-    does not is passed over in the database rather than read into Python. ``instr`` is a plain search."""
-    return " OR ".join(f"instr({column}, '.{extension}') > 0" for extension in [*_EXTENSIONS.values(), "bin"])
+def _names_an_image(column: str, extensions: Sequence[str]) -> str:
+    """What the stored text in ``column`` must hold to name a screenshot file (:data:`_IMAGE_NAME`) with one of the
+    ``extensions``, as SQL: a text that does not is passed over in the database rather than read into Python. ``instr``
+    is a plain search."""
+    return " OR ".join(f"instr({column}, '.{extension}') > 0" for extension in extensions)
 
 
 def image_names_in(texts: Iterable[str]) -> set[str]:
@@ -3900,11 +3903,11 @@ class Store:
         # the chats into Python took 9.5 of the 13 seconds ten chats took to delete, under the write lock.
         rows: list[aiosqlite.Row] = await self._all(
             f"{doomed} SELECT data AS text FROM events WHERE run_id IN (SELECT id FROM doomed)"
-            f" AND ({_names_an_image('data')})"
+            f" AND ({_names_an_image('data', _IMAGE_EXTENSIONS)})"
             f" UNION ALL SELECT body FROM messages WHERE thread_id IN ({','.join('?' * len(threads))})"
-            f" AND ({_names_an_image('body')})"
+            f" AND ({_names_an_image('body', _IMAGE_EXTENSIONS)})"
             f" UNION ALL SELECT body FROM message_archive WHERE thread_id IN ({','.join('?' * len(named))})"
-            f" AND ({_names_an_image('body')})",
+            f" AND ({_names_an_image('body', _IMAGE_EXTENSIONS)})",
             named + threads + named,
         )
         return await asyncio.to_thread(image_names_in, [str(row["text"]) for row in rows])
@@ -3938,27 +3941,37 @@ class Store:
             log.warning("screenshot_files_not_removed", error=error.message, **error.context)
 
     async def _named_images(self, candidates: set[str]) -> set[str]:
-        """Those of the screenshot files ``candidates`` that a stored message, one kept aside, or an event names. The
-        messages and the ones kept aside are read each in one question, as their rows have no key that only grows (a
-        compaction between two parts could give a new row the number of one read already); the events, the bulk, in
-        parts of ``_ROWS_PER_READ`` by their growing id. The write lock is held for one question only, so that a read
-        does not see the half of another writer's transaction (as :meth:`load_messages`) and other writers go on
-        between the parts; the names are found off the event loop (:func:`image_names_in`)."""
+        """Those of the screenshot files ``candidates`` that a stored message, one kept aside, or an event names. Only
+        the texts that hold an extension the candidates have are read out of the database (item 4428): a text that names
+        one holds its extension. The messages and the ones kept aside are read each in one question, as their rows have
+        no key that only grows (a compaction between two parts could give a new row the number of one read already); the
+        events, the bulk, in parts of ``_ROWS_PER_READ`` by their growing id, counted before the texts are told apart,
+        so that no part is longer for few matches. The write lock is held for one question only, so that a read does not
+        see the half of another writer's transaction (as :meth:`load_messages`) and other writers go on between the
+        parts; the names are found off the event loop (:func:`image_names_in`)."""
+        extensions: list[str] = [
+            extension for extension in _IMAGE_EXTENSIONS if any(name.endswith(f".{extension}") for name in candidates)
+        ]
         named: set[str] = set()
         for table in ("messages", "message_archive"):
             async with self._write_lock:
-                rows: list[aiosqlite.Row] = await self._all(f"SELECT body AS text FROM {table}", ())
+                rows: list[aiosqlite.Row] = await self._all(
+                    f"SELECT body AS text FROM {table} WHERE {_names_an_image('body', extensions)}", ()
+                )
             named |= candidates & await asyncio.to_thread(image_names_in, [str(row["text"]) for row in rows])
         last: int = 0
         while True:
             async with self._write_lock:
                 rows = await self._all(
-                    "SELECT id, data AS text FROM events WHERE id > ? ORDER BY id LIMIT ?", (last, _ROWS_PER_READ)
+                    f"SELECT id, CASE WHEN {_names_an_image('data', extensions)} THEN data END AS text FROM events"
+                    " WHERE id > ? ORDER BY id LIMIT ?",
+                    (last, _ROWS_PER_READ),
                 )
             if not rows:
                 return named
             last = int(rows[-1]["id"])
-            named |= candidates & await asyncio.to_thread(image_names_in, [str(row["text"]) for row in rows])
+            texts: list[str] = [str(row["text"]) for row in rows if row["text"] is not None]
+            named |= candidates & await asyncio.to_thread(image_names_in, texts)
 
     async def _return_free_pages(self) -> None:
         """Hand the pages that a delete freed back to the disk, ``_VACUUM_PAGES`` at a time with the write lock let go
