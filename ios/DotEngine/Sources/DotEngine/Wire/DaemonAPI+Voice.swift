@@ -26,7 +26,46 @@ public struct VoiceStream: Codable, Sendable, Hashable {
 public struct VoiceTranscript: Codable, Sendable, Hashable {
     public let text: String
 
-    public init(text: String) { self.text = text }
+    public let plain: String?
+
+    public init(text: String) {
+        self.text = text
+        plain = nil
+    }
+}
+
+/// A reply belongs to one recording and one untouched draft, even if an edit is undone.
+public struct VoiceDraft: Sendable {
+    private var recording: UUID?
+    private var expected: String?
+
+    public init() {}
+
+    public mutating func begin() -> UUID {
+        let id = UUID()
+        recording = id
+        expected = nil
+        return id
+    }
+
+    public mutating func presented(_ text: String, for id: UUID) -> Bool {
+        guard recording == id else { return false }
+        expected = text
+        return true
+    }
+
+    public mutating func invalidate() {
+        recording = nil
+        expected = nil
+    }
+
+    public mutating func changed(to text: String) {
+        if let expected, text != expected { invalidate() }
+    }
+
+    public func accepts(_ id: UUID, current: String) -> Bool {
+        recording == id && expected == current
+    }
 }
 
 private struct VoiceOpenBody: Encodable { let language: String }
@@ -81,6 +120,11 @@ extension DaemonAPI {
     /// The owner's tick: the words of the stream.
     public func endVoiceStream(_ stream: String) async throws(DaemonRequestError) -> VoiceTranscript {
         try await send("POST", "/api/voice/streams/\(stream)/end", body: nil)
+    }
+
+    public func correctVoice(_ words: VoiceTranscript) async throws(DaemonRequestError) -> VoiceTranscript {
+        // The Mac gives up first: twelve seconds, and a second more for every hundred characters.
+        try await slowSend("POST", "/api/voice/correct", body: Self.json(words), wait: 120)
     }
 
     /// The owner's cross: nothing is written down.

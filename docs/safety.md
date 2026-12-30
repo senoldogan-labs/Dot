@@ -115,14 +115,13 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
 - **To your own Mac, from the phone, if you have it write down there: your voice as you speak, which stays on your
   devices.** When Dot Next's Settings › Voice says to write down on the Mac (item 1802; else Dot Next writes down on the
   iPhone and the sound leaves nothing), the app records the microphone and streams the sound to the daemon on this Mac
-  while you speak, in pieces, over your tailnet, behind the phone's key like every request. The Mac writes it down as it
-  comes with macOS 26's own dictation, on the device, with a small program the
-  daemon builds with Apple's developer tools, and answers with the words at the tick, which go into the box and are sent
-  nowhere until you press send. The sound goes to that program through a pipe and is never written to a file; it and
-  the words are never logged and never kept, and no one else gets them: not Apple, not Google, not Dot's makers. What
-  does leave this Mac is macOS's own request, once for each language you use: it downloads the language's dictation
-  model from Apple (the model that System Settings › Keyboard › Dictation offers) and keeps it; the request has none of
-  your voice or words in it.
+  while you speak, in pieces, over your tailnet, behind the phone's key like every request. The daemon streams
+  audio through a pipe and keeps it only in memory. Apple's recognizer downloads its language model from Apple.
+  For Turkish the daemon also downloads a program and models from this repository's release. Neither download
+  includes your words or sound.
+- **To your model provider, before you send a message**, when the Mac's Turkish download writes down your voice,
+  Dot sends the text with and without vocabulary hints and names of repositories in its workspace to correct
+  spelling. Only the dictated part of the draft goes. The daemon neither logs nor saves the audio or the text.
 - **To nobody, in a call on the iPhone with its own voice** (item 3952, how a call goes until you pick another): the
   iPhone's recognizer writes down your words on the device and its own voice reads the answer; the words go to the chat
   as your message, marked as spoken: what they set off waits for your tap where a Talk session's would (below).

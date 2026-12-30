@@ -336,7 +336,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(accounts_router(ctx))
     app.include_router(vault_router(ctx))
     app.include_router(vault_items_router(ctx))
-    app.include_router(voice_router(ctx.runtime.transcriber))
+    app.include_router(voice_router(ctx.runtime))
     cadence: bool = cadence_importable()
     app.include_router(talk_router(ctx, ctx.talk, read_cadence_control, cadence))
 

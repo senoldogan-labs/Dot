@@ -83,7 +83,7 @@ from dotagent.store.models import (
 )
 from dotagent.tailnet import TailnetState
 from dotagent.undo.restore import UndoAction, UndoState
-from dotagent.voice.wav import MAX_PIECE_BYTES
+from dotagent.voice.wav import MAX_PIECE_BYTES, MAX_RECORDING_CHARS
 
 _GOAL_CHARS: int = 50_000
 # The longest address an agent's instructions came from (item 2286).
@@ -785,6 +785,15 @@ class TranscriptView(FrozenModel):
     """The words a recording was written down as; empty when nothing was heard in it."""
 
     text: str
+    # The hearing without the word list, for the correction (item 4424); none when Apple wrote it down.
+    plain: str | None = None
+
+
+class VoiceCorrection(FrozenModel):
+    """The two hearings of one recording, to be corrected (item 4424)."""
+
+    text: str = Field(min_length=1, max_length=MAX_RECORDING_CHARS)
+    plain: str = Field(max_length=MAX_RECORDING_CHARS)
 
 
 class LoopRequest(FrozenModel):

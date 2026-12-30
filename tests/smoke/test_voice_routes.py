@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -142,6 +143,7 @@ def mac_can(stand_in: StandIn, monkeypatch: pytest.MonkeyPatch) -> StandIn:
     """This Mac as one that can write down: the compiler the daemon builds with is the stand-in. The daemon of this
     module remembers a Mac without a compiler for a short while, and one with it for its life: the Mac that could not
     (the test before) is asked again at once, and the stand-in, once found, is the one every test after it finds."""
+    monkeypatch.setattr(helper, "download", AsyncMock())
     monkeypatch.setenv("DOT_SWIFTC", str(stand_in.compiler))
     monkeypatch.setattr(helper, "MISSING_KEPT_S", 0.0)
     stand_in.says()

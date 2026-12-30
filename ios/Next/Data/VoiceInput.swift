@@ -53,7 +53,7 @@ final class VoiceInput {
     /// writing (item 2048: a pause closes an utterance inside the task, and the next words start from empty).
     @ObservationIgnored private var transcript: DictationTranscript = .empty
     @ObservationIgnored private var feed: MacVoiceFeed?
-    @ObservationIgnored private var deliver: ((String) -> Void)?
+    @ObservationIgnored private var deliver: ((String, VoiceTranscript?) -> Void)?
     @ObservationIgnored private var learned: ((MicPort) -> Void)?
     @ObservationIgnored private var finalWait: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -70,7 +70,7 @@ final class VoiceInput {
         let mac: DaemonAPI?
         let locale: Locale
         let order: [MicSlot]
-        let deliver: (String) -> Void
+        let deliver: (String, VoiceTranscript?) -> Void
         let learned: (MicPort) -> Void
     }
 
@@ -380,6 +380,7 @@ final class VoiceInput {
         tap = nil
         phase = keep ? .transcribing : .idle
         var words: String?
+        var hearing: VoiceTranscript?
         var failure: String?
         if keep {
             if let request {
@@ -396,7 +397,8 @@ final class VoiceInput {
                 words = transcript.closingLive().text
             } else if let feed {
                 do {
-                    words = try await feed.end()
+                    hearing = try await feed.end()
+                    words = hearing?.text
                 } catch {
                     logger.error("the Mac could not write the recording down error=\(String(describing: error), privacy: .public)")
                     failure = String(localized: "Your Mac could not write it down: \(macWords(error))", comment: "Composer: the Mac's dictation failed; the argument is why")
@@ -414,7 +416,7 @@ final class VoiceInput {
         startedAt = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         let spoken: String = (words ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !spoken.isEmpty { deliver?(spoken) }
+        if !spoken.isEmpty { deliver?(spoken, hearing) }
         deliver = nil
         notice = why
         if let failure {
@@ -516,7 +518,7 @@ final class VoiceTap: @unchecked Sendable {
 /// numbers never cross), ended at ✓ with the Mac's words or dropped at ✕.
 final class MacVoiceFeed: Sendable {
     private let continuation: AsyncStream<Data>.Continuation
-    private let sender: Task<String, Error>
+    private let sender: Task<VoiceTranscript, Error>
 
     /// `failed` is told when the stream cannot be opened or fed before its end (not when it is dropped).
     init(api: DaemonAPI, language: String, failed: @escaping @Sendable () -> Void) {
@@ -548,7 +550,7 @@ final class MacVoiceFeed: Sendable {
                     try await api.feedVoice(stream: opened.id, piece: number, samples: piece)
                     number += 1
                 }
-                return try await api.endVoiceStream(opened.id).text
+                return try await api.endVoiceStream(opened.id)
             } catch {
                 try? await api.dropVoiceStream(opened.id)
                 continuation.finish()
@@ -560,7 +562,7 @@ final class MacVoiceFeed: Sendable {
 
     func append(_ samples: Data) { continuation.yield(samples) }
 
-    func end() async throws -> String {
+    func end() async throws -> VoiceTranscript {
         continuation.finish()
         return try await sender.value
     }

@@ -400,6 +400,7 @@ POST /api/threads/{thread_id}/stop
 POST /api/updates/check
 POST /api/vault/items
 POST /api/vault/items/import
+POST /api/voice/correct
 POST /api/voice/report
 POST /api/voice/sessions
 POST /api/voice/streams

@@ -8,12 +8,15 @@ hashes, starts a program with an argument list and a small environment, streams 
 writes no sound to a file."""
 
 import asyncio
+import hashlib
 import os
 import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from structlog.testing import capture_logs
 
@@ -21,7 +24,7 @@ from dotagent.config import load_default_config
 from dotagent.core.errors import InvalidValueError, NotFoundError, VoiceError
 from dotagent.core.paths import voice_dir
 from dotagent.runtime import _dot_paths
-from dotagent.voice import helper
+from dotagent.voice import helper, turkish
 from dotagent.voice.helper import LANGUAGE_TAG, SOURCE, Ability, Transcriber
 from dotagent.voice.toolchain import NO_COMPILER
 from dotagent.voice.wav import RECORDING_RATE, TAIL_SECONDS
@@ -696,3 +699,79 @@ def test_what_the_daemon_builds_and_runs_is_among_the_paths_a_runs_commands_may_
     monkeypatch.setenv("DOT_HOME", str(tmp_path / "home"))
     assert voice_dir() == tmp_path / "home" / "voice"
     assert voice_dir() in _dot_paths(load_default_config())
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    fetch = AsyncMock()
+    monkeypatch.setattr(helper, "download", fetch)
+    return fetch
+
+
+def _listen(stand: Stand, monkeypatch: pytest.MonkeyPatch, script: str) -> Path:
+    folder = stand.folder / "voice"
+    folder.mkdir()
+    program = folder / "listen"
+    program.write_text("#!/bin/sh\ncat >/dev/null\n" + script)
+    program.chmod(0o700)
+    for name in ("tr-az.tzf", "vad.onnx"):
+        (folder / name).touch()
+    hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+    monkeypatch.setattr(helper, "TURKISH_FILES", hashes)
+    return program
+
+
+async def test_turkish_dictation_uses_both_hearings(stand: Stand, monkeypatch: pytest.MonkeyPatch) -> None:
+    transcriber = _transcriber(stand)
+    program = _listen(
+        stand,
+        monkeypatch,
+        """echo '[{"text":"Klaudufler"}]'
+echo null
+echo '[{"text":"Claude flor"}]'
+echo null
+""",
+    )
+    name = await transcriber.open("tr-TR")
+    await transcriber.feed(name, 0, PIECE)
+    assert await transcriber.hearings(name) == ("Claude flor", "Klaudufler")
+    assert await _write_down(transcriber, "en-US") == f"en-US {GIVEN_BYTES}"
+    program.write_text("#!/bin/sh\necho null\necho null")
+    assert await _write_down(transcriber, "tr-TR") == f"tr-TR {GIVEN_BYTES}"
+
+
+@pytest.mark.parametrize("script", ["exit 1", "echo broken"])
+async def test_apple_gets_all_the_sound_after_failure(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch, script: str
+) -> None:
+    _listen(stand, monkeypatch, script)
+    transcriber = _transcriber(stand)
+    name = await transcriber.open("tr-TR")
+    await transcriber.feed(name, 0, PIECE)
+    await transcriber.feed(name, 1, PIECE)
+    assert await transcriber.end(name) == f"tr-TR {GIVEN_BYTES + len(PIECE)}"
+
+
+async def test_missing_download_does_not_hold_up_apple(stand: Stand, offline: AsyncMock) -> None:
+    transcriber = _transcriber(stand)
+    assert await _write_down(transcriber, "en-US") == f"en-US {GIVEN_BYTES}"
+    offline.assert_not_called()
+    assert await _write_down(transcriber, "tr-TR") == f"tr-TR {GIVEN_BYTES}"
+    offline.assert_awaited_once()
+    # A download that failed is tried again at the next recording.
+    assert await _write_down(transcriber, "tr-TR") == f"tr-TR {GIVEN_BYTES}"
+    assert offline.await_count == 2
+
+
+@pytest.mark.parametrize("broken", [True, False])
+async def test_bad_release_is_not_installed_and_apple_still_works(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch, broken: bool
+) -> None:
+    data = b"not a zip"
+    if broken:
+        monkeypatch.setattr(turkish, "_SHA", hashlib.sha256(data).hexdigest())
+    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=data)))
+    monkeypatch.setattr(turkish.httpx, "AsyncClient", lambda **kwargs: client)
+    await turkish.download(stand.folder / "voice")
+    assert not (stand.folder / "voice/listen").exists()
+    assert await _write_down(_transcriber(stand), "tr-TR") == f"tr-TR {GIVEN_BYTES}"

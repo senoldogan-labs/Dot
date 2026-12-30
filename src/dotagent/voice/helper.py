@@ -1,6 +1,8 @@
 """Writing down what the owner says on this Mac with a program the daemon builds (items 626, 969).
 
-The program is ``transcribe.swift``: macOS 26's own dictation model, on the device, behind a command line
+Turkish streams prefer the pinned helper in :mod:`dotagent.voice.turkish` and retain samples in memory for replay
+on failure. The fallback and the program for all other languages is ``transcribe.swift``:
+macOS 26's own dictation model, on the device, behind a command line
 (``<program> <language>`` reads 16 kHz mono 16-bit samples on its standard input, writes them down as they come, and
 prints one line of JSON when that input ends). The daemon builds it with the Swift compiler of Apple's developer tools
 (:mod:`dotagent.voice.toolchain`), once in its life, the first time it is needed or a page asks whether this Mac can
@@ -43,6 +45,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import FrozenModel
 from dotagent.voice.toolchain import Toolchain, find_compiler, small_environment
+from dotagent.voice.turkish import TURKISH_FILES, WORDS, download, projects, readings
 from dotagent.voice.wav import MAX_RECORDING_SECONDS, RECORDING_RATE, TAIL_SECONDS
 
 log = get_logger(__name__)
@@ -134,6 +137,7 @@ class _Stream:
     last: float
     lock: asyncio.Lock
     ending: bool
+    replay: bytearray | None
 
 
 def _digest_of(path: Path) -> str | None:
@@ -191,6 +195,7 @@ class Transcriber:
 
     def __init__(self, folder: Path) -> None:
         self._folder: Path = folder
+        self._download: asyncio.Task[None] | None = None
         self._building: asyncio.Lock = asyncio.Lock()
         self._built: _Built | None = None
         self._failed: tuple[float, VoiceError] | None = None
@@ -363,6 +368,36 @@ class Transcriber:
                 log.warning("voice_program_failed", code=answer.error, detail=answer.detail)
                 raise VoiceError(UNREADABLE, {"code": "failed", "detail": answer.detail, **context})
 
+    def _installed(self) -> bool:
+        return all(_digest_of(self._folder / name) == digest for name, digest in TURKISH_FILES.items())
+
+    async def _start(self, program: Path, *args: str) -> asyncio.subprocess.Process:
+        return await asyncio.create_subprocess_exec(
+            str(program),
+            *args,
+            cwd=self._folder,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=small_environment(),
+        )
+
+    async def _listen(self, language: str) -> tuple[asyncio.subprocess.Process, bytearray | None]:
+        if language.lower().startswith("tr-"):
+            if await asyncio.to_thread(self._installed):
+                try:
+                    folder = _private(self._folder)
+                    names = await asyncio.to_thread(projects, folder.parent / "workspace")
+                    process = await self._start(folder / "listen")
+                    if process.stdin is not None:
+                        process.stdin.write((", ".join([*WORDS, *names]) + "\n").encode())
+                    return process, bytearray()
+                except OSError:
+                    log.warning("dictation_start_failed")
+            elif self._download is None or self._download.done():
+                self._download = asyncio.create_task(download(self._folder))
+        return await self._start(await self._program(), language), None
+
     async def open(self, language: str) -> str:
         """Start the program for a stream in ``language`` (``tr-TR``) and return the stream's name. ``VoiceError`` says
         what to do when the Mac cannot (``context["code"]``, ``busy`` when ``_AT_ONCE`` are open);
@@ -371,7 +406,6 @@ class Transcriber:
             raise InvalidValueError(
                 "that is not a language: write it as en-US or tr-TR", {"language": language[:_TAG_CHARS]}
             )
-        program: Path = await self._program()
         taken: int = len(self._streams) + self._opening
         if taken >= _AT_ONCE:
             raise VoiceError(
@@ -380,14 +414,7 @@ class Transcriber:
             )
         self._opening += 1
         try:
-            process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-                str(program),
-                language,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=small_environment(),
-            )
+            process, replay = await self._listen(language)
         except OSError as error:
             raise VoiceError(UNREADABLE, {"code": "failed", "error": error.strerror or str(error)}) from error
         finally:
@@ -396,6 +423,7 @@ class Transcriber:
         now: float = time.monotonic()
         self._streams[name] = _Stream(
             process=process,
+            replay=replay,
             language=language,
             next_piece=0,
             given=0,
@@ -438,6 +466,8 @@ class Transcriber:
             stream.next_piece += 1
             stream.given += len(pcm)
             stream.last = time.monotonic()
+            if stream.replay is not None:
+                stream.replay.extend(pcm)
             await self._write(name, stream, pcm)
             # A write the program was slow to take is no silence of the page's.
             stream.last = time.monotonic()
@@ -450,12 +480,18 @@ class Transcriber:
             raise VoiceError(UNREADABLE, {"code": "failed", "error": "the program has no input"})
         try:
             pipe.write(pcm)
-            await pipe.drain()
-        except (BrokenPipeError, ConnectionResetError) as error:
+            if stream.replay is None:
+                await pipe.drain()
+            else:
+                await asyncio.wait_for(pipe.drain(), RUN_TIMEOUT_S)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError) as error:
             if self._streams.get(name) is not stream:
                 # The cross, or the watch, dropped it while the piece was on its way: nothing is to be said of its
                 # program, which was killed (item 976).
                 raise NotFoundError("that recording was dropped", {"code": "gone"}) from error
+            if stream.replay is not None:
+                await self._replay(name, stream)
+                return
             self._streams.pop(name, None)
             outcome: _Outcome = await self._answer(stream, RUN_TIMEOUT_S)
             self._words(outcome, stream.language)
@@ -463,7 +499,53 @@ class Transcriber:
                 UNREADABLE, {"code": "failed", "error": "the program ended before the recording did"}
             ) from error
 
+    async def _replay(self, name: str, stream: _Stream) -> None:
+        """Give Apple's program all the sound so far, in place of the Turkish one that failed."""
+        log.warning("dictation_using_apple")
+        if stream.process.returncode is None:
+            stream.process.kill()
+            await stream.process.wait()
+        program = await self._program()
+        if self._streams.get(name) is not stream:
+            raise NotFoundError("that recording was dropped", {"code": "gone"})
+        try:
+            stream.process = await self._start(program, stream.language)
+        except OSError as error:
+            raise VoiceError(UNREADABLE, {"code": "failed"}) from error
+        if self._streams.get(name) is not stream:
+            stream.process.kill()
+            await stream.process.wait()
+            raise NotFoundError("that recording was dropped", {"code": "gone"})
+        sound, stream.replay = stream.replay, None
+        if sound is not None:
+            await self._write(name, stream, bytes(sound))
+
+    async def _finish(self, name: str, stream: _Stream) -> tuple[str, str | None]:
+        """The words, and the hearing without the word list when the Turkish program wrote them down."""
+        if stream.replay is not None:
+            try:
+                outcome = await self._answer(stream, RUN_TIMEOUT_S)
+                if outcome.returncode == 0:
+                    return readings(outcome.out)
+                log.warning("dictation_program_failed", returncode=outcome.returncode)
+            except (VoiceError, ValueError, TypeError, KeyError):
+                log.warning("dictation_unreadable")
+            await self._replay(name, stream)
+        await self._write(name, stream, _TAIL)
+        if stream.process.stdin is not None:
+            stream.process.stdin.close()
+        seconds = RUN_TIMEOUT_S if stream.language in self._written else FIRST_RUN_TIMEOUT_S
+        outcome = await self._answer(stream, seconds)
+        if self._streams.get(name) is not stream:
+            raise NotFoundError("that recording was dropped", {"code": "gone"})
+        return self._words(outcome, stream.language), None
+
     async def end(self, name: str) -> str:
+        """The words of the stream ``name`` alone (:meth:`hearings`)."""
+        text, _ = await self.hearings(name)
+        return text
+
+    async def hearings(self, name: str) -> tuple[str, str | None]:
         """The owner's tick: the stream ``name`` is given its silence at the end, its input ends, and the words come
         back (``""`` when nothing was heard). ``VoiceError`` says what to do when the Mac could not write it down."""
         stream: _Stream = self._stream(name)
@@ -473,19 +555,15 @@ class Transcriber:
             stream.ending = True
             started: float = time.monotonic()
             try:
-                await self._write(name, stream, _TAIL)
-                pipe: asyncio.StreamWriter | None = stream.process.stdin
-                if pipe is not None:
-                    pipe.close()
-                seconds: float = RUN_TIMEOUT_S if stream.language in self._written else FIRST_RUN_TIMEOUT_S
-                outcome: _Outcome = await self._answer(stream, seconds)
+                if stream.replay is not None and stream.process.stdin is not None:
+                    stream.process.stdin.close()
+                result = await self._finish(name, stream)
                 # The cross while the words were awaited: the program was killed, and nothing is said of it.
                 if self._streams.get(name) is not stream:
                     raise NotFoundError("that recording was dropped", {"code": "gone"})
-                text: str = self._words(outcome, stream.language)
             finally:
                 if self._streams.get(name) is stream:
-                    del self._streams[name]
+                    await self._kill(name)
         self._written.add(stream.language)
         log.info(
             "voice_written_down",
@@ -493,7 +571,7 @@ class Transcriber:
             seconds=round(stream.given / (RECORDING_RATE * 2), 1),
             took_s=round(time.monotonic() - started, 2),
         )
-        return text
+        return result
 
     async def drop(self, name: str) -> None:
         """The owner's cross: the stream ``name`` ends and nothing is written down. One that is no longer open is let
