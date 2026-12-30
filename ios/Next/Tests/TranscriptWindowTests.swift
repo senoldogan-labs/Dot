@@ -1,6 +1,6 @@
-import DotEngine
 import XCTest
 
+@testable import DotEngine
 @testable import DotNext
 
 /// Item 2633: the stretch of a long chat the transcript draws (`TranscriptWindow`).
@@ -44,6 +44,50 @@ final class TranscriptWindowTests: XCTestCase {
         XCTAssertEqual(TranscriptWindow.opening(blocks(200), run: nil), .from(blocks(200)[170].id), "any other chat opens as ever")
         XCTAssertEqual(TranscriptWindow.opening([message], run: "run_a"), .from("u:run_a"))
         XCTAssertNil(TranscriptWindow.opening([], run: nil))
+    }
+
+    func testOnlyAReaderBelowTheOlderStepsIsPutBack() {
+        let drawn: [String] = ["u:old", "u:run_a", "a:1", "a:2", "a:60", "a:61"]
+        XCTAssertEqual(anchorWhenOlderStepsCome(visible: ["a:61", "a:60"], drawn: drawn, message: "u:run_a"), "a:60")
+        XCTAssertNil(anchorWhenOlderStepsCome(visible: ["u:run_a", "a:60"], drawn: drawn, message: "u:run_a"), "the message stays in sight")
+        XCTAssertNil(anchorWhenOlderStepsCome(visible: ["a:60"], drawn: ["a:60", "a:61"], message: "u:run_a"), "nothing came into the window")
+    }
+
+    /// The chat as the screen builds it: opened at its newest steps, then with the older ones.
+    @MainActor func testTheBlockBeingReadIsTheSameOnceTheOlderStepsCame() throws {
+        func call(_ id: Int) -> EventRecord {
+            EventRecord(
+                id: id, runId: "run_a", ts: Double(id), kind: "tool_call",
+                data: ["call_id": .string("c\(id)"), "tool": .string("shell"), "step": .int(id)])
+        }
+        let run: RunRecord = RunRecord(
+            id: "run_a", threadId: "thr", goal: "Read it all", mode: "task", model: "m", status: "running", createdAt: 1, finishedAt: nil,
+            result: "", parentRunId: nil, source: "ui", effort: nil, inputTokens: nil, outputTokens: nil, approvals: nil, followsReaction: nil)
+        let view: ThreadView = ThreadView(
+            revision: 1, thread: ThreadRecord(id: "thr", title: "Chat", source: "ui", createdAt: 1, updatedAt: 1, agentId: nil),
+            summary: nil, runs: [run], older: false, newest: RunDetail(run: run, title: "Chat", active: true, held: false, choices: nil),
+            newestEvents: (6...9).map(call), newestEventsCut: true,
+            queue: QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil), asks: [], helpers: [], background: [],
+            reactions: [], drafts: [])
+        let shown: ChatShown = ChatShown()
+        func blocks(_ chat: ChatProjection, version: Int) -> [TranscriptBlock] {
+            let key: ShownKey = ShownKey(
+                version: version, pending: [], telling: .steps(.showAll), streaming: true, context: .none,
+                lines: TranscriptLines(autoLines: true, workTime: false, foldSteps: false))
+            return shown.drawn(of: chat, key: key).blocks
+        }
+        var chat: ChatProjection = ChatReducer.opening(ChatProjection(threadId: "thr"), connection: 1).0
+        chat = ChatReducer.viewLoaded(ChatReducer.opened(chat, connection: 1), view: view, connection: 1).0
+        chat = ChatReducer.frame(chat, .historySent(HistorySent(runId: "run_a", sentTo: 0)), connection: 1).0
+        let first: [TranscriptBlock] = blocks(chat, version: 1)
+        let window: TranscriptWindow = try XCTUnwrap(.opening(first, run: chat.runOpenedAtItsEnd))
+        let read: [String] = window.drawn(first).map(\.id)
+        for id in 1...5 { chat = ChatReducer.frame(chat, .event(call(id)), connection: 1).0 }
+        XCTAssertEqual(window.drawn(blocks(chat, version: 2)).map(\.id), read)
+        chat = ChatReducer.frame(chat, .historySent(HistorySent(runId: "run_a", sentTo: nil)), connection: 1).0
+        let whole: [TranscriptBlock] = blocks(chat, version: 3)
+        XCTAssertEqual(window.drawn(whole).map(\.id), read)
+        XCTAssertGreaterThan(whole.count, first.count, "the older steps stand before the window")
     }
 
     func testEarlierAddsAStepOfOlderBlocksThenAll() {

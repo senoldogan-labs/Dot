@@ -124,6 +124,15 @@ func anchorWhenStepsGo(visible: [String], drawn: [String], surviving: Set<String
     return drawn[last...].first(where: { surviving.contains($0) }) ?? drawn[..<last].last(where: { surviving.contains($0) })
 }
 
+/// The row put back in sight when a run's older steps came between its `message` and the newest ones the owner reads (item
+/// 4445): the topmost in sight, when it stands below them. The message and what is above it stay where they are, and with
+/// no message drawn the steps went before all of `drawn`, the rows drawn now. Pure.
+func anchorWhenOlderStepsCome(visible: [String], drawn: [String], message: String) -> String? {
+    let seen: Set<String> = Set(visible)
+    guard let at = drawn.firstIndex(of: message), let top = drawn.firstIndex(where: seen.contains), top > at else { return nil }
+    return drawn[top]
+}
+
 /// Where the owner reads while the steps show (item 4009): the chat, the blocks drawn and the ones in sight, kept by
 /// reference so that a scroll writing them draws nothing again (item 1932). Only written while the steps show, so the
 /// frame that takes the step rows away still reads the place as it was with them.
@@ -1353,12 +1362,11 @@ struct ChatScreen: View {
     }
 
     /// The older steps of `run` came (item 4445). They go before the window, unless the owner had its message shown above
-    /// the newest steps: they stand between the two then, and the row the owner reads is put back at the top.
+    /// the newest steps: they stand between the two then, and a step the owner reads below them is put back at the top.
     private func keepPlaceBelow(_ run: String) {
-        let ids: [String] = window.drawn(built.blocks).map(\.id)
-        let seen: Set<String> = Set(readingPlace.visible)
-        guard !pinned, readingPlace.thread == thread, let message = ids.firstIndex(of: "u:\(run)"),
-            let anchor = ids[(message + 1)...].first(where: seen.contains) ?? ids.first(where: seen.contains)
+        guard !pinned, readingPlace.thread == thread,
+            let anchor = anchorWhenOlderStepsCome(
+                visible: readingPlace.visible, drawn: window.drawn(built.blocks).map(\.id), message: "u:\(run)")
         else { return }
         Task {
             try? await Task.sleep(for: .milliseconds(16))
