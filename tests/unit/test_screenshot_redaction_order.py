@@ -170,6 +170,21 @@ def test_a_password_manager_that_quit_while_the_picture_was_taken_is_blacked_out
     assert picture.getpixel((80, 80)) == _WHITE
 
 
+def test_a_password_manager_opened_while_the_picture_was_taken_is_asked_for_by_its_own_pid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 4433: only the owners of the windows given are asked for, so those read after the capture must be given."""
+    world = _World(monkeypatch, (_NOTES,))
+    live: dict[int, str | None] = {1: "com.apple.Notes", 3: "com.1password.1password"}
+    _running(monkeypatch, live, lambda: dict(live))
+    world.on_capture = lambda: setattr(world, "now", (_TRESOR, _NOTES))
+
+    picture, redacted = shots._picture_of(load_default_config().desktop, _AREA, (_NOTES,))
+
+    assert redacted == 1
+    assert picture.getpixel((30, 30)) == _BLACK
+
+
 @pytest.mark.parametrize("missed", [{}, {3: None}], ids=["no answer", "an answer without an id"])
 def test_a_password_manager_macos_has_no_id_for_is_looked_up_in_the_registry(
     monkeypatch: pytest.MonkeyPatch, missed: dict[int, str | None]

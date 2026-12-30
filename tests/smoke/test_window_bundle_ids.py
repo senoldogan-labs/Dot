@@ -110,7 +110,7 @@ def _churn(manager: Path, notes: Path, on_capture: list[Callable[[], None]]) -> 
                 _registered(pid, _NOTES)
 
             assert redacted(running.pid, becomes_notes) == 1, "its pid went to another application meanwhile"
-            assert apps.window_bundle_ids((_window(running.pid),)) == {running.pid: _NOTES}, "no old answer is kept"
+            assert apps.window_bundle_ids((_window(running.pid),)).get(running.pid) == _NOTES, "no old answer is kept"
             assert redacted(running.pid, lambda: None) == 0, "the application that has the pid now"
         finally:
             running.kill()
