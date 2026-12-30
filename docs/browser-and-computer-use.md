@@ -745,8 +745,9 @@ Both modes share what follows.
   says whether Chrome names the tab's window, which is the first thing Playwright asks of a new tab before it reports
   it, and how many pages Playwright did report meanwhile and of what kind (blank, a new tab of Dot's, or at an
   address, which is never named: in the owner's Chrome it may be a tab of the owner's; item 1160). The cause of such
-  a tab is not known yet, and these tell the browser's side of the handover from the page's the next time. A
-  quiet read's tab is closed the way it was made, through Chrome's own `Target.closeTarget`: Playwright's close never
+  a tab is not known yet, and these tell the browser's side of the handover from the page's the next time. The
+  blank tab Chrome starts with is taken by what is opened first, a chat's page or a quiet read, so none is left in the
+  window (item 4446). A quiet read's tab is closed the way it was made, through Chrome's own `Target.closeTarget`: Playwright's close never
   came back for a tab whose failed navigation Chrome was still committing its error page in (item 960). A close that
   fails after the page was read is logged and no longer replaces the page with an error (item 1297): the tab is closed
   again at the next round of the idle reaper.
