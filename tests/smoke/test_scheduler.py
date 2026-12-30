@@ -604,10 +604,16 @@ async def test_a_goal_is_not_written_over_a_newer_one_nor_where_the_run_could_ma
     await store.update_schedule(now.id, now.name, now.cron, None, now.goal, now.mode, options, True, now.next_run_at)
     own: JsonObject = _rewrite(await store.get_schedule(now.id), "Draft the invoices of Koivu alone")
     await refused(run.model_copy(update={"agent_id": mover.id}), own, "only if it may make schedules")
-    # One made on the phone has no chat before its first run, and a key in a goal is shown to a run as ***.
+    # One made on the phone has no chat before its first run.
     await refused(run, _rewrite(await _schedule(runtime, _cron("New", "0 9 * * *")), "Tell me what is new"), "no chat")
-    shop: ScheduleRecord = await _in_chat(runtime, run, _cron("Shop", "0 9 * * *"))
-    await refused(run, _rewrite(shop, "Ask the shop twice, with the key ***"), "stands for a secret")
+    # A key in a goal is shown to a run as ***, so the run would lose it, whatever else in the goal looks like that.
+    keyed: ScheduleRequest = _cron("Shop", "0 9 * * *").model_copy(
+        update={"goal": "Ask the shop\n***\nIts password: kuusi-metsa-77"}
+    )
+    for goal in ("Ask the shop twice\n***\nIts password: ***", "Ask the shop twice"):
+        await refused(run, _rewrite(await _in_chat(runtime, run, keyed), goal), "holds a secret")
+    ruled: JsonObject = _rewrite(await _in_chat(runtime, run, _cron("Shop", "0 9 * * *")), "Ask the shop\n***\nTwice")
+    await _prepare(runtime, run, "schedule_change", ruled)
     # The morning brief writes its goal at every firing: a change of the stored one would say "done" and do nothing.
     brief: ScheduleRecord = await _in_chat(runtime, run, _cron("Morning brief", "0 8 * * *"))
     kept: str | None = await store.kv_get(BRIEF_KEY)

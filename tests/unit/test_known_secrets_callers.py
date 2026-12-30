@@ -130,6 +130,8 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "agent/owner_instructions.py:_checked": (False,),
     # A note a tool saves or a pin makes is refused for a secret it holds; saved, it has the values masked.
     "tools/memory.py:_secret_refusal": (False,),
+    # A schedule's goal is not rewritten by a run when it holds a key, which the run is not shown (item 4443).
+    "tools/schedule.py:_refuse_rewrite": (False,),
     # What one agent quotes of the others (item 890): every secret Dot holds is masked.
     "tools/office.py:_agents_now_tool.run": (True,),
     # A chat read by read_chat, and the list of chats (item 953).
@@ -145,6 +147,8 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "server/routes_threads.py:_search_hits": (True,),
     # A record read back by its id (item 924) is masked as a chat read is.
     "tools/recall.py:_recall_tool.run": (True,),
+    # The goals of a chat's schedules, told under the message that starts a run (item 4443), as recall shows them.
+    "agent/chat_schedules.py:chat_schedules_note": (True,),
     # What a command prints while it runs, shown live (item 4021).
     "tools/live_output.py:_judged": (True,),
     # A command's long output, masked before it is kept in a file (item 4058).

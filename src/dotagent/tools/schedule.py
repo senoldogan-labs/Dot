@@ -20,7 +20,7 @@ from dotagent.agent.bounds import agent_runs_commands
 from dotagent.agent.owner_words import typed_words, without_repeats
 from dotagent.config import SchedulerConfig, ShellConfig
 from dotagent.core.errors import InvalidValueError, ToolInputError
-from dotagent.core.text import SECRET_MASK
+from dotagent.core.text import redact_known
 from dotagent.core.types import JsonObject
 from dotagent.policy.paths import expand_path
 from dotagent.policy.types import APPROVALS_STRICTEST_FIRST, ActionInfo, ApprovalMode, Flag, Risk
@@ -49,6 +49,7 @@ from dotagent.scheduler.precheck import check_name, ready_check
 from dotagent.scheduler.timing import Timing, describe_timing, format_local, local_moment, next_firing, plan_timing
 from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.scheduler.watch import MOST_SOURCES, watch_sources
+from dotagent.secrets import known_secrets
 from dotagent.server import CLI_SOURCE
 from dotagent.store.db import Store
 from dotagent.store.models import (
@@ -790,9 +791,10 @@ async def _refuse_rewrite(args: ChangeArgs, record: ScheduleRecord, ctx: ToolCon
         if record.options.agent_id != ctx.agent_id or (held and SCHEDULE_CREATE_TOOL not in held):
             raise ToolInputError("an agent rewrites only what runs as itself, and only if it may make schedules", said)
     await _refuse_elsewhere(record, ctx)
-    if SECRET_MASK in (args.goal or "") and SECRET_MASK not in record.goal:
-        # A key in the goal is shown to the run so, and would be lost.
-        raise ToolInputError(f"{SECRET_MASK} stands for a secret of the goal: the user rewrites it on the phone", said)
+    # Masked as it is wherever a run reads it: what the run did not see it would lose.
+    known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
+    if redact_known(record.goal, known) != record.goal:
+        raise ToolInputError("its goal holds a secret you are not shown: the user rewrites it on the phone", said)
     if args.revision != schedule_revision(record):
         raise ToolInputError("its goal is another one by now: recall shows it as it stands, with its revision", said)
 

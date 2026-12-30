@@ -513,16 +513,16 @@ does not name as it is and removes watched sources with an empty list and a chec
 The same tool moves a schedule to another time, switches it off or on and pauses it until a day, in place (item 4384),
 and rewrites what it does (item 4443), never its chat or approvals. A new goal is written in the chat the schedule goes
 on in alone, whose yeses and keys its runs have, and by a run that may make such a schedule there: a bot rewrites only
-what runs as itself. It is judged as a new schedule is, under the name `schedule_goal`, with the whole of it on the card:
-a rule that stops or asks at `schedule_create` or `schedule_change` holds for it, and an *Always allow* for moving a
-schedule does not cover it. The run names the revision of the goal it read, so an edit of yours on the phone meanwhile is
-refused to be written over. The schedule's runs take your words as their authority, those it stood for and those of the
-run that rewrote it, never the goal's wording, and a goal written by a run that read outside content marks the schedule
-as made from it. The morning brief and the evening check-in write their goals themselves and are not rewritten, nor is a
-schedule with no chat yet, before its first run, and a goal that would put `***`, as a run is shown a key, in the key's
-place is refused. Of a
-schedule whose runs ask you less than the run that calls it, that run may only switch it off or pause it longer, and a
-task started by voice neither moves, rewrites nor switches on one that was not made by voice.
+what runs as itself. It is judged as a new schedule is, under the name `schedule_goal`, with the whole of it on the
+card: a rule that stops or asks at `schedule_create` or `schedule_change` holds for it, and an *Always allow* for
+moving a schedule does not cover it. The run names the revision of the goal it read, so an edit of yours on the phone
+meanwhile is refused to be written over. The schedule's runs take your words as their authority, those it stood for and
+those of the run that rewrote it, never the goal's wording, and a goal written by a run that read outside content marks
+the schedule as made from it. The morning brief and the evening check-in write their goals themselves and are not
+rewritten, nor is a schedule with no chat yet, before its first run, nor a goal that holds a key, which a run is shown
+as `***` and would lose. Of a schedule whose runs ask you less than the run that calls it, that run may only switch it
+off or pause it longer, and a task started by voice neither moves, rewrites nor switches on one that was not made by
+voice.
 
 A message of yours that starts a task in a chat with repeating schedules is told them under it (item 4443): each with its
 rhythm, a pause and its whole goal, once, and again when one changed. So what you decide in the chat reaches the work Dot
