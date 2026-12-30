@@ -421,6 +421,54 @@ def _known_ref(index: dict[int, list[tuple[int, AXElement]]], element: AXElement
     return next((ref for ref, candidate in index.get(hash(element), []) if candidate == element), None)
 
 
+def _rows_near(rows: Sequence[AXElement], shown: Sequence[AXElement], clip: Rect, deadline: float) -> list[int]:
+    """The places in ``rows`` of those that can be inside ``clip``: the ones the list shows (``shown``), and from each
+    of them on, up and down, the rows until one is wholly above or below. A window has room for rows its list has
+    scrolled just out of sight, and a walk of every row shows them. Empty when that cannot be told: a shown row is not
+    among ``rows``, or one on the way does not say where it is."""
+    hashes: set[int] = {hash(row) for row in shown}
+    seeds: list[int] = [at for at, row in enumerate(rows) if hash(row) in hashes and row in shown]
+    if len(seeds) != len(shown):
+        return []
+    near: set[int] = set(seeds)
+    for step in (-1, 1):
+        for seed in seeds:
+            at: int = seed + step
+            while 0 <= at < len(rows) and at not in near and time.perf_counter() < deadline:
+                core, _ = _read_core(rows[at])
+                frame: Rect | None = None if core is None else core.state.frame
+                if frame is None or frame.width <= 0 or frame.height <= 0:
+                    return []
+                if frame.y >= clip.y + clip.height or frame.y + frame.height <= clip.y:
+                    break
+                near.add(at)
+                at += step
+    return sorted(near)
+
+
+def _list_children(
+    element: AXElement, children: tuple[AXElement, ...], clip: Rect | None, deadline: float, skipped: dict[int, int]
+) -> tuple[AXElement, ...]:
+    """The children of a list that a walk needs: a list of 10 000 rows answers with the ones on screen. A table of
+    macOS names only its visible rows (item 4432), so the rows out of reach of ``clip`` leave its children and all else
+    stays, in its order. With no ``clip``, or a list that does not say which rows those are, every child is walked."""
+    visible: tuple[AXElement, ...] = _elements_of(_read_counted(element, "AXVisibleChildren", skipped))
+    if visible or clip is None:
+        return visible or children
+    shown: tuple[AXElement, ...] = _elements_of(_read_counted(element, "AXVisibleRows", skipped))
+    if not shown:
+        return children
+    rows: tuple[AXElement, ...] = _elements_of(_read_counted(element, "AXRows", skipped))
+    first: int = next((at for at, child in enumerate(children) if child == rows[0]), 0) if rows else 0
+    after: int = first + len(rows)
+    # Rows of another kind, or a list that changed between two reads. By their hashes: comparing 10 000 elements
+    # themselves took longer than all the rest of the walk.
+    if [hash(child) for child in children[first:after]] != [hash(row) for row in rows]:
+        return children
+    near: list[int] = _rows_near(rows, shown, clip, deadline)
+    return (*children[:first], *(rows[at] for at in near), *children[after:]) if near else children
+
+
 def snapshot(
     previous: Snapshot | None, roots: Sequence[Root], pid: int, first_ref: int, limits: WalkLimits
 ) -> Snapshot:
@@ -474,12 +522,10 @@ def snapshot(
                 )
                 indent += 1
             if pending.depth < limits.max_depth:
+                clip: Rect | None = root.clip if pending.strict else None
                 children: tuple[AXElement, ...] = core.children
-                if state.role in _VIRTUAL_LIST_ROLES:  # a list of 10 000 rows answers with the rows on screen
-                    visible: tuple[AXElement, ...] = _elements_of(
-                        _read_counted(pending.element, "AXVisibleChildren", skipped)
-                    )
-                    children = visible or children
+                if state.role in _VIRTUAL_LIST_ROLES:
+                    children = _list_children(pending.element, children, clip, started + limits.budget_s, skipped)
                 strict: bool = pending.strict and state.role not in _FREE_ROLES
                 stack.extend(_Pending(child, pending.depth + 1, indent, strict) for child in reversed(children))
     return Snapshot(
