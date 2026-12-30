@@ -292,6 +292,47 @@ final class ReducerTests: XCTestCase {
         }
     }
 
+    /// What the chat draws does not change while the older steps come, nor over a drop or a restart, and is whole at the end.
+    func testTheOlderStepsWaitToBeReadUntilNoneIsMissing() throws {
+        func step(_ id: Int) -> StreamFrame { .event(event(id, "run_a", "assistant", ["step": .int(id)])) }
+        func sent(_ to: Int?) -> StreamFrame { .historySent(HistorySent(runId: "run_a", sentTo: to)) }
+        let run: RunRecord = record("run_a", status: "running", at: 1)
+        let brought: ThreadView = view(revision: 5, runs: [run], events: (7...10).map { event($0, "run_a", "assistant", ["step": .int($0)]) }, cut: true)
+        for viewFirst in [true, false] {
+            var (chat, connection): (ChatProjection, Int) = opened()
+            func take(_ frames: [StreamFrame]) { for frame in frames { chat = ChatReducer.frame(chat, frame, connection: connection).0 } }
+            func drawn() -> [Int] { chat.readable.runs["run_a"]?.events.map(\.id) ?? [] }
+            if viewFirst { chat = ChatReducer.viewLoaded(chat, view: brought, connection: connection).0 }
+            take([sent(0), step(9), step(10)])
+            if !viewFirst { chat = ChatReducer.viewLoaded(chat, view: brought, connection: connection).0 }
+            XCTAssertEqual(chat.runOpenedAtItsEnd, "run_a")
+            for id in 1...3 {
+                take([step(id)])
+                XCTAssertEqual(drawn(), [7, 8, 9, 10])
+            }
+            take([sent(3), step(11)])
+            XCTAssertEqual(drawn(), [7, 8, 9, 10, 11], "news is drawn at once")
+            chat = ChatReducer.broke(chat, connection: connection)
+            chat = ChatReducer.restored(try JSONDecoder().decode(ChatProjection.self, from: JSONEncoder().encode(chat)))
+            XCTAssertEqual(drawn(), [7, 8, 9, 10, 11])
+            connection = 2
+            chat = ChatReducer.opened(ChatReducer.opening(chat, connection: connection).0, connection: connection)
+            take([sent(3), step(10), step(11), step(4), step(5), step(6)])
+            XCTAssertEqual(drawn(), [7, 8, 9, 10, 11])
+            take([sent(nil)])
+            XCTAssertNil(chat.runOpenedAtItsEnd)
+            XCTAssertEqual(drawn(), Array(1...11))
+        }
+        // Back after a while, with steps held: they stay, and what lies between comes below them.
+        var (chat, connection): (ChatProjection, Int) = live(revision: 4, runs: [run])
+        for id in 1...3 { chat = ChatReducer.frame(chat, step(id), connection: connection).0 }
+        connection = 2
+        chat = ChatReducer.opened(ChatReducer.opening(chat, connection: connection).0, connection: connection)
+        chat = ChatReducer.viewLoaded(chat, view: brought, connection: connection).0
+        XCTAssertNil(chat.runOpenedAtItsEnd)
+        XCTAssertEqual(chat.readable.runs["run_a"]?.events.map(\.id), [1, 2, 3, 7, 8, 9, 10])
+    }
+
     /// The Mac was put back to one from before item 4445 while older steps were still to come.
     func testAMacThatSendsInOrderFinishesWhatOneThatSentTheNewestFirstBegan() {
         func step(_ id: Int) -> StreamFrame { .event(event(id, "run_a", "assistant", ["step": .int(id)])) }

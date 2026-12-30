@@ -2101,7 +2101,8 @@ itself, after each page, and with `null` once nothing is missing. Until that `nu
 what is missing before it: keep `sent_to` as the run's cursor, and a connection that drops goes on from there. The chat
 is live from `synchronized` on, as its newest steps are here; what counts all the steps of a run (its plan) waits for
 the `null`. A Mac from before ignores the header and sends each run in order, and a client that does not send it is
-served as ever.
+served as ever. Dot Next draws the run from its newest steps until then, and the older ones stand behind **Load earlier
+activity** once all are there, so what the owner reads does not move.
 
 `thread_changed` (`{thread_id,
 revision, deleted}`, id 0) says the chat's revision moved: read the view again. `deleted: true` ends the stream.

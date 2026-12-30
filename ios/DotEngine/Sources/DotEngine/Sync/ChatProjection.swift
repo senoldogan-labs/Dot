@@ -46,15 +46,19 @@ public struct RunTimeline: Codable, Sendable, Equatable {
     /// it does not. An event then says nothing of what is missing before it: the stream says itself how far it came. Of
     /// one connection only, so never kept in the copy.
     private var fillingBelow: Int?
+    /// The first event after the missing ones, of a run opened at its end with nothing held before them (item 4445).
+    /// Kept in the copy: a chat opened again draws the same steps until none is missing.
+    private var gapEnds: Int?
     private(set) var replyBounds = StoredReplyBounds()
 
-    private enum CodingKeys: String, CodingKey { case events, ids, missingAfter }
+    private enum CodingKeys: String, CodingKey { case events, ids, missingAfter, gapEnds }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         events = try values.decode([EventRecord].self, forKey: .events)
         ids = try values.decode(Set<Int>.self, forKey: .ids)
         missingAfter = try values.decodeIfPresent(Int.self, forKey: .missingAfter)
+        gapEnds = try values.decodeIfPresent(Int.self, forKey: .gapEnds)
         // The cache keeps events and skipped IDs, not a second version of what the events say.
         for event in events { replyBounds.record(event) }
     }
@@ -79,11 +83,13 @@ public struct RunTimeline: Codable, Sendable, Equatable {
             guard id > below else { return self }
             var next: RunTimeline = self
             next.fillingBelow = id
+            if missingAfter == 0, gapEnds == nil { next.gapEnds = id }
             return next
         }
         guard missingAfter.map({ id > $0 }) ?? tailFrom.map({ id < $0 }) ?? false else { return self }
         var next: RunTimeline = self
         next.missingAfter = id < newest ? id : nil
+        if next.missingAfter == nil { next.gapEnds = nil }
         next.tailFrom = nil
         return next
     }
@@ -102,6 +108,7 @@ public struct RunTimeline: Codable, Sendable, Equatable {
         } else {
             next.missingAfter = fillingBelow.flatMap { $0 < newest ? $0 : nil }
             next.fillingBelow = nil
+            next.gapEnds = nil
         }
         return next
     }
@@ -122,6 +129,18 @@ public struct RunTimeline: Codable, Sendable, Equatable {
         guard cut, first.id > held else { return followed(to: last.id) }
         var next: RunTimeline = self
         if held > 0 || atWork || missingAfter != nil { next.missingAfter = held } else { next.tailFrom = first.id }
+        if next.missingAfter == 0 { next.gapEnds = min(gapEnds ?? first.id, first.id) }
+        return next
+    }
+
+    /// Whether the run was opened at its end and steps before the ones to be read are still missing.
+    var isOpenedAtItsEnd: Bool { gapEnds != nil && missingAfter != nil }
+
+    /// The timeline without the older events that came before all of them had.
+    func afterTheGap() -> RunTimeline {
+        guard isOpenedAtItsEnd, let gapEnds else { return self }
+        var next: RunTimeline = self
+        next.events = events.filter { $0.id >= gapEnds }
         return next
     }
 
@@ -250,6 +269,20 @@ public struct ChatProjection: Codable, Sendable, Equatable {
 
     /// Whether the picture is live with every step in it: a chat is live while older steps of a long task still come.
     public var isWhole: Bool { freshness == .live && !runs.values.contains(where: \.isFilling) }
+
+    /// The run at the chat's end whose older steps still come, when the chat was opened at its newest ones (item 4445).
+    public var runOpenedAtItsEnd: String? {
+        view?.newest.map(\.run.id).flatMap { runs[$0]?.isOpenedAtItsEnd == true ? $0 : nil }
+    }
+
+    /// The chat as it is read while older steps still come: those that came wait until none is missing, as each would
+    /// push what the owner reads down.
+    public var readable: ChatProjection {
+        guard let run: String = runOpenedAtItsEnd, let timeline: RunTimeline = runs[run] else { return self }
+        var next: ChatProjection = self
+        next.runs[run] = timeline.afterTheGap()
+        return next
+    }
 
     /// Whether a page from before the view's window is held.
     var holdsEarlier: Bool { !earlier.isEmpty || !earlierLanes.isEmpty }

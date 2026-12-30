@@ -26,7 +26,9 @@ enum TranscriptWindow: Equatable {
         case .all:
             return blocks[...]
         case .from(let start):
-            if let at = blocks.firstIndex(where: { $0.id == start }) { return blocks[at...] }
+            if let at = blocks.firstIndex(where: { $0.id == start }) ?? blocks.firstIndex(where: { $0.wasStarted(by: start) }) {
+                return blocks[at...]
+            }
             return Self.newest(blocks)
         case .newest:
             return Self.newest(blocks)
@@ -41,6 +43,17 @@ enum TranscriptWindow: Equatable {
         let last: Int = max(0, ids.count - tail)
         guard let held, let at = ids.firstIndex(of: held) else { return last }
         return following && ids.count - at > 3 * tail ? last : at
+    }
+
+    /// The window a chat opens with: its newest blocks, and of a run whose older steps still come (`run`, item 4445) those
+    /// after its message, so that the steps that come go before the window and move nothing in it. `nil` with no block to
+    /// begin at. Pure.
+    static func opening(_ blocks: [TranscriptBlock], run: String?) -> TranscriptWindow? {
+        let newest: ArraySlice<TranscriptBlock> = Self.newest(blocks)
+        guard let run, let message = blocks.firstIndex(where: { $0.id == "u:\(run)" }), message + 1 < blocks.count else {
+            return newest.first.map { .from($0.id) }
+        }
+        return .from(blocks[max(message + 1, newest.startIndex)].id)
     }
 
     private static func newest(_ blocks: [TranscriptBlock]) -> ArraySlice<TranscriptBlock> {
@@ -65,6 +78,12 @@ enum TranscriptWindow: Equatable {
 }
 
 extension TranscriptBlock {
+    /// Whether a block of steps, `id`, is part of this one: older steps that came joined it at its start.
+    func wasStarted(by id: String) -> Bool {
+        guard case .steps(let rows) = self else { return false }
+        return rows.contains { "steps:" + $0.id == id }
+    }
+
     /// Whether the block is the item `id` or holds it among its steps.
     func holds(_ id: String) -> Bool {
         switch self {

@@ -74,8 +74,9 @@ final class ChatShown {
     }
 
     /// The chat's transcript told as `key` says, its runs' rows taken from the memo while they are the same.
-    func transcript(of chat: ChatProjection, key: ShownKey) -> [TranscriptItem] {
-        switch key.telling {
+    func transcript(of held: ChatProjection, key: ShownKey) -> [TranscriptItem] {
+        let chat: ChatProjection = held.readable
+        return switch key.telling {
         case .steps(let mode):
             DotEngine.transcript(
                 of: chat, pending: key.pending, mode: mode, streaming: key.streaming, context: key.context, lines: key.lines, memo: memo)

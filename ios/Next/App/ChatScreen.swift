@@ -968,8 +968,10 @@ struct ChatScreen: View {
                         // A long chat opens with its newest blocks and its newest page of runs; the pill draws the blocks
                         // before, then reads the page before, on a tap or as the owner's own scroll reaches it, and the row
                         // that was first stays where it stood.
-                        LoadEarlierPill(state: hidden ? .idle : earlierLoad) { showEarlier(keeping: first) }
-                            .onAppear { if ownerScrolls, hidden || earlierLoad == .idle { showEarlier(keeping: first) } }
+                        // While the Mac still sends older steps (item 4445) it waits for them.
+                        let comes: Bool = chat?.runOpenedAtItsEnd != nil
+                        LoadEarlierPill(state: comes ? .loading : hidden ? .idle : earlierLoad) { showEarlier(keeping: first) }
+                            .onAppear { if ownerScrolls, !comes, hidden || earlierLoad == .idle { showEarlier(keeping: first) } }
                     }
                     // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
                     // block is the first one drawn; a group chat's faces stand beside its messages.
@@ -1059,8 +1061,8 @@ struct ChatScreen: View {
         // The window's first block stays where it is once the chat's view is in (item 2633): a block that streams in at the
         // end adds to the window and never pushes one out of its top, which would move the rows under the owner's eyes.
         .onChange(of: chat?.view != nil && !items.isEmpty, initial: true) { _, ready in
-            guard ready, window == .newest, let first = TranscriptWindow.newest.drawn(built.blocks).first?.id else { return }
-            window = .from(first)
+            guard ready, window == .newest, let opening = TranscriptWindow.opening(built.blocks, run: chat?.runOpenedAtItsEnd) else { return }
+            window = opening
         }
         // The scroll view is made again when the chat's first rows arrive (item 2618), so that the opening at the end
         // below is that of a scroll view with rows. The opening anchor applies once, to the first layout: a chat whose
