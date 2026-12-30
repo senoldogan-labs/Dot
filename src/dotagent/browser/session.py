@@ -1339,16 +1339,6 @@ class RenderedDocument:
     html: str
 
 
-@dataclass(frozen=True)
-class PageReady:
-    """What a page read waits for after it settled: an element ``selector`` matches, for at most ``wait_ms``. A page
-    whose scripts fetch what it shows after it parsed (a timeline, an activity list) shows it seconds after the DOM went
-    quiet once; a page that never shows one is read as it is when the wait ends."""
-
-    selector: str
-    wait_ms: int
-
-
 def _note_main_status(page: Page, response: Response, statuses: list[int], documents: list[Response]) -> None:
     """Keep the status of each main-frame document response, so a bot wall that reloads into the page is read right,
     and the response itself, which says what Chrome connected to (:meth:`BrowserSession._require_public`)."""
@@ -1365,22 +1355,12 @@ def _first_read_status(navigation: Navigation, url: str) -> int | None:
     return navigation.status
 
 
-async def _settle_read_page(page: Page, config: BrowserConfig, first: int | None, ready: PageReady | None) -> None:
-    """Wait for a bot wall on ``page`` to reload when ``first`` is a challenge status, settle its DOM, and, when
-    ``ready`` names a late element, wait for that element to attach and settle the DOM again."""
+async def _settle_read_page(page: Page, config: BrowserConfig, first: int | None) -> None:
+    """Wait for a bot wall on ``page`` to reload when ``first`` is a challenge status, then settle its DOM."""
     if first in _CHALLENGE_STATUS:
         with contextlib.suppress(PlaywrightError):
             await page.wait_for_event("load", timeout=_CHALLENGE_WAIT_MS)
     timeout_ms: int = _ms(config.navigation_timeout_s)
-    await wait_dom_quiet(page, config.settle_quiet_ms, config.settle_max_ms, timeout_ms)
-    if ready is None:
-        return
-    # Not there in time: the page is read as it is, and its reader tells what it lacks. There: what the page draws
-    # with it (the rest of a list drawn in batches) gets the same quiet window as the page did.
-    try:
-        await page.wait_for_selector(ready.selector, state="attached", timeout=ready.wait_ms)
-    except PlaywrightTimeoutError:
-        return
     await wait_dom_quiet(page, config.settle_quiet_ms, config.settle_max_ms, timeout_ms)
 
 
@@ -4222,12 +4202,7 @@ class BrowserSession:
         rule of the web tools (``[web] allow_private_hosts`` off): the page is given back only when it was served from
         public addresses (:meth:`_require_public`)."""
         with self._in_use():
-            return await self._read_page(url, public_only, None)
-
-    async def read_page_ready(self, url: str, ready: PageReady, *, public_only: bool) -> RenderedDocument:
-        """Read ``url`` as :meth:`read_page` does, once what ``ready`` waits for is on the page or its wait ended."""
-        with self._in_use():
-            return await self._read_page(url, public_only, ready)
+            return await self._read_page(url, public_only)
 
     async def _require_public(self, landed: str, documents: Sequence[Response]) -> None:
         """The rule of the web tools for a page the browser read for them, which the plain client holds by connecting
@@ -4268,7 +4243,7 @@ class BrowserSession:
                 {"error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
             ) from error
 
-    async def _read_page(self, url: str, public_only: bool, ready: PageReady | None) -> RenderedDocument:
+    async def _read_page(self, url: str, public_only: bool) -> RenderedDocument:
         """Read ``url`` in a tab of its own, one no thread owns and that closes when the read is over: the address the
         page ended on, the status of its last main response and its HTML after JavaScript ran and the page settled. A
         page that answered with a bot wall gets a few seconds to pass its own check first. For the web tools, when a
@@ -4287,7 +4262,7 @@ class BrowserSession:
                 await self._guard_hops(page)
             navigation: Navigation = await self._navigate_checked(page, url, config.navigation_attempts)
             first: int | None = _first_read_status(navigation, url)
-            await _settle_read_page(page, config, first, ready)
+            await _settle_read_page(page, config, first)
             landed: str = page.url
             _require_read_landing(landed, self._refusals.pop(page, None), config, self._server)
             if public_only:
