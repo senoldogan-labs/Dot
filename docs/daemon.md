@@ -422,7 +422,19 @@ language is used, as macOS downloads its model from Apple then) or `failed`; nev
 for 20 seconds is dropped by itself, and so is one open longer than the longest recording; before its first piece it is
 given two minutes, as the client may ask you for the microphone first.
 
-The Mac writes it down with macOS 26's own dictation, on the device, through a small program the daemon builds with the
+For Turkish (item 4424), the first stream starts a background download of the universal Mac program and models
+from this repository's `turkish-dictation-1` release. The daemon checks the archive's SHA-256 before installing in
+`<home>/voice` (0700), then the program and both models before each use. It streams the samples to TinyASR and
+keeps them in memory until the tick so it can replay them to Apple if the program fails. Apple also handles missing
+or damaged downloads and all other languages.
+
+With TinyASR, a nonempty answer to `/end` includes `plain` (without hints) alongside `text` (with hints). The
+phone puts `text` in the box first, then posts both to `/api/voice/correct`. The model provider gets both texts and
+names of repositories in the workspace, never audio. The correction has no tools and twelve seconds to answer, plus
+one for every hundred characters: a recording of five minutes is corrected whole.
+A failure, an empty reply or a large change leaves the first words in place.
+
+Apple's path uses macOS 26's own dictation, on the device, through a small program the daemon builds with the
 Swift compiler of Apple's developer tools the first time it is needed (`src/dotagent/voice`). `GET /api/voice` says
 whether the Mac can: `transcribe`, and when it cannot `why`, in words (macOS 26 or later; Apple's developer tools,
 `xcode-select --install`; a compiler and an SDK in them; or what the compiler complained of when a build failed, which

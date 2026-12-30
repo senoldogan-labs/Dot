@@ -8,6 +8,9 @@ spoken conversation with Talk to Dot.
 Speaking into the message box writes down what you say, on the iPhone or on your Mac, as **Transcribe on** in
 **Settings › Voice** says. **This device** keeps dictation audio on the iPhone. With **Your Mac**,
 the phone sends dictation audio to the paired Mac to write it down. **Settings › General** shows the same choice.
+For Turkish on the Mac, once the Turkish download is ready, Dot sends the two written readings and names of
+workspace projects to the model provider for spelling, even before you send the message. Audio stays on your
+devices. You can edit or send at once. Either action, or leaving the chat, prevents a later replacement.
 
 ## Read aloud
 

@@ -6,6 +6,8 @@ follow."""
 # What the page records, and how long a recording may be.
 RECORDING_RATE: int = 16_000
 MAX_RECORDING_SECONDS: int = 300
+# More than anyone says in that time: five minutes of fast Turkish are some 6,000 characters.
+MAX_RECORDING_CHARS: int = 10_000
 # The silence that goes after the samples, so that the last word is written: well past the 200 ms that measured enough.
 TAIL_SECONDS: float = 0.8
 # The most a piece the page sends may hold: two seconds of sound (it sends one about every quarter of a second, and

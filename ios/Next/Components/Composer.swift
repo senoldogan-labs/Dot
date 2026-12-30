@@ -199,6 +199,7 @@ struct ComposerView: View {
     @State private var trimming: ComposerAttachment?
     /// How many messages went from this box: each leaves with its field, and the next is written in a new one (item 4415).
     @State private var sends: Int = 0
+    @State private var dictation = VoiceDraft()
 
     private var blocksSending: Bool {
         buttons.primary != .stop && (preparing != nil || attachments.contains { $0.outgoing == nil })
@@ -242,6 +243,7 @@ struct ComposerView: View {
         }
         .haptic(.medium, trigger: voice.phase == .recording)
         .onChange(of: text) { before, now in
+            dictation.changed(to: now)
             keyboardSuggestion = nil
             dismissedSuggestionsFor = nil
             // Not while a queued message is edited, which takes no attachments, nor while others are prepared.
@@ -335,6 +337,7 @@ struct ComposerView: View {
             if let mediaError { Text(mediaError) }
         }
         .onDisappear {
+            dictation.invalidate()
             preparing?.cancel()
             // The microphone does not listen on behind another page (item 3931).
             voice.leftTheScreen()
@@ -349,6 +352,7 @@ struct ComposerView: View {
         }
         // The keyboard writes the correction it still offers as the field gives the cursor up. That has to land before the
         // words are read: read first, the box held other words than the ones sent, so it was not emptied (item 4035).
+        dictation.invalidate()
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         isFocused = false
         Task { @MainActor in
@@ -361,7 +365,7 @@ struct ComposerView: View {
 
     /// The box's words as the field after `sent` messages writes them: nothing, once a message went from it.
     private func typed(after sent: Int) -> Binding<String> {
-        Binding(get: { text }, set: { words in if sent == sends { text = words } })
+        Binding(get: { text }, set: { words in if sent == sends { dictation.changed(to: words); text = words } })
     }
 
     /// Whether the round button beside the box is the microphone: not while words wait for the Mac to name a new chat,
@@ -651,11 +655,23 @@ extension ComposerView {
     fileprivate var micButton: some View {
         ComposerIconButton(systemImage: "mic", label: String(localized: "Dictate", comment: "VoiceOver: the composer's microphone button")) {
             let defaults: UserDefaults = .standard
+            let id = dictation.begin()
+            let api = app.engine?.api
             voice.start(
                 VoiceInput.Start(
-                    on: TranscribeOn.current(defaults), mac: app.engine?.api, locale: DictationLanguage.current(defaults).locale(app: Locale.current),
+                    on: TranscribeOn.current(defaults), mac: api, locale: DictationLanguage.current(defaults).locale(app: Locale.current),
                     order: MicSlot.read(defaults),
-                    deliver: { words in text = DictationText.merged(base: text, heard: words) },
+                    deliver: { words, hearing in
+                        let base = text
+                        let merged: String = DictationText.merged(base: base, heard: words)
+                        text = merged
+                        guard let api, let hearing, hearing.plain != nil, dictation.presented(merged, for: id) else { return }
+                        Task { @MainActor in
+                            guard let fixed = try? await api.correctVoice(hearing), fixed.text != hearing.text,
+                                  dictation.accepts(id, current: text) else { return }
+                            text = DictationText.merged(base: base, heard: fixed.text)
+                        }
+                    },
                     learned: { port in MicSlot.write(learning(port, into: MicSlot.read(defaults)), defaults) }))
         }
         .accessibilityIdentifier("composer.mic")

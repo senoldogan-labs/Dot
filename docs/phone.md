@@ -214,7 +214,10 @@ the state of its key (connected with its last four characters, none, refused at 
 checks and removes a key, write-only: the key goes to the Mac and never comes back ([Models](models.md)). Dot Next's composer records your voice (item 1802): the
 microphone turns it into a recorder (✕, a live waveform, a clock, ✓) and ✓ puts the words in the box; they are written
 down on the iPhone (Apple's Speech, on the device: no audio leaves the phone) or, when you choose it in its Settings ›
-Voice, on your Mac (`/api/voice/streams`). A pause while you speak loses nothing: Apple's
+Voice, on your Mac (`/api/voice/streams`). For Turkish on the Mac, the phone shows the first words immediately.
+When the Mac has its Turkish model, it sends both readings and workspace project names to the spelling model,
+even before you send. The sound stays on your devices. The corrected words replace the dictation only while the
+box is untouched and the chat still open. Sending never waits (item 4424). A pause while you speak loses nothing: Apple's
 recognizer closes what was said before it and starts the next words from empty, and the composer keeps both, in
 order (item 2048). Settings › Voice also orders the microphones voice input
 takes (a wired or Bluetooth one is named the first time it is used). **Talk to Dot** (item 2739) is in Dot Next

@@ -9,6 +9,21 @@ final class VoiceStreamTests: XCTestCase {
 
     override func setUp() async throws { daemon = FakeDaemon(version: "1.0") }
 
+    func testCorrectionCannotReplaceAnEditEvenAfterUndoOrASentDraft() {
+        var draft = VoiceDraft()
+        let first = draft.begin()
+        XCTAssertTrue(draft.presented("typed and spoken", for: first))
+        XCTAssertTrue(draft.accepts(first, current: "typed and spoken"))
+        draft.changed(to: "edited")
+        draft.changed(to: "typed and spoken")
+        XCTAssertFalse(draft.accepts(first, current: "typed and spoken"))
+        let second = draft.begin()
+        XCTAssertTrue(draft.presented("same", for: second))
+        draft.invalidate()
+        XCTAssertFalse(draft.accepts(second, current: "same"))
+        XCTAssertFalse(draft.presented("late", for: second))
+    }
+
     func testPiecesAreHalfSecondsAndTheEndSendsTheEvenRest() {
         let three: Data = Data(repeating: 1, count: 2 * voicePieceBytes + 7)
         let (pieces, rest): ([Data], Data) = voicePieces(three, size: voicePieceBytes, flush: false)

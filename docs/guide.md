@@ -286,7 +286,8 @@ a stricter mode, or add a rule, so it asks next time.
   model in the message box.
 - **What you connect gets its part.** Your mail service, a website Dot visits or a search engine gets what Dot sends
   it.
-- **Voice:** dictation stays on your iPhone or your Mac. **Talk to Dot** sends the sound to Google while it is on.
+- **Voice:** dictation audio stays on your devices. For Turkish on the Mac, the model provider can receive
+  the words and workspace project names for spelling before you send. **Talk to Dot** sends the sound to Google while it is on.
 - **Passwords and cards:** what Dot reads from a page leaves out password and card fields, except in **Ask only to
   pay**. **Ask only to pay** and **Free mode** skip some safety checks; use them for work you trust.
 - **Who can reach Dot:** this Mac, your paired phones through your own Tailscale network and, if you switch it on in

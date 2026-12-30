@@ -63,6 +63,7 @@ type CallPurpose = Literal[
     "first_words",
     # A new chat's title (item 2261): one line of the main model as the chat's first run starts.
     "chat_title",
+    "dictation",
     # The live line's words (item 2555): a few words of the main model of what a run is doing, as its step changes.
     "work_words",
     # The manager's review of the team (item 2068): one call with no tool but its answer's.
@@ -76,7 +77,7 @@ type CallPurpose = Literal[
 ]
 
 # The calls no run waits for: words that dress a chat while its work goes on. A page asks for a recap, not a run.
-_ASIDE: frozenset[CallPurpose] = frozenset({"first_words", "chat_title", "work_words", "recap", "notice"})
+_ASIDE: frozenset[CallPurpose] = frozenset({"first_words", "dictation", "chat_title", "work_words", "recap", "notice"})
 
 
 def rank_of(purpose: CallPurpose) -> CallRank:
