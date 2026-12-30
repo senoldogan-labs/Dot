@@ -58,8 +58,8 @@ def _key(row: LibraryItem | _Record) -> tuple[float, str]:
 
 
 async def _pinned(store: Store) -> _Pinned:
-    """A pinned page counts by each of its revisions, as every one of them was shown in a chat. One read takes them all,
-    so an output deleted meanwhile is in it whole or not at all (item 4427)."""
+    """A pinned page counts by each of its revisions, as every one of them was shown in a chat. One query takes them
+    all, so an output deleted meanwhile cannot fail it (item 4427)."""
     return await store.pinned_page_ids()
 
 

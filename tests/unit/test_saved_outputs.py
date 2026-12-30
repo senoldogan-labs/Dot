@@ -140,7 +140,7 @@ async def test_the_list_has_the_pinned_first_then_the_latest_and_is_searched_by_
 
 
 async def test_the_librarys_pins_are_every_revision_of_what_is_pinned_read_at_once(store: Store) -> None:
-    """Item 4427: the Library asked the store once more for each pinned output, so 500 pins took a quarter second."""
+    """Item 4427: the Library asked the store once more for each pinned output, so its time grew with the pins."""
     thread = await store.create_thread("Quarter", "test")
     run: RunRecord = await _run(store, thread.id)
     assert await _pinned(store) == frozenset()
