@@ -11,6 +11,7 @@ import openpyxl
 import pptx
 from docx.document import Document as WordDocument
 from docx.opc.exceptions import PackageNotFoundError as DocxPackageNotFoundError
+from docx.styles.style import ParagraphStyle
 from docx.table import Table as WordTable
 from docx.text.paragraph import Paragraph
 from openpyxl.workbook.workbook import Workbook
@@ -85,11 +86,21 @@ def _heading_level(style: str) -> int | None:
     return None
 
 
-def _paragraph(paragraph: Paragraph) -> DocumentParagraph | None:
+def _style_name(paragraph: Paragraph, names: dict[str | None, str]) -> str:
+    """The name of a paragraph's style, "" for none. ``names`` keeps the names of one document's styles by the id a
+    paragraph writes: python-docx searches every style of the document each time it is asked (item 4440)."""
+    style_id: str | None = paragraph._p.style
+    if style_id not in names:
+        style: ParagraphStyle | None = paragraph.style
+        names[style_id] = style.name if style is not None and style.name is not None else ""
+    return names[style_id]
+
+
+def _paragraph(paragraph: Paragraph, names: dict[str | None, str]) -> DocumentParagraph | None:
     text: str = paragraph.text.strip()
     if text == "":
         return None
-    style: str = paragraph.style.name if paragraph.style is not None and paragraph.style.name is not None else ""
+    style: str = _style_name(paragraph, names)
     level: int | None = _heading_level(style)
     return DocumentParagraph(kind="paragraph", text=text, heading=level, listed=level is None and "List" in style)
 
@@ -101,9 +112,10 @@ def _word_rows(table: WordTable) -> tuple[tuple[str, ...], ...]:
 def read_document(document: WordDocument) -> DocumentContent:
     """A Word document's paragraphs that hold text and its tables that hold cells, in order."""
     blocks: list[DocumentBlock] = []
+    names: dict[str | None, str] = {}
     for block in document.iter_inner_content():
         if isinstance(block, Paragraph):
-            paragraph: DocumentParagraph | None = _paragraph(block)
+            paragraph: DocumentParagraph | None = _paragraph(block, names)
             if paragraph is not None:
                 blocks.append(paragraph)
         else:
