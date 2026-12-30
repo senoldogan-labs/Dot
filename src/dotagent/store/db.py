@@ -2507,6 +2507,21 @@ _UNLISTED_SQL: str = (
 )
 
 
+# Whether the chat ``t`` may hold something the gallery lists (item 4426): wider than :meth:`Store.gallery_records` on
+# purpose, so that no event is opened to tell. A tool's result counts whatever the tool, and a run that started a helper
+# counts whether or not the helper, or one further down, made a picture. A run still going counts, as it may show
+# something before its chat is read. The helpers are one list for all chats: asked for run by run, SQLite scanned every
+# run each time where its statistics said that few runs have a parent. A tool's result is asked for first, on its own,
+# as most chats that hold a file have one.
+_MAY_HOLD_FILES_SQL: str = (
+    "EXISTS (SELECT 1 FROM runs AS r WHERE r.thread_id = t.id AND r.rewound_at IS NULL AND (r.finished_at IS NULL"
+    " OR EXISTS (SELECT 1 FROM events AS e WHERE e.run_id = r.id AND e.kind = 'tool_result')"
+    " OR EXISTS (SELECT 1 FROM events AS e WHERE e.run_id = r.id AND e.kind IN ('attachments', 'steer', 'page_shown'))"
+    " OR EXISTS (SELECT 1 FROM shown_pages AS p WHERE p.run_id = r.id)"
+    " OR r.id IN (SELECT helper.parent_run_id FROM runs AS helper WHERE helper.parent_run_id IS NOT NULL)))"
+)
+
+
 # Whether the chat of the ``page`` row is the bot of the pointer ``m`` (item 2608), as :func:`_owns_chat` says it.
 _OWNS_SQL: str = (
     f"(CASE WHEN substr(m.key, {len(MAIN_CHAT_KEY) + 1}) = '{DOT_AGENT_ID}'"
@@ -3202,14 +3217,14 @@ class Store:
 
     async def library_chats(self) -> list[LibraryChat]:
         """The chats the Library reads, the one that may hold the newest thing first: those the chat list shows
-        (:data:`_UNLISTED_SQL`) and their tasks.
+        (:data:`_UNLISTED_SQL`) and their tasks, without those that can hold nothing (:data:`_MAY_HOLD_FILES_SQL`).
 
         ``newest`` bounds what the chat's gallery holds. ``updated_at`` moves with the chat's messages, not when an
         event is kept, so the end of its runs counts too, and a chat with a run still going has no bound."""
         rows: list[aiosqlite.Row] = await self._all(
             "SELECT t.id, t.title, MAX(t.updated_at, COALESCE((SELECT MAX(COALESCE(r.finished_at, ?))"
             " FROM runs AS r WHERE r.thread_id = t.id), 0)) AS newest"
-            f" FROM threads AS t WHERE 1{_UNLISTED_SQL} ORDER BY newest DESC, t.id",
+            f" FROM threads AS t WHERE {_MAY_HOLD_FILES_SQL}{_UNLISTED_SQL} ORDER BY newest DESC, t.id",
             (math.inf,),
         )
         return [LibraryChat(id=row["id"], title=row["title"], newest=row["newest"]) for row in rows]
