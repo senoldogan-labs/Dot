@@ -32,14 +32,15 @@ final class TranscriptWindowTests: XCTestCase {
     /// Item 4445: the reader of a long task's newest steps stays where they read while the older ones come.
     func testAChatOpenedAtItsEndKeepsItsFirstStepWhenTheOlderOnesCame() throws {
         func note(_ id: Int) -> TranscriptBlock { .item(.note(id: "n:\(id)", text: "note")) }
-        func steps(_ ids: ClosedRange<Int>) -> TranscriptBlock { .steps(ids.map { .thought(id: "th:\($0)", text: "step", live: false) }) }
         let message: TranscriptBlock = .item(.owner(id: "u:run_a", text: "Read it all", delivery: nil, files: []))
         let window: TranscriptWindow = try XCTUnwrap(.opening([message] + (60...100).map(note), run: "run_a"))
         XCTAssertEqual(window, .from("n:60"), "the older steps go between the message and this one")
         XCTAssertEqual(window.drawn([message] + (1...100).map(note)).map(\.id), (60...100).map { "n:\($0)" })
 
-        let joined: TranscriptWindow = try XCTUnwrap(.opening([message, steps(60...70), note(71)], run: "run_a"))
-        XCTAssertEqual(joined.drawn([message, note(1), steps(2...70), note(71)]).map(\.id), ["steps:th:2", "n:71"], "a block the older steps joined")
+        let steps: [TranscriptItem] = (1...70).map { .thought(id: "th:\($0)", text: "step", live: false) }
+        XCTAssertEqual(
+            TranscriptBlock.of(steps, sources: [:], seam: "th:60").map(\.id), ["steps:th:1", "steps:th:60"],
+            "steps that came later do not join the block being read")
         XCTAssertEqual(TranscriptWindow.opening(blocks(200), run: nil), .from(blocks(200)[170].id), "any other chat opens as ever")
         XCTAssertEqual(TranscriptWindow.opening([message], run: "run_a"), .from("u:run_a"))
         XCTAssertNil(TranscriptWindow.opening([], run: nil))

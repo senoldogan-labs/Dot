@@ -940,6 +940,7 @@ struct ChatScreen: View {
         // A long chat draws its newest blocks (item 2633); Find in chat looks through every one.
         let windowed: ArraySlice<TranscriptBlock> = (finding == nil ? window : .all).drawn(drawn.blocks)
         let hidden: Bool = windowed.count < drawn.blocks.count
+        let comes: Bool = chat?.runOpenedAtItsEnd != nil
         // A helper at work is drawn once, as its row under the chat (item 4407): a block of its call alone gives way.
         let atWork: HelpersAtWork = helpersAtWork(helpers, stopsAsked: stoppedHelpers)
         let underChat: Set<String> = Set(atWork.rows.map(\.runId))
@@ -964,13 +965,12 @@ struct ChatScreen: View {
                     if let unreadable = chat?.unreadable, unreadable > 0 {
                         Notice(tone: .info, message: String(localized: "\(unreadable) steps could not be shown", comment: "Notice in a chat: frames the app could not read; the argument is how many"), dismiss: nil)
                     }
-                    if hidden || chat?.hasEarlier == true, let first = blocks.first?.id {
+                    if hidden || comes || chat?.hasEarlier == true, let first = blocks.first?.id {
                         // A long chat opens with its newest blocks and its newest page of runs; the pill draws the blocks
                         // before, then reads the page before, on a tap or as the owner's own scroll reaches it, and the row
                         // that was first stays where it stood.
-                        // While the Mac still sends older steps (item 4445) it waits for them.
-                        let comes: Bool = chat?.runOpenedAtItsEnd != nil
-                        LoadEarlierPill(state: comes ? .loading : hidden ? .idle : earlierLoad) { showEarlier(keeping: first) }
+                        // While the Mac still sends older steps (item 4445) a tap shows the blocks held, and a scroll waits.
+                        LoadEarlierPill(state: hidden ? .idle : comes ? .loading : earlierLoad) { showEarlier(keeping: first) }
                             .onAppear { if ownerScrolls, !comes, hidden || earlierLoad == .idle { showEarlier(keeping: first) } }
                     }
                     // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
@@ -1064,6 +1064,7 @@ struct ChatScreen: View {
             guard ready, window == .newest, let opening = TranscriptWindow.opening(built.blocks, run: chat?.runOpenedAtItsEnd) else { return }
             window = opening
         }
+        .onChange(of: chat?.runOpenedAtItsEnd) { run, now in if let run, now == nil { keepPlaceBelow(run) } }
         // The scroll view is made again when the chat's first rows arrive (item 2618), so that the opening at the end
         // below is that of a scroll view with rows. The opening anchor applies once, to the first layout: a chat whose
         // rows came after it (a chat not yet on the phone, a slow phone, the fixtures every time) opened at its top, and
@@ -1346,6 +1347,20 @@ struct ChatScreen: View {
         }
         Task {
             // Once the conversation's rows are in the stack, as `showEarlier` waits for the older ones.
+            try? await Task.sleep(for: .milliseconds(16))
+            position.scrollTo(id: anchor, anchor: .top)
+        }
+    }
+
+    /// The older steps of `run` came (item 4445). They go before the window, unless the owner had its message shown above
+    /// the newest steps: they stand between the two then, and the row the owner reads is put back at the top.
+    private func keepPlaceBelow(_ run: String) {
+        let ids: [String] = window.drawn(built.blocks).map(\.id)
+        let seen: Set<String> = Set(readingPlace.visible)
+        guard !pinned, readingPlace.thread == thread, let message = ids.firstIndex(of: "u:\(run)"),
+            let anchor = ids[(message + 1)...].first(where: seen.contains) ?? ids.first(where: seen.contains)
+        else { return }
+        Task {
             try? await Task.sleep(for: .milliseconds(16))
             position.scrollTo(id: anchor, anchor: .top)
         }

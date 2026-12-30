@@ -26,9 +26,7 @@ enum TranscriptWindow: Equatable {
         case .all:
             return blocks[...]
         case .from(let start):
-            if let at = blocks.firstIndex(where: { $0.id == start }) ?? blocks.firstIndex(where: { $0.wasStarted(by: start) }) {
-                return blocks[at...]
-            }
+            if let at = blocks.firstIndex(where: { $0.id == start }) { return blocks[at...] }
             return Self.newest(blocks)
         case .newest:
             return Self.newest(blocks)
@@ -78,12 +76,6 @@ enum TranscriptWindow: Equatable {
 }
 
 extension TranscriptBlock {
-    /// Whether a block of steps, `id`, is part of this one: older steps that came joined it at its start.
-    func wasStarted(by id: String) -> Bool {
-        guard case .steps(let rows) = self else { return false }
-        return rows.contains { "steps:" + $0.id == id }
-    }
-
     /// Whether the block is the item `id` or holds it among its steps.
     func holds(_ id: String) -> Bool {
         switch self {
