@@ -154,7 +154,8 @@ async def test_whether_a_chat_read_outside_content_is_read_from_its_marked_event
             await store._db.set_trace_callback(None)
             (read,) = asked
             plan: list[str] = [str(row["detail"]) for row in await store._all(f"EXPLAIN QUERY PLAN {read}", ())]
-            assert "SEARCH events USING INDEX events_read_outside (run_id=?)" in plan, plan
+            # A newer SQLite calls the index a covering one.
+            assert any("INDEX events_read_outside (run_id=?)" in step for step in plan), plan
         finally:
             await store.close()
 
