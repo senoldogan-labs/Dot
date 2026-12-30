@@ -2094,13 +2094,14 @@ header (it would refuse an unknown query field). When the owner turns the switch
 again, so a step half written then shows from that moment on.
 
 A phone that says `X-Dot-Newest-First: on` (item 4445; Dot Next does) is not kept waiting by a long task. Of a run with
-more than 100 events after its cursor (read 64 ids behind it, as ever) the stream sends the newest 100, then `synchronized`, then the older ones, 200 at
-a time from the cursor on, whenever nothing new waits to go out. How far they came is told in `history_sent`
-(`{run_id, sent_to}`, id 0): before the first event of such a run, with the cursor itself, after each page, and with
-`null` once nothing is missing. Until that `null` an event of the run says nothing of what is missing before it: keep
-`sent_to` as the run's cursor, and a connection that drops goes on from there. The chat is live from `synchronized` on,
-as its newest steps are here; what counts all the steps of a run (its plan) waits for the `null`. A Mac from before
-ignores the header and sends each run in order, and a client that does not send it is served as ever.
+more than 100 events after its cursor (read 64 ids behind it, as ever) the stream sends the newest 100, then
+`synchronized`, then the older ones, 200 at a time from the cursor on, whenever nothing new waits to go out. How far
+they came is told in `history_sent` (`{run_id, sent_to}`, id 0): before the first event of such a run, with the cursor
+itself, after each page, and with `null` once nothing is missing. Until that `null` an event of the run says nothing of
+what is missing before it: keep `sent_to` as the run's cursor, and a connection that drops goes on from there. The chat
+is live from `synchronized` on, as its newest steps are here; what counts all the steps of a run (its plan) waits for
+the `null`. A Mac from before ignores the header and sends each run in order, and a client that does not send it is
+served as ever.
 
 `thread_changed` (`{thread_id,
 revision, deleted}`, id 0) says the chat's revision moved: read the view again. `deleted: true` ends the stream.
