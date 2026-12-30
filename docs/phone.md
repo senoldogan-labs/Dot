@@ -2094,7 +2094,7 @@ header (it would refuse an unknown query field). When the owner turns the switch
 again, so a step half written then shows from that moment on.
 
 A phone that says `X-Dot-Newest-First: on` (item 4445; Dot Next does) is not kept waiting by a long task. Of a run with
-more than 100 events after its cursor the stream sends the newest 100, then `synchronized`, then the older ones, 200 at
+more than 100 events after its cursor (read 64 ids behind it, as ever) the stream sends the newest 100, then `synchronized`, then the older ones, 200 at
 a time from the cursor on, whenever nothing new waits to go out. How far they came is told in `history_sent`
 (`{run_id, sent_to}`, id 0): before the first event of such a run, with the cursor itself, after each page, and with
 `null` once nothing is missing. Until that `null` an event of the run says nothing of what is missing before it: keep

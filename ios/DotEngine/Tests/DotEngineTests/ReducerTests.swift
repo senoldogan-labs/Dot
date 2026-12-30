@@ -244,6 +244,11 @@ final class ReducerTests: XCTestCase {
         take([sent(to: "2"), step(9), step(10), step(3), step(4), step(5), step(6), step(7), step(8), sent(to: "null")])
         XCTAssertEqual(chat.runs["run_a"]?.events.map(\.id), Array(1...10), "every step once, in order")
         XCTAssertEqual(chat.cursors, ["run_a": 10])
+        chat = ChatReducer.viewLoaded(
+            chat, view: view(revision: 5, runs: [run], events: [event(10, "run_a", "assistant", ["step": .int(10)])], cut: true),
+            connection: connection).0
+        take([.synchronized(Synchronized(revision: 5, runs: ["run_a": 10]))])
+        XCTAssertTrue(chat.isWhole, "nothing is missing any more")
     }
 
     /// The same, cut at each frame of the opening and the filling, with a view that brings steps from past where the stream
