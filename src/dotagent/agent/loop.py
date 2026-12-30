@@ -29,6 +29,7 @@ from dotagent.agent.attachments import (
 )
 from dotagent.agent.bounds import bounded_tools
 from dotagent.agent.cache_report import cache_ttl_for
+from dotagent.agent.chat_schedules import chat_schedules_note
 from dotagent.agent.chat_title import thread_title
 from dotagent.agent.compact import (
     before_shortening,
@@ -4365,6 +4366,11 @@ async def withheld_tools(
     return frozenset(names & offered)
 
 
+def joined_notes(*parts: str) -> str:
+    """The notes under a message, one after the other, without those that have nothing to say."""
+    return "\n\n".join(part for part in parts if part != "")
+
+
 def notes_again(started: str, this_run: str, listed_since: str, said: Sequence[str], recalled: str) -> str:
     """What a run is handed again after a compaction folded messages away: the note of how it was started, unless what
     is left of this run's own messages (``this_run``) still holds it; what its instructions list that stands otherwise
@@ -4372,8 +4378,7 @@ def notes_again(started: str, this_run: str, listed_since: str, said: Sequence[s
     the instructions the run sends are its chat's kept ones whatever the summary kept; and the notes recalled for its
     message that the context no longer carries (``recalled``). "" when nothing is to be handed again."""
     listed: str = "" if any(holds_note(text, listed_since) for text in said) else listed_since
-    parts: tuple[str, ...] = ("" if started in this_run else started, listed, recalled)
-    return "\n\n".join(part for part in parts if part != "")
+    return joined_notes("" if started in this_run else started, listed, recalled)
 
 
 def _kept_pin(stored: str | None, thread_id: str) -> PromptPin | None:
@@ -5125,9 +5130,10 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
 
     async def recalled_now(present: str) -> str:
         """What of this message's note a compaction folded away (:func:`notes_handed_again`)."""
-        return await notes_handed_again(
+        again: str = await notes_handed_again(
             runtime, handed_notes, run.agent_id, recalled.tainted_left_out, extra_skills, present
         )
+        return joined_notes(await chat_schedules_note(runtime, run, prompt_inputs.tool_names, present), again)
 
     # How the run was started goes under its goal, not into the system prompt (item 1219), unless the newest such note
     # in the chat says the same (item 4054), and whole again after a compaction that folded it away.
@@ -5151,22 +5157,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             },
             True,
         )
-    history.append(
-        await _stored_note(
-            agent,
-            "\n\n".join(
-                part
-                for part in (
-                    started_to_tell(started_text, said),
-                    listed_note,
-                    turn_note(
-                        datetime.now().astimezone(), fresh_notes, recalled.tainted_left_out, extra_skills, forgotten
-                    ),
-                )
-                if part != ""
-            ),
-        )
+    standing: str = await chat_schedules_note(runtime, run, prompt_inputs.tool_names, carried)
+    now_note: str = turn_note(
+        datetime.now().astimezone(), fresh_notes, recalled.tainted_left_out, extra_skills, forgotten
     )
+    message_note: str = joined_notes(started_to_tell(started_text, said), listed_note, standing, now_note)
+    history.append(await _stored_note(agent, message_note))
     # Counted as used only now the note that hands them is stored (item 3788): a start that failed above counts none.
     await count_start_notes(runtime, run, recalled, handed_notes, memory_seen_at)
     facts: RunFacts = new_facts()

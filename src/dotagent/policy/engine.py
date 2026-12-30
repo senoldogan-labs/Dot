@@ -286,21 +286,23 @@ def haystack_of(info: ActionInfo) -> str:
 
 # The tools of Dot's Chrome that do what those of the owner's Safari do. A rule that stops or asks at one of them holds
 # for its twin too (item 4093); one that lets it through says nothing of the owner's own sessions. A call that sets what
-# a schedule runs first is one of ``schedule_change`` under the name it had (item 4384), so a stop there holds for it.
-_STOPPED_WITH: dict[str, str] = {
-    "safari_open": "browser_open",
-    "safari_read": "browser_snapshot",
-    "safari_act": "browser_act",
-    "safari_eval": "browser_eval",
-    "schedule_watch": "schedule_change",
+# a schedule runs first is one of ``schedule_change`` under the name it had (item 4384), so a stop there holds for it;
+# one that rewrites what a schedule does is that tool's too, and does what ``schedule_create`` does (item 4443).
+_STOPPED_WITH: dict[str, tuple[str, ...]] = {
+    "safari_open": ("browser_open",),
+    "safari_read": ("browser_snapshot",),
+    "safari_act": ("browser_act",),
+    "safari_eval": ("browser_eval",),
+    "schedule_watch": ("schedule_change",),
+    "schedule_goal": ("schedule_change", "schedule_create"),
 }
 
 
 def _names_the_tool(rule: RuleRecord, tool: str) -> bool:
     if fnmatch.fnmatchcase(tool, rule.tool_glob):
         return True
-    twin: str | None = None if rule.behavior in ("allow", "preapproved") else _STOPPED_WITH.get(tool)
-    return twin is not None and fnmatch.fnmatchcase(twin, rule.tool_glob)
+    twins: tuple[str, ...] = () if rule.behavior in ("allow", "preapproved") else _STOPPED_WITH.get(tool, ())
+    return any(fnmatch.fnmatchcase(twin, rule.tool_glob) for twin in twins)
 
 
 def rule_fits(rule: RuleRecord, tool: str, haystack: str) -> bool:

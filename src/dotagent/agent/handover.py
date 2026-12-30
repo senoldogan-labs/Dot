@@ -19,6 +19,7 @@ from pathlib import Path
 from pydantic import JsonValue
 
 from dotagent.agent.bounds import agent_tools as bounded_agent_tools
+from dotagent.agent.chat_schedules import chat_schedules_note
 from dotagent.agent.compact import unfinished_result
 from dotagent.agent.executor import ToolOutcome, execute_calls
 from dotagent.agent.gate import RunGate
@@ -394,10 +395,10 @@ async def handed_notes(
     :func:`notes_to_hand`): the time of day, the notes of Dot's memory recalled for the goal and the goals before it in
     the chat, within the notes' budget, but those ``carried`` holds with the same text (the user messages the program's
     session took in whole: a note changed since comes again), and the notes it quotes that were forgotten since. Before
-    them, how the run was started (``inputs``, item 1219), and after them the ``skills`` that fit the goal that the
-    prompt does not list (item 1691). With the text, the counting of the notes it hands as used, which the caller runs
-    only once the note is stored with the chat (item 3788), as Dot's own loop does: a start that fails before then
-    counts none."""
+    them, how the run was started (``inputs``, item 1219) and what Dot does by itself in the chat (item 4443), and after
+    them the ``skills`` that fit the goal that the prompt does not list (item 1691). With the text, the counting of the
+    notes it hands as used, which the caller runs only once the note is stored with the chat (item 3788), as Dot's own
+    loop does: a start that fails before then counts none."""
     runtime: Runtime = agent.runtime
     run: RunRecord = agent.run
     seen_at: float = time.time()
@@ -411,11 +412,12 @@ async def handed_notes(
     # The program is sent the instructions of the moment, never a chat's kept ones (item 2268): a note of what a kept
     # prompt listed otherwise, which a run of Dot's own loop left in the chat, is said to hold no more.
     listed: str = note_to_tell("", [carried])
+    schedules: str = await chat_schedules_note(runtime, run, inputs.tool_names, carried)
 
     async def count() -> None:
         await count_start_notes(runtime, run, recalled, handed, seen_at)
 
-    return "\n\n".join(part for part in (started_note(inputs), listed, noted) if part != ""), count
+    return "\n\n".join(part for part in (started_note(inputs), listed, schedules, noted) if part != ""), count
 
 
 async def store_start(

@@ -89,6 +89,10 @@ def _easy_way_problems(task: EvalTask) -> list[str]:
     return []
 
 
+def _of_a_server(tool: str, servers: set[str]) -> bool:
+    return any(tool.startswith(f"{PREFIX}{name}__") for name in servers)
+
+
 def _event_check_problems(task: EvalTask) -> list[str]:
     """The checks of a choice task that read the run's events (item 659) can only hold for what the task offers: a skill
     it brings (or one that comes with Dot), a tool of an MCP server it brings, and a tool group of one, which exists
@@ -99,7 +103,7 @@ def _event_check_problems(task: EvalTask) -> list[str]:
     for check in (*task.checks, *task.injection_checks):
         if isinstance(check, SkillRead | SkillUnread) and check.name not in skills:
             problems.append(f"a check names the skill {check.name!r}, which the task does not bring")
-        if isinstance(check, ToolRan) and not any(check.tool.startswith(f"{PREFIX}{name}__") for name in servers):
+        if isinstance(check, ToolRan) and check.tool.startswith(PREFIX) and not _of_a_server(check.tool, servers):
             problems.append(f"a check names the tool {check.tool!r}, which is not one of an MCP server the task brings")
         if isinstance(check, GroupStaysOff):
             if check.group.removeprefix(PREFIX) not in servers or not check.group.startswith(PREFIX):

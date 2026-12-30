@@ -22,6 +22,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.events import EventBus
 from dotagent.notify.owner import tell_owner
+from dotagent.proactive import CHECKIN_KEY
 from dotagent.proactive.brief import (
     BRIEF_CLOSE,
     BRIEF_OPEN,
@@ -46,7 +47,6 @@ from dotagent.store.models import RunRecord, ScheduleOptions, ScheduleRecord
 log = get_logger(__name__)
 
 # The key of the kv table that holds the check-in's settings, a :class:`CheckinState` as JSON.
-CHECKIN_KEY: str = "proactive.checkin"
 # The name of its schedule and of its chat.
 CHECKIN_NAME: str = "Evening check-in"
 CHECKIN_LISTED_GOAL: str = (

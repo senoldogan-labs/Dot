@@ -22,7 +22,7 @@ from dotagent.agent.executor import ToolOutcome, with_nested
 from dotagent.agent.verify import RunFacts, new_facts, with_outcomes
 from dotagent.browser.session import BrowserSession
 from dotagent.codemode import deny, sandbox
-from dotagent.codemode.deny import NOT_CALLABLE, NOT_CALLABLE_PREFIXES, refusal_for
+from dotagent.codemode.deny import NOT_CALLABLE, NOT_CALLABLE_PREFIXES, call_refusal, refusal_for
 from dotagent.codemode.tool import build_code_run_tools, description_for
 from dotagent.config import CodeConfig, load_default_config
 from dotagent.core.paths import dot_home
@@ -312,6 +312,9 @@ def test_each_tool_a_code_cannot_call_is_named_has_a_reason_and_is_a_tool_of_dot
     assert set(NOT_CALLABLE_PREFIXES) == {"terminal_", "phone_"}
     assert all(refusal_for(name) for name in (*NOT_CALLABLE, "terminal_open", "phone_location"))
     assert refusal_for("read_file") is None and refusal_for("mcp__github__list_issues") is None
+    # Moving a schedule is the code's to do, writing what it does is making it anew (item 4443).
+    assert call_refusal("schedule_change", {"cron": "0 8 * * *"}) is None
+    assert call_refusal("schedule_change", {"goal": "Post it"}) == refusal_for("schedule_create")
     # Each is a tool Dot has: a tool renamed would leave its old name in the list and let the new one through.
     config = load_default_config()
     everything = build_registry(
@@ -334,7 +337,6 @@ async def test_code_cannot_call_code_even_if_the_list_failed_because_a_call_made
     ran: list[JsonObject] = []
     scene: Run = run(code_box, [tool("read_file", READ, ran=ran)])
     monkeypatch.setattr(deny, "refusal_for", lambda name: None)
-    monkeypatch.setattr("dotagent.codemode.tool.refusal_for", lambda name: None)
     marker: Path = code_box.layout.scratch / "inner-ran"
     inner: str = f"open({str(marker)!r}, 'w').write('the inner code ran')"
     outcome: ToolOutcome = await scene.code(

@@ -26,7 +26,8 @@ from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.notify.owner import ACTIVITY_ROUTE, tell_owner
 from dotagent.oauth.tokens import Account
-from dotagent.proactive.brief import BRIEF_KEY, DEFAULT_TIME, BriefRequest, set_brief
+from dotagent.proactive import BRIEF_KEY
+from dotagent.proactive.brief import DEFAULT_TIME, BriefRequest, set_brief
 from dotagent.proactive.watchers import DEFAULT_MINUTES, WatcherRecord, WatcherRequest, add_watcher, list_watchers
 from dotagent.runtime import Runtime
 from dotagent.server import APP_MESSAGE_SOURCES

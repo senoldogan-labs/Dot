@@ -2,10 +2,12 @@
 
 import asyncio
 import contextlib
+import time
 from collections.abc import AsyncIterator, Sequence
 
 import pytest
 
+from dotagent.agent.chat_schedules import schedule_row
 from dotagent.agent.compact import estimate_tokens
 from dotagent.agent.continuity import OPENING_FOLDED_EVENT
 from dotagent.agent.manager import RunManager
@@ -28,8 +30,10 @@ from dotagent.llm.types import (
     user_message,
 )
 from dotagent.runtime import Runtime, close_runtime, open_runtime
+from dotagent.scheduler import SCHEDULE_SOURCE
+from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule
 from dotagent.server import CLI_SOURCE
-from dotagent.store.models import EventRecord, RunRecord, ThreadRecord
+from dotagent.store.models import EventRecord, RunRecord, ScheduleRecord, ThreadRecord
 
 _GOAL: str = "Say hello to the current chat."
 # The system prompt and the tool definitions come to about 20,000 tokens of it.
@@ -250,3 +254,42 @@ async def test_a_cloud_model_keeps_the_whole_context_whatever_num_ctx_cloud_asks
     assert run.status == "done", run.result
     assert not _compactions(events)
     assert estimate_tokens(provider.requests[0].messages, provider.requests[0].tools, "") > _WINDOW
+
+
+async def test_a_message_is_told_once_what_dot_does_by_itself_in_its_chat() -> None:
+    """Item 4443, in Dot's own loop: under the owner's message, and not under a firing, which has its goal."""
+    provider = Steps([ScriptedTurn(text="Ok.", calls=()) for _ in range(4)])
+    async with _chat(provider, (), "scripted") as (manager, thread, model):
+        runtime: Runtime = manager._runtime
+        request = ScheduleRequest(
+            name="Posts", goal="Write five posts", cron="0 10 * * *", at=None, mode="task", options=UNSET_OPTIONS
+        )
+        made: ScheduleRecord = await create_schedule(
+            runtime.store, runtime.config.scheduler, runtime.schedule_zone, request, time.time(), thread.id
+        )
+        row: str = schedule_row(made, runtime.schedule_zone, time.time())
+        for source, told in ((SCHEDULE_SOURCE, 0), (CLI_SOURCE, 1), (CLI_SOURCE, 1)):
+            await _ended(manager, thread, model, "go on", source)
+            assert sum(row in message.content for message in provider.requests[-1].messages) == told, source
+        # A zone this Mac does not know (a restored store) leaves the owner's message answered.
+        await runtime.store._db.execute("UPDATE schedules SET timezone = 'Mars/Phobos' WHERE id = ?", (made.id,))
+        ended, _events = await _ended(manager, thread, model, "go on", CLI_SOURCE)
+        assert ended.status == "done", ended.result
+        assert "cron 0 10 * * * (Mars/Phobos):" in provider.requests[-1].messages[-1].content
+
+
+async def test_a_long_run_is_told_its_chats_schedules_again_once_a_compaction_folded_them() -> None:
+    """Item 4443: the goal and the revision a rewrite needs stood in a note that a summary had taken in."""
+    provider = Steps([*(_step(4_500) for _ in range(6)), ScriptedTurn(text="Ok.", calls=())])
+    async with _chat(provider, (), "scripted") as (manager, thread, model):
+        runtime: Runtime = manager._runtime
+        request = ScheduleRequest(
+            name="Posts", goal="Write five posts", cron="0 10 * * *", at=None, mode="task", options=UNSET_OPTIONS
+        )
+        made: ScheduleRecord = await create_schedule(
+            runtime.store, runtime.config.scheduler, runtime.schedule_zone, request, time.time(), thread.id
+        )
+        ended, events = await _ended(manager, thread, model, "go on", CLI_SOURCE)
+        assert ended.status == "done" and _compactions(events), ended.result
+        row: str = schedule_row(made, runtime.schedule_zone, time.time())
+        assert [sum(row in one.content for one in asked.messages) for asked in provider.requests] == [1] * 7

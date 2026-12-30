@@ -24,7 +24,7 @@ from pydantic import Field, JsonValue
 
 from dotagent.codemode import install, runner, toolfiles
 from dotagent.codemode.bridge import PAUSE_CALL, BridgeAnswer
-from dotagent.codemode.deny import callable_from_code, refusal_for
+from dotagent.codemode.deny import call_refusal, callable_from_code
 from dotagent.codemode.inner import CODE_RUN_TOOL, NestedCalls, NestedResult
 from dotagent.codemode.runner import Ended, Limits, RunPlan
 from dotagent.codemode.sandbox import Interpreter, Layout, code_mode_ready, current_interpreter, layout_for
@@ -238,7 +238,7 @@ def _handler(
     async def handle(tool: str, arguments: JsonObject) -> BridgeAnswer:
         if tool == PAUSE_CALL:
             return await _pause(arguments, dealt, ctx)
-        reason: str | None = refusal_for(tool)
+        reason: str | None = call_refusal(tool, arguments)
         if reason is not None:
             return BridgeAnswer(ok=False, error=f"{tool} cannot be called from code: {reason}.")
         if tool not in callable_here:

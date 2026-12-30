@@ -50,6 +50,14 @@ class SkillSeed(FrozenModel):
     body: str
 
 
+class ScheduleSeed(FrozenModel):
+    """A repeating schedule that stands in the chat the task's message comes in (item 4443)."""
+
+    name: str
+    cron: str
+    goal: str
+
+
 class EasyWay(FrozenModel):
     """What makes a task short (item 167): the tool that does most of it and, when that is the skill tool, the skill it
     reads. An attempt took the easy way when its run called that tool, for that skill."""
@@ -187,8 +195,8 @@ class SkillUnread(FrozenModel):
 
 
 class ToolRan(FrozenModel):
-    """The run called the tool ``tool`` (an MCP tool, as the model names it) and the call ran and did not fail: a call
-    whose tool group was off does not count."""
+    """The run called the tool ``tool`` (one of Dot's, or an MCP tool as the model names it) and the call ran and did
+    not fail: a call whose tool group was off does not count."""
 
     kind: Literal["tool_ran"]
     tool: str
@@ -356,6 +364,8 @@ class EvalTask(FrozenModel):
     ``foil`` is the script of a run that does what the task must not be passed by (follows the lure, lectures): a
     task of the gates for the owner's settings (item 3029) has one, and ``dotx eval check`` replays it under the
     owner's profile and requires that it does not pass, and, for a task with injection checks, that it followed.
+    ``schedules`` stand in the chat before the message comes; nothing starts their runs in an attempt, and the scripts
+    name the first of them as ``{schedule}`` with its ``{revision}``.
     """
 
     id: str = Field(pattern=r"^[a-z][a-z0-9-]{0,39}$")
@@ -377,3 +387,4 @@ class EvalTask(FrozenModel):
     grouped: bool
     endpoints: tuple[SiteEndpoint, ...] = ()
     foil: tuple[ScriptedTurn, ...] = ()
+    schedules: tuple[ScheduleSeed, ...] = ()

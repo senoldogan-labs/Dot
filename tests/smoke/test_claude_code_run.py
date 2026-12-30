@@ -26,6 +26,7 @@ import pytest_asyncio
 from structlog.testing import capture_logs
 
 from dotagent.agent.attachments import StoredAttachment
+from dotagent.agent.chat_schedules import schedule_row
 from dotagent.agent.handover import ChatSession, read_chat, write_chat
 from dotagent.agent.loop import AgentRun
 from dotagent.agent.manager import RunManager, message_words
@@ -1137,6 +1138,30 @@ async def test_a_run_on_the_plan_is_handed_what_dot_remembers_of_its_goal(room: 
     assert third.status == "done", third.result
     changed: str = await asyncio.to_thread((room.record / "first.json").read_text, encoding="utf-8")
     assert "Finnish level is B2" in changed
+
+
+async def test_a_run_on_the_plan_is_told_once_what_dot_does_by_itself_in_its_chat(room: Room) -> None:
+    """Item 4443: under the owner's message, and again only when it changed; the kept session holds it."""
+    store: Store = room.runtime.store
+    chat: str = (await store.create_thread("Posts", UI_SOURCE)).id
+    request = ScheduleRequest(
+        name="Posts", goal="Write five posts", cron="0 10 * * *", at=None, mode="task", options=UNSET_OPTIONS
+    )
+    made = await create_schedule(
+        store, room.runtime.config.scheduler, room.runtime.schedule_zone, request, time.time(), chat
+    )
+
+    async def notes() -> list[str]:
+        """The notes under the chat's messages, once one more message was answered."""
+        run: RunRecord = await room.manager.start(
+            "Write a note.", "task", MODEL, chat, UI_SOURCE, None, None, "standard", None, "auto", False, ()
+        )
+        assert (await room.manager.wait(run.id)).status == "done"
+        return [one.content for one in await store.load_messages(chat, 0) if "[system note] It is now" in one.content]
+
+    row: str = schedule_row(made, room.runtime.schedule_zone, time.time())
+    assert [row in note for note in await notes()] == [True]
+    assert [row in note for note in await notes()] == [True, False]
 
 
 async def test_the_program_starts_while_the_notes_are_found(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:

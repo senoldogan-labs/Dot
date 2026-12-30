@@ -10,6 +10,7 @@ names each, and holds that each is a tool of Dot that exists, so that a rename c
 from collections.abc import Mapping
 
 from dotagent.codemode.inner import CODE_RUN_TOOL
+from dotagent.core.types import JsonObject
 from dotagent.llm.types import ToolSpec
 
 _ENDS_THE_RUN: str = "only the model's own turn ends the run"
@@ -54,6 +55,12 @@ def refusal_for(name: str) -> str | None:
     if reason is not None:
         return reason
     return next((why for prefix, why in NOT_CALLABLE_PREFIXES.items() if name.startswith(prefix)), None)
+
+
+def call_refusal(name: str, arguments: JsonObject) -> str | None:
+    """:func:`refusal_for` for a call with ``arguments``: writing what a schedule does is making it anew (item 4443)."""
+    writes_goal: bool = name == "schedule_change" and arguments.get("goal") is not None
+    return refusal_for("schedule_create" if writes_goal else name)
 
 
 def callable_from_code(specs: Mapping[str, ToolSpec]) -> dict[str, ToolSpec]:

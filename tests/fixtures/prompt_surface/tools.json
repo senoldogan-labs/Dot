@@ -2357,7 +2357,7 @@
     }
   },
   {
-    "description": "Change a schedule in place: its time, off, on, paused until a date, or what it runs first. Never delete and create one for that.",
+    "description": "Change a schedule in place: what it does, its time, off, on, paused until a date, or what it runs first. Never delete and create one for that.",
     "name": "schedule_change",
     "parameters": {
       "additionalProperties": false,
@@ -2374,8 +2374,18 @@
           "description": "false switches it off, true on again.",
           "type": "boolean"
         },
+        "goal": {
+          "description": "What it does from now on, whole: it takes the place of the goal it has. Give revision too.",
+          "maxLength": 4000,
+          "minLength": 10,
+          "type": "string"
+        },
         "precheck": {
           "description": "As schedule_create's, alone in a call; null removes it.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "With goal: the revision beside the goal you read (your standing work, or recall).",
           "type": "string"
         },
         "schedule_id": {
@@ -2403,7 +2413,7 @@
     }
   },
   {
-    "description": "Run a goal later, once or repeatedly, unattended, when they ask for something at a time or rhythm, in the Mac's local time. A script that does the whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates. Runs start only while Dot's daemon runs: say so when you create one.",
+    "description": "Run a goal later, once or repeatedly, unattended, when they ask for something at a time or rhythm, in the Mac's local time. A script that does the whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates.",
     "name": "schedule_create",
     "parameters": {
       "additionalProperties": false,
