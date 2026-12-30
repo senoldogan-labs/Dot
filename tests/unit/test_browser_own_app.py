@@ -25,6 +25,7 @@ from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.config import load_default_config
 from dotagent.core.errors import BrowserError
 from dotagent.core.types import JsonObject
+from dotagent.server import daemon
 
 
 def _install(applications: Path, name: str, version: str) -> Path:
@@ -200,6 +201,25 @@ async def test_the_copy_of_an_updated_chrome_draws_once_before_it_is_needed(
     assert start.startswith(str(own_app.app_program(own_app.own_app("chrome"))))
     assert "--headless=new" in start and "--use-mock-keychain" in start
     assert str(profile_dir("default")) not in start
+
+
+async def test_the_daemon_has_the_copy_kept_ready_from_its_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first version of item 4447 began with the first use of the browser: a Dot that had not used it since it
+    started readied nothing."""
+    kept: AsyncMock = AsyncMock()
+    monkeypatch.setattr(daemon, "keep_copy_ready", kept)
+    for other in ("watch_revisions", "watch_memory", "rest_unused"):
+        monkeypatch.setattr(daemon, other, AsyncMock())
+    config = load_default_config()
+    store = config.store.model_copy(update={"backup_every_hours": 0, "min_free_gb": 0})
+    runtime = SimpleNamespace(store=None, bus=None, mcp=None, browsers=SimpleNamespace(main="the browser"))
+    manager = SimpleNamespace(watch_commands=AsyncMock(), relay_elsewhere=AsyncMock(), active_run_ids=tuple)
+    async with contextlib.AsyncExitStack() as cleanup:
+        daemon._start_state_watches(
+            cleanup, cast(Any, runtime), cast(Any, manager), config.model_copy(update={"store": store})
+        )
+        await asyncio.sleep(0)
+    kept.assert_awaited_once_with("the browser")
 
 
 async def test_a_copy_that_cannot_be_made_ahead_is_tried_once(

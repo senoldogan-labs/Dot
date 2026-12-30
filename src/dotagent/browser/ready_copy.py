@@ -34,8 +34,8 @@ _ENVIRONMENT: tuple[str, ...] = ("HOME", "PATH", "TMPDIR")
 
 async def keep_copy_ready(browser: BrowserSession) -> None:
     """Once Chrome was updated, make the copy ``browser`` starts from next and have it draw, one look a minute until
-    cancelled. Not while that Chrome runs: the older copy, which goes when the next is made, would stay. One try for
-    each version, as a start makes a missing copy all the same."""
+    cancelled. Not while ``browser`` runs: the older copy goes when the next is made, and stays while something runs
+    from it. One try for each version, as a start makes a missing copy all the same."""
     tried: str | None = None
     while True:
         await asyncio.sleep(_LOOK_S)
