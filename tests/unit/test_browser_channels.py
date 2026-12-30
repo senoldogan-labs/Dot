@@ -60,6 +60,7 @@ _BETA: str = "161.0.8219.4"
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A home of Dot's beside a folder of apps, both the test's own: Dot runs its own copy of an app (item 4091)."""
     monkeypatch.setenv("DOT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DOT_BROWSER_APP_DIR", str(tmp_path / "home" / "browser-app"))
     monkeypatch.setattr(channels, "APPLICATIONS", tmp_path / "Applications")
     # Nobody signed the test's apps.
     monkeypatch.setattr(own_app, "signed_by_google", lambda app: True)

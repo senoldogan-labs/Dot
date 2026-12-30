@@ -776,8 +776,13 @@ Both modes share what follows.
   names from its own home (`<home>/browser-app/<version>/`, item 4091): the same program, version and signature, and a
   click on your Chrome's Dock icon opens your Chrome as it always did. The copy is a clone, made at once and with no
   room of its own while your Chrome is not updated; when it is, the next start makes a new one and removes the old one.
-  That start takes about 11 s longer, once: macOS reads a new copy through before it draws, and Dot waits until the
-  first page draws, 30 s at most. Before each start Google's signature on the copy is checked, and a copy that was changed is made anew. It runs with
+  macOS reads a new copy through before it draws, once, with a "Verifying" window that counts to 100, and a page opened
+  then waits 16 to 20 s for it. So within a minute after your Chrome was updated, while Dot's own is closed, the daemon
+  makes the new copy and has it draw an empty page without a window (`browser_copy_ready` in the log, item 4447); a
+  start that comes first makes it and waits until the first page draws, 30 s at most. What Chrome's updater keeps of the version before is left out
+  of the copy, which halves what macOS reads. A home that `DOT_HOME` names (a test's, an eval's, a review's) makes no
+  copy of its own: they all run from one in `~/Library/Caches/Dot/browser-app/`. Before each start Google's signature on
+  the copy is checked, and a copy that was changed is made anew. It runs with
   `--disable-updater-scheduler`: without it Google's updater takes the copy for your Chrome, and yours is no longer
   updated.
   Every session of Dot's, a headless one too, the sign-in window and the window of a human check run on it, since sites
