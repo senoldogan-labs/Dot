@@ -13,6 +13,8 @@ public enum StreamFrame: Sendable, Equatable {
     case live(EventRecord)
     case threadChanged(ThreadChanged)
     case synchronized(Synchronized)
+    /// How far the older events of a run were sent, while they come after its newest ones (item 4445).
+    case historySent(HistorySent)
     /// The list's stream fell behind: read the list again.
     case resync
     /// A frame that does not read as the contract says. `id` is its SSE id when it had one, so the run's cursor can go
@@ -25,6 +27,7 @@ public enum StreamKind {
     public static let threadChanged: String = "thread_changed"
     public static let synchronized: String = "synchronized"
     public static let resync: String = "resync"
+    public static let historySent: String = "history_sent"
     public static let delta: String = "delta"
     /// The owner's spoken line of a Talk call as it is written down (id 0, `{"text", "final"}`, item 2886).
     public static let heard: String = "heard"
@@ -54,6 +57,9 @@ public func readFrame(_ message: SSEMessage) -> StreamFrame {
     case StreamKind.synchronized:
         guard let synced: Synchronized = decodeData(Synchronized.self, event.data) else { return .defect(id: sseId, kind: event.kind) }
         return .synchronized(synced)
+    case StreamKind.historySent:
+        guard let sent: HistorySent = decodeData(HistorySent.self, event.data) else { return .defect(id: sseId, kind: event.kind) }
+        return .historySent(sent)
     default:
         if event.id > 0 { return .event(event) }
         return event.kind == StreamKind.delta ? .delta(event) : .live(event)

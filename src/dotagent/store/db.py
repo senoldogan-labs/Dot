@@ -4515,6 +4515,18 @@ class Store:
         rewound past its work (item 952)."""
         return [_run(row) for row in await self._all(_RUNS_FROM, (run_id, run_id))]
 
+    async def was_rewound(self, run_id: str) -> bool:
+        """Whether a rewind took the run out of its chat, or the run that delegated it, however far up; also for a run
+        that is stored no more."""
+        row: aiosqlite.Row | None = await self._one(
+            "WITH RECURSIVE line(parent_run_id, rewound_at) AS ("
+            " SELECT parent_run_id, rewound_at FROM runs WHERE id = ?"
+            " UNION ALL SELECT runs.parent_run_id, runs.rewound_at FROM runs JOIN line ON runs.id = line.parent_run_id)"
+            " SELECT COUNT(*) AS n, COUNT(rewound_at) AS cut FROM line",
+            (run_id,),
+        )
+        return row is None or int(row["n"]) == 0 or int(row["cut"]) > 0
+
     async def rewind_chat(self, run_id: str, expected: Sequence[str]) -> RewindCut:
         """Rewind the chat of the run ``run_id`` to before the run's first message (item 282), in one transaction. The
         run and the chat's later runs leave the chat: they stay stored, with what they cost, but no list of the chat's

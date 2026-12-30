@@ -61,7 +61,7 @@ func chatPicture(chat: ChatProjection?, rows: [TranscriptItem], asks: [DockEntry
     // The oldest run held is the floor where nothing has ended yet: the pages before it are older than it.
     let ends: [Double] = runs.compactMap(\.finishedAt) + answers.map(\.ended) + [runs.map(\.createdAt).min()].compactMap { $0 }
     return ChatPicture(
-        current: chat?.freshness == .live, answers: answers, asks: asks.filter(\.phase.answerable).map(\.ask),
+        current: chat?.isWhole == true, answers: answers, asks: asks.filter(\.phase.answerable).map(\.ask),
         newest: ends.max() ?? -.infinity,
         ready: Dictionary(
             runs.filter { $0.finishedAt == nil }.compactMap { run in readyAnswer(chat?.runs[run.id]?.events ?? []).map { (run.id, $0) } },

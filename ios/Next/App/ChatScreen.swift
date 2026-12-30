@@ -2302,7 +2302,7 @@ struct ChatScreen: View {
         guard let run = ownRuns.last,
               let steps = plan(of: run.id, in: mode == .zen ? transcript(in: .showAll) : built.items),
               !steps.isEmpty else { return nil }
-        return (steps, PlanRunState(status: run.status, reason: run.endReason, live: chat?.freshness == .live,
+        return (steps, PlanRunState(status: run.status, reason: run.endReason, live: chat?.isWhole == true,
                                     finished: chat?.runs[run.id]?.finishedEvent, parentRunId: run.parentRunId))
     }
 

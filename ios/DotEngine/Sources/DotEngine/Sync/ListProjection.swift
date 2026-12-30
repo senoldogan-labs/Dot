@@ -187,7 +187,7 @@ public enum ListReducer {
             if next.freshness == .live { next.freshness = .syncing }
             // The read on its way says whether it is behind when it ends (`settle`).
             return next.marks.viewInFlight ? (next, []) : ask(next)
-        case .event, .delta, .live:
+        case .event, .delta, .live, .historySent:
             // A run queued, started or ended moves its chat's revision too: the `thread_changed` that follows says it.
             return (state, [])
         }
@@ -198,7 +198,7 @@ public enum ListReducer {
     public static func isLifecycle(_ frame: StreamFrame) -> Bool {
         switch frame {
         case .event, .live: true
-        case .threadChanged, .resync, .defect, .delta, .synchronized: false
+        case .threadChanged, .resync, .defect, .delta, .synchronized, .historySent: false
         }
     }
 

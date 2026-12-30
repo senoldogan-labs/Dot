@@ -42,6 +42,10 @@ public struct RunTimeline: Codable, Sendable, Equatable {
     /// The first event a cut view brought of a run at rest of which nothing was held (item 4252): one the stream sends
     /// from before it says that the stream does send the run. Not kept in the copy: by then the stream has begun or not.
     private var tailFrom: Int?
+    /// The newest event of the run the stream sent while it sends the older ones after the newest (item 4445), `nil` when
+    /// it does not. An event then says nothing of what is missing before it: the stream says itself how far it came. Of
+    /// one connection only, so never kept in the copy.
+    private var fillingBelow: Int?
     private(set) var replyBounds = StoredReplyBounds()
 
     private enum CodingKeys: String, CodingKey { case events, ids, missingAfter }
@@ -71,10 +75,41 @@ public struct RunTimeline: Codable, Sendable, Equatable {
 
     /// The timeline once the stream sent `id`: nothing up to it is missing.
     public func followed(to id: Int) -> RunTimeline {
+        if let below: Int = fillingBelow {
+            guard id > below else { return self }
+            var next: RunTimeline = self
+            next.fillingBelow = id
+            return next
+        }
         guard missingAfter.map({ id > $0 }) ?? tailFrom.map({ id < $0 }) ?? false else { return self }
         var next: RunTimeline = self
         next.missingAfter = id < newest ? id : nil
         next.tailFrom = nil
+        return next
+    }
+
+    /// Whether the stream still sends older events of the run.
+    var isFilling: Bool { fillingBelow != nil }
+
+    /// The timeline once the stream said that it sent the older events up to `id` and goes on with them; `nil` once it
+    /// sent them all: then only what a view brought from past the stream's own newest event may have a gap before it.
+    func filled(to id: Int?) -> RunTimeline {
+        var next: RunTimeline = self
+        next.tailFrom = nil
+        if let id {
+            next.missingAfter = id
+            next.fillingBelow = fillingBelow ?? id
+        } else {
+            next.missingAfter = fillingBelow.flatMap { $0 < newest ? $0 : nil }
+            next.fillingBelow = nil
+        }
+        return next
+    }
+
+    /// The timeline as a new connection finds it: what the one before was sending comes no more.
+    func unfilled() -> RunTimeline {
+        var next: RunTimeline = self
+        next.fillingBelow = nil
         return next
     }
 
@@ -212,6 +247,9 @@ public struct ChatProjection: Codable, Sendable, Equatable {
     /// The tasks' runs of those pages and what the pages' runs showed (item 4045); never cached, as `earlier` is not.
     public internal(set) var earlierLanes: [RunRecord] = []
     public internal(set) var earlierShown: [EventRecord] = []
+
+    /// Whether the picture is live with every step in it: a chat is live while older steps of a long task still come.
+    public var isWhole: Bool { freshness == .live && !runs.values.contains(where: \.isFilling) }
 
     /// Whether a page from before the view's window is held.
     var holdsEarlier: Bool { !earlier.isEmpty || !earlierLanes.isEmpty }
@@ -414,6 +452,7 @@ public enum ChatReducer {
         next.printing = [:]
         next.streamActivity = [:]
         next.heard = [:]
+        next.runs = state.runs.mapValues { $0.isFilling ? $0.unfilled() : $0 }
         next.freshness = state.view == nil ? .empty : .syncing
         return askView(next)
     }
@@ -586,6 +625,8 @@ public enum ChatReducer {
                 return (next, [])
             }
             next.runs[event.runId] = added.followed(to: event.id)
+            // An older step of a run says nothing of what it, or a helper, does now.
+            if timeline.isFilling, event.id < timeline.newest { return (next, []) }
             if endsPreparing(event) { next.preparing[event.runId] = nil }
             if endsCallWait(event) { next.callWait[event.runId] = nil }
             endPrinting(event, in: &next)
@@ -646,6 +687,11 @@ public enum ChatReducer {
             next.marks.synchronizedRevision = synced.revision
             next.toldRevision = max(next.toldRevision ?? synced.revision, synced.revision)
             return settle(next)
+        case .historySent(let sent):
+            // The end of the filling of a run that a rewind took out meanwhile brings it not back.
+            guard sent.sentTo != nil || next.runs[sent.runId] != nil else { return (state, []) }
+            next.runs[sent.runId] = (next.runs[sent.runId] ?? RunTimeline()).filled(to: sent.sentTo)
+            return (next, [])
         case .resync:
             // What was lost may be the end of a call being written, or the call itself.
             next.preparing = [:]
@@ -775,7 +821,7 @@ public enum ChatReducer {
         let watched: Set<String> = Set(left.sorted { ($0.at, $0.id) > ($1.at, $1.id) }.prefix(watchedKept).map(\.id))
         return state.runs.filter { id, timeline in
             if listed.contains(id) || watched.contains(id) { return true }
-            guard let first: EventRecord = timeline.events.first else { return false }
+            guard let first: EventRecord = timeline.events.first else { return timeline.isFilling }
             guard let parent: JSONValue = first.data["parent_run_id"] else { return paged.contains(id) && first.ts < oldest }
             if paged.contains(id) || first.ts > newest { return true }
             return parent.string.map { listed.contains($0) || paged.contains($0) || watched.contains($0) } ?? false

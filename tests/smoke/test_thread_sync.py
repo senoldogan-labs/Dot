@@ -768,6 +768,33 @@ async def test_a_phone_that_shows_no_words_is_sent_only_the_batches_that_change_
     assert came[1] == (f"Read it. {long}Think again. After the call. ", ["tool_call", "tool_result"])
 
 
+async def test_a_phone_that_asks_for_the_newest_first_is_synchronized_before_a_long_runs_history(
+    served: Served,
+) -> None:
+    """Item 4445: the older events of a long run come after ``synchronized`` for a phone that asks for it so
+    (``X-Dot-Newest-First: on``); one that does not is sent them in order before it, as ever."""
+    store: Store = served.runtime.store
+    chat: ThreadRecord = await store.create_thread("Chat", "ui")
+    run: RunRecord = await _run(store, chat.id, None)
+    story: list[int] = [
+        (await served.runtime.bus.emit(run.id, "assistant", {"text": str(step)}, True)).id for step in range(450)
+    ]
+    path: str = f"/api/threads/{chat.id}/stream"
+    params: dict[str, str] = {"cursors": f"{run.id}:0"}
+    async with served.http.stream("GET", path, params=params, headers={"X-Dot-Newest-First": "on"}) as response:
+        frames: AsyncIterator[Frame] = _frames(response)
+        first: list[EventRecord] = []
+        await _until_synchronized(frames, first)
+        assert [event.id for event in first] == story[-100:], "synchronized does not wait for the older ones"
+        older: list[EventRecord] = []
+        await _until(frames, older, set(story[:-100]))
+        assert [event.id for event in older] == story[:-100]
+    async with served.http.stream("GET", path, params=params) as response:
+        whole: list[EventRecord] = []
+        await _until_synchronized(_frames(response), whole)
+        assert [event.id for event in whole] == story
+
+
 async def test_words_held_go_out_before_the_next_event_and_another_chats_words_never_come(served: Served) -> None:
     """Item 1926: the words held for joining go out before any event that follows them (a step's stored reply, a tool
     call), in the order they were said; another chat's words neither come nor send the held ones early; a new step's
@@ -859,7 +886,7 @@ async def test_a_drop_does_not_read_again_the_whole_history_of_an_old_runs_finis
         stopping=asyncio.Event(),
     )
     try:
-        async with aclosing(follow_thread(context, chat.id, {old.id: said.id}, None)) as stream:
+        async with aclosing(follow_thread(context, chat.id, {old.id: said.id}, None, None)) as stream:
             async with asyncio.timeout(_WAIT_S):
                 assert b"event: synchronized" in await anext(stream)
             for number in range(10):
@@ -901,7 +928,7 @@ async def test_a_helper_that_starts_and_ends_during_a_drop_still_comes(
         stopping=asyncio.Event(),
     )
     try:
-        async with aclosing(follow_thread(context, chat.id, {root.id: said.id}, None)) as stream:
+        async with aclosing(follow_thread(context, chat.id, {root.id: said.id}, None, None)) as stream:
             async with asyncio.timeout(_WAIT_S):
                 assert b"event: synchronized" in await anext(stream)
             helper: RunRecord = await _run(store, elsewhere.id, root.id)
