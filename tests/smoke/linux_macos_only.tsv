@@ -120,3 +120,4 @@ test_watch_video.py::test_a_video_uploaded_by_a_client_reaches_a_scripted_run_an
 test_watchers_daemon.py::test_a_daemon_with_the_watchers_off_looks_for_none	starts an unpatched daemon child with macOS kernel path APIs
 test_watchers_daemon.py::test_the_daemon_looks_for_a_watcher_and_says_on_its_row_why_it_could_not	starts an unpatched daemon child with macOS kernel path APIs
 test_web.py::test_pdf_text_is_read	macOS PDFKit and Foundation
+test_window_bundle_ids.py::test_a_password_manager_is_blacked_out_while_applications_start_change_and_quit	real application bundles registered with macOS and read through AppKit
