@@ -1125,7 +1125,9 @@ every mode but `yolo` (item 433).
   comes with the lines of text on it, read on this Mac by macOS's
   Vision from the picture the model is shown (what is painted black is not read), each with the x, y of its centre
   that `desktop_act` takes (item 701, `read_screen_text`; 50 ms a screen once warm): a window that shows nothing to
-  accessibility can be read and clicked by a model that sees no image. A zoom into a region (`x`, `y`, `width`,
+  accessibility can be read and clicked by a model that sees no image. The very frame read last, pixel for pixel, is not
+  read again: its lines are placed where the picture stands now. Dot holds that one frame's lines and a SHA-256 of its
+  pixels in memory alone, until another frame is read or a run ends (item 4430). A zoom into a region (`x`, `y`, `width`,
   `height`) that leaves the screen is cut to the part that is on it, and the result says what was cut and to what; a
   region with nothing (or less than 16 units on a side) on the screen fails (item 744).
 - Dot's own pointer, a glowing violet arrow, glides to where each step of `desktop_act` went and ripples where it
