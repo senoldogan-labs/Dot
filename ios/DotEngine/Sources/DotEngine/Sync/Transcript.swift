@@ -539,6 +539,39 @@ struct StoredInputs: Equatable {
     let reported: [String]
 }
 
+/// What `storedRows` holds after the last event of a run at work, so that an event stored at the run's end is read alone
+/// and not after all that came before it (item 4438). The rows are as the events gave them, before the settling at the
+/// end of `storedRows`, which reads them all each time.
+struct RowWalk {
+    let inputs: StoredInputs
+    /// The events read, in order.
+    let events: [EventRecord]
+    let items: [Built]
+    let calls: [String: Int]
+    let handed: [String: HandOverAsk]
+    let asks: [String: Int]
+    let planAt: Int?
+    let stepOf: [String: Int]
+    let finishing: [String: String]
+    let answersAt: [Int]
+
+    /// The kinds that change rows made before them: a run's end, a hold beside its note, and what tells that a message
+    /// was read.
+    private static let lookBack: Set<String> = ["run_finished", "reaction_hold", "reaction_hold_ended", "steer", "steer_seen"]
+
+    /// Whether the rows of `next` are these with the events after them read: nothing else the rows are made of changed,
+    /// the events only grew at their end (a late one stands between them, a rewind takes some away), and none of the new
+    /// ones changes an earlier row.
+    func leads(to next: [EventRecord], of now: StoredInputs) -> Bool {
+        guard inputs.run == now.run, inputs.heard == now.heard, inputs.schedules == now.schedules, inputs.context == now.context,
+            inputs.autoLines == now.autoLines, next.starts(with: events),
+            !next[events.count...].contains(where: { Self.lookBack.contains($0.kind) })
+        else { return false }
+        // A message that waits for a step's end is read with the next result or reply.
+        return !items.contains { if case .owner(_, _, .readsAfterStep, _) = $0.item { true } else { false } }
+    }
+}
+
 /// One run's rows from what is stored of it, before its live words, its bots' ends and its pictures take their places.
 final class StoredRows {
     let rows: [Built]
@@ -548,14 +581,22 @@ final class StoredRows {
     let images: [String]
     let finished: Bool
     let times: RunTimes
+    /// Where the walk of the run's events stood, for the next one to go on from; `nil` once the run ended.
+    let walk: RowWalk?
+    /// How many events were read into rows for it, for the tests that hold the cost.
+    let eventsRead: Int
 
-    init(rows: [Built], newest: Double, ended: [Built], images: [String], finished: Bool, times: RunTimes) {
+    init(
+        rows: [Built], newest: Double, ended: [Built], images: [String], finished: Bool, times: RunTimes, walk: RowWalk?, eventsRead: Int
+    ) {
         self.rows = rows
         self.newest = newest
         self.ended = ended
         self.images = images
         self.finished = finished
         self.times = times
+        self.walk = walk
+        self.eventsRead = eventsRead
     }
 
     /// The run's rows with what comes live of it. Pure.
@@ -695,7 +736,7 @@ private func builtRuns(
         let made: MemoRun = MemoRun(
             inputs: inputs,
             stored: storedRows(
-                stored, timeline: chat.runs[run.id], ended: agentEndedRows(own.filter { !reported.contains($0.runId) }),
+                stored, timeline: chat.runs[run.id], from: kept?.stored.walk, ended: agentEndedRows(own.filter { !reported.contains($0.runId) }),
                 images: madeImages(of: run.id, events: events)))
         memo.runs[run.id] = made
         return made
@@ -1043,26 +1084,31 @@ private func holdCompanionIDs(_ events: [EventRecord], transitions: [Int: Bool])
     return companions
 }
 
-/// The rows of one run before mode filtering and folding, built from its record and its stored events. Pure.
-func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], images: [String]) -> StoredRows {
+/// The rows of one run before mode filtering and folding, built from its record and its stored events: those after
+/// `earlier` alone when it leads to them, all of them otherwise, to the same rows. Pure.
+func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, from earlier: RowWalk?, ended: [Built], images: [String]) -> StoredRows {
     let run: RunRecord = inputs.run
     let context: TranscriptContext = inputs.context
-    var items: [Built] = openingItems(of: run, heard: inputs.heard, schedules: inputs.schedules)
-    var calls: [String: Int] = [:]
-    // Whom each call that handed work over asked, by its row's id.
-    var handed: [String: HandOverAsk] = [:]
-    var asks: [String: Int] = [:]
-    var planAt: Int?
-    // The step each of Dot's words came from, by its row's id: the run's end names the steps its answer restates.
-    var stepOf: [String: Int] = [:]
     let events: [EventRecord] = runEvents(timeline: timeline, shownEvents: inputs.shown)
+    let kept: RowWalk? = earlier.flatMap { $0.leads(to: events, of: inputs) ? $0 : nil }
+    var items: [Built] = kept?.items ?? openingItems(of: run, heard: inputs.heard, schedules: inputs.schedules)
+    var calls: [String: Int] = kept?.calls ?? [:]
+    // Whom each call that handed work over asked, by its row's id.
+    var handed: [String: HandOverAsk] = kept?.handed ?? [:]
+    var asks: [String: Int] = kept?.asks ?? [:]
+    var planAt: Int? = kept?.planAt
+    // The step each of Dot's words came from, by its row's id: the run's end names the steps its answer restates.
+    var stepOf: [String: Int] = kept?.stepOf ?? [:]
     // The answers of the finish calls, by call, until the run's end brings the answer itself (item 4300).
-    var finishing: [String: String] = [:]
+    var finishing: [String: String] = kept?.finishing ?? [:]
     let answerID: String = "r:\(run.id)"
+    // Where the finished answers stand: looking for them among the rows with each call and reply was most of a long build.
+    var answersAt: [Int] = kept?.answersAt ?? []
     let over: Bool = events.contains { $0.kind == "run_finished" }
     let holds = holdTransitions(events)
     let holdCompanions = holdCompanionIDs(events, transitions: holds)
-    for event in events {
+    let unread: ArraySlice<EventRecord> = events[(kept?.events.count ?? 0)...]
+    for event in unread {
         switch event.kind {
         case "first_words":
             // The fast model's line takes the place of the words said at once: one row a run.
@@ -1082,13 +1128,13 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
             // Without a call's markup, as the answer is (item 4042): the end drops words that say the answer again.
             let text: String = withoutCallMarkup(event.data["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
             // Words said behind a finished answer close the turn; the run's end tells whether they stay.
-            guard !text.isEmpty, over || !items.contains(where: { $0.item.id == answerID }) else { continue }
+            guard !text.isEmpty, over || answersAt.isEmpty else { continue }
             if let step: Int = event.data["step"]?.int { stepOf["a:\(event.id)"] = step }
             items.append(Built(item: .answer(id: "a:\(event.id)", text: text, writing: false, endedAt: nil), category: .answer(final: false), start: event.ts, end: event.ts))
         case "tool_call":
             guard let step: HelperStep = helperStep(of: event) else { continue }
             // A call after a finished answer: the check sent the run back to its work, and that answer is not its last.
-            items = passedOver(items, answerID: answerID, at: event.id)
+            if let at: Int = answersAt.popLast() { items[at] = passedOver(items[at], at: event.id) }
             // An ask and a plan stand as their own rows (the anchor, the checklist): their tool calls are not drawn twice.
             if silentTools.contains(step.tool) { continue }
             let call: String = event.data["call_id"]?.string ?? String(event.id)
@@ -1115,6 +1161,7 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
             // at p90, and was the answer shown in the end 86 times of 100 (item 4300).
             if state == .done, let text: String = finishing[call], !items.contains(where: { says(text, $0) }) {
                 let answer: TranscriptItem = .answer(id: answerID, text: text, writing: false, endedAt: nil)
+                answersAt.append(items.count)
                 items.append(Built(item: answer, category: .answer(final: false), start: event.ts, end: event.ts))
             }
         case "desktop_waiting_away", "desktop_away":
@@ -1198,6 +1245,7 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
             if let row: Built = steerRow(event, timeline: timeline) { items.append(row) }
         case "run_finished":
             items = finishedRunItems(items, event: event, run: run, stepOf: stepOf)
+            answersAt = items.indices.filter { items[$0].item.id == answerID }
         default:
             continue
         }
@@ -1206,12 +1254,18 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
         items.append(contentsOf: storedEndRows(of: run))
     }
     let finished: Bool = !run.isActive || hasEnded(timeline)
+    let walk: RowWalk? =
+        finished
+        ? nil
+        : RowWalk(
+            inputs: inputs, events: events, items: items, calls: calls, handed: handed, asks: asks, planAt: planAt, stepOf: stepOf,
+            finishing: finishing, answersAt: answersAt)
     items = withHandOvers(items, asks: handed, helpers: inputs.helpers, runOver: finished)
     let times: RunTimes = RunTimes(
         start: run.createdAt, end: finished ? endedTime(of: run, events: events) : nil, stopped: ownerStopped(run, events: events))
     return StoredRows(
         rows: settledRunItems(items, run: run, timeline: timeline, events: events), newest: events.last?.ts ?? run.createdAt, ended: ended,
-        images: images, finished: finished, times: times)
+        images: images, finished: finished, times: times, walk: walk, eventsRead: unread.count)
 }
 
 private func endedTime(of run: RunRecord, events: [EventRecord]) -> Double {
@@ -1461,14 +1515,12 @@ private func endsWithWords(_ items: [Built]) -> Bool {
     return last?.category == .answer(final: false)
 }
 
-/// `items` with a finished answer the run went on from as passing words, until the run's end takes them away. Pure.
-private func passedOver(_ items: [Built], answerID: String, at event: Int) -> [Built] {
-    guard let at: Int = items.lastIndex(where: { $0.item.id == answerID }), case .answer(_, let text, _, _) = items[at].item else {
-        return items
-    }
-    var kept: [Built] = items
-    kept[at].item = .answer(id: "\(passedAnswer)\(event)", text: text, writing: false, endedAt: nil)
-    return kept
+/// `row`, a finished answer the run went on from at `event`, as passing words, until the run's end takes them away. Pure.
+private func passedOver(_ row: Built, at event: Int) -> Built {
+    guard case .answer(_, let text, _, _) = row.item else { return row }
+    var passed: Built = row
+    passed.item = .answer(id: "\(passedAnswer)\(event)", text: text, writing: false, endedAt: nil)
+    return passed
 }
 
 private let passedAnswer: String = "f:"
