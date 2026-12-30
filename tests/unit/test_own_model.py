@@ -304,17 +304,18 @@ async def test_a_packed_copy_that_fails_costs_no_lookup(
     assert started == ["packed_model make", *["packed_model answer"] * 2, *["model_worker"] * 2]
 
 
-async def test_a_copy_that_failed_once_is_asked_again(
+async def test_a_copy_that_fails_now_and_then_is_kept(
     embedder: OwnEmbedder, started: list[str], scripts: dict[str, str]
 ) -> None:
-    """Item 4441: a process that something else ended is no reason to go back to loading the model after each pause."""
-    ended: str = "if not mark.exists(): mark.touch(); raise SystemExit('killed')"
+    """Item 4441: a process that something else ended is no reason to go back to loading the model after each pause,
+    nor is another one days later. Here each answers its first question and ends in its second."""
     scripts["packed_model answer"] = (
-        f"import pathlib, sys\nmark = pathlib.Path(sys.argv[2], 'ended')\n{ended}\n{_STAND_IN}"
+        f"import sys\nlines = iter(sys.stdin)\nsys.stdin = [next(lines)]\n{_STAND_IN}\nnext(lines)\nsys.exit('ended')"
     )
     await _daemon_starts(embedder)
     assert _lengths(await embedder.embed(["four"])) == [4]
-    assert started == ["packed_model make", "packed_model answer", "packed_model answer"]
+    assert _lengths(await embedder.embed(["seventy"])) == [7]
+    assert started == ["packed_model make", *["packed_model answer"] * 3]
 
 
 async def test_a_making_that_fails_or_is_stopped_leaves_nothing(

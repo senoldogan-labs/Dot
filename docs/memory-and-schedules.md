@@ -224,12 +224,14 @@ dotx memory reindex      # embed every note again, for example after changing [m
   stays, so no message waits for the model to load. A copy is for one version of the model's runtime and one processor:
   when either changes, the next start makes another from the fetched file and removes the old one. Where there is no
   copy (making one takes 1.2 GB for a moment, and is left out where that would leave the disk less than `[store]
-  min_free_gb`; `memory_model_not_packed` in the log says why) or it is damaged (`memory_model_copy_failed`), the process
-  reads the fetched file, as `model_worker`: it starts with the first text (some two seconds), holds half a gigabyte and
-  more, and ends after five minutes without one. The vectors are the same either way, and those Ollama's `bge-m3` gives
-  to within a hundredth or two, so notes embedded before stay as they are. `embed_provider = "ollama"` asks the Ollama
-  of this Mac as before; so does any other `embed_model`, and a Mac with an Intel processor, which cannot run the model.
-  `DOT_MEMORY_MODEL_URL` names another place to fetch it from, and an empty one fetches nothing (the tests do so).
+  min_free_gb`; `memory_model_not_packed` in the log says why) or it is found damaged, the process reads the fetched
+  file, as `model_worker`: it starts with the first text (some two seconds), holds half a gigabyte and more, and ends
+  after five minutes without one. A text the copy fails is asked again (`memory_model_copy_failed`); after a second
+  failure in a row the fetched file answers until the daemon's next start. The vectors are the same either way, and
+  those Ollama's `bge-m3` gives to within a hundredth or two, so notes embedded before stay as they are.
+  `embed_provider = "ollama"` asks the Ollama of this Mac as before; so does any other `embed_model`, and a Mac with an
+  Intel processor, which cannot run the model. `DOT_MEMORY_MODEL_URL` names another place to fetch it from, and an empty
+  one fetches nothing (the tests do so).
 - `dotx setup` writes `[memory] embed_enabled = false` when Ollama embeds the notes, it sets up the models of another
   provider and the Ollama of this Mac does not serve the embedding model (item 558): `dotx doctor` then passes, and no run waits
   out an embedder that is not there. It says how to switch the embeddings on again.
