@@ -1607,7 +1607,7 @@ struct ChatScreen: View {
             RunLineView(
                 line: line, stepsShown: facts.stepsShown, toggle: facts.linesTheWork ? { stepsShown.toggle() } : nil, row: foldedRow)
         case .compacted(_, let before, let after):
-            CompactionLine(words: compactionWords(before: before, after: after, locale: locale))
+            CompactionLine(before: before, after: after)
         case .ended(let id, let status, let detail):
             RunEndCard(item: id, ending: .ended(status: status, detail: detail), thread: thread, toComposer: toComposer, tell: { toast = $0 })
         case .stopped(let id, let detail):

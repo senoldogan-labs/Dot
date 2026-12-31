@@ -347,9 +347,13 @@ struct FlowLiveLine: View {
 
 /// A summary of the older part of the chat: one quiet line, a hairline after it.
 struct CompactionLine: View {
-    let words: String
+    let before: Int?
+    let after: Int?
+    /// Read by the line itself: its row is not drawn again for another one (`TranscriptRow`).
+    @Environment(\.locale) private var locale: Locale
 
     var body: some View {
+        let words: String = compactionWords(before: before, after: after, locale: locale)
         HStack(spacing: Space.s) {
             Text(verbatim: words).textRole(.footnote).foregroundStyle(Tone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
