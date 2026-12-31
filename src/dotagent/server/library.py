@@ -234,10 +234,11 @@ def library_router(ctx: ServerContext) -> APIRouter:
 
         Newest first, the first page reads chats only until it is full. A later page reads every chat newer than where
         it ends, and a filter with few hits or a search reads on until the page is full, at worst every chat. The other
-        orders read every chat for each page. A read chat costs its gallery's two queries, and each file that may be
-        listed is opened for its first bytes, in batches. A chat deleted while this reads is left out. The whole
-        Library, when none of its files can be opened, is an error and not an empty list (item 4215); a filter, a
-        search or a later page that meets only such files is empty, as they are left out."""
+        orders read every chat for each page. A chat that can hold nothing is never read (item 4426); a read one costs
+        its gallery's two queries, and each file that may be listed is opened for its first bytes, in batches. A chat
+        deleted while this reads is left out. The whole Library, when none of its files can be opened, is an error and
+        not an empty list (item 4215); a filter, a search or a later page that meets only such files is empty, as they
+        are left out."""
         cursor = _before(before)
         chats = await store.library_chats()
         wanted: str = fold_search(q)
