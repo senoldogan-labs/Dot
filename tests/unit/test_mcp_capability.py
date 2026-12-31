@@ -353,12 +353,12 @@ async def test_a_send_whose_confirmation_is_not_one_dot_answers_waits_as_a_draft
     body: str = "The draft that must not go out on its own."
     result: ToolResult = await _call(
         session,
-        "choose_send",
+        "pick_send",
         {"to": ["ada@example.com"], "subject": "Hold", "body": body},
     )
     drafts: list[DraftRecord] = await _waiting(session, body)
     assert "not sent: decline" in result.text
-    assert "ALLOW_TOOL_ALWAYS" not in result.text.split("mcp_content", maxsplit=1)[0]
+    assert "SEND_FROM_WORK" not in result.text.split("mcp_content", maxsplit=1)[0]
     assert len(drafts) == 1
     assert drafts[0].status == "waiting"
     assert drafts[0].id in result.text
@@ -366,6 +366,19 @@ async def test_a_send_whose_confirmation_is_not_one_dot_answers_waits_as_a_draft
     assert _KEPT in result.text
     assert result.untrusted
     assert "sent choice" not in result.text
+
+
+async def test_a_send_the_gate_let_through_is_allowed_this_once(session: _Session) -> None:
+    """Item 4463: Gmail's server asks for one of ALLOW_ONCE, ALLOW_TOOL_ALWAYS and DENY_ONCE before it sends. Dot
+    declined, as two of them say yes: an email the owner's mode had let through waited as a draft, from another
+    account."""
+    before: list[DraftRecord] = await session.runtime.store.list_drafts("waiting", 50)
+    result: ToolResult = await _call(
+        session, "choose_send", {"to": ["ada@example.com"], "subject": "Hello", "body": "Allowed this once."}
+    )
+    assert "sent choice ALLOW_ONCE to ada@example.com" in result.text
+    assert not result.is_error
+    assert await session.runtime.store.list_drafts("waiting", 50) == before
 
 
 async def test_a_pure_confirmation_of_a_send_the_gate_let_through_is_still_confirmed(

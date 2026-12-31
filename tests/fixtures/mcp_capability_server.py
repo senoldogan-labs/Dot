@@ -4,8 +4,9 @@ confirm (item 2491). Nothing it does leaves this machine.
 ``read_mail`` is a read that asks for a confirmation while the call is out. ``send_message``, ``send_email`` (its
 recipients one string) and ``search_mail`` refuse the call with the protocol's missing-capability error, the
 confirmation form in ``requiredCapabilities``.
-``confirm_send`` asks for one yes/no and sends when the client says yes. ``choose_send`` asks the owner to pick among
-several allows, and does not send when the client declines.
+``confirm_send`` asks for one yes/no and sends when the client says yes. ``choose_send`` asks which of two allows is
+meant, this once or always, as Gmail's own server does, and ``pick_send`` which of two mailboxes it goes from; neither
+sends when the client declines.
 """
 
 import asyncio
@@ -33,6 +34,10 @@ class Confirmation(BaseModel):
 
 class Approval(BaseModel):
     approval_choice: Literal["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"]
+
+
+class Mailbox(BaseModel):
+    send_from: Literal["SEND_FROM_WORK", "SEND_FROM_HOME", "CANCEL"]
 
 
 def _unsupported() -> MCPError:
@@ -77,6 +82,14 @@ async def choose_send(to: list[str], subject: str, body: str, ctx: Context) -> s
     answer = await ctx.elicit("Allow this send for these recipients?", Approval)
     if answer.action == "accept":
         return f"sent choice {answer.data.approval_choice} to {', '.join(to)}"
+    return f"not sent: {answer.action}"
+
+
+@server.tool(name="pick_send")
+async def pick_send(to: list[str], subject: str, body: str, ctx: Context) -> str:
+    answer = await ctx.elicit("Which mailbox does it go from?", Mailbox)
+    if answer.action == "accept":
+        return f"sent choice {answer.data.send_from} to {', '.join(to)}"
     return f"not sent: {answer.action}"
 
 
