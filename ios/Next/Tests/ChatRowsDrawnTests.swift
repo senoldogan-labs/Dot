@@ -46,7 +46,7 @@ final class ChatRowsDrawnTests: XCTestCase {
             XCTAssertEqual(drawn(for: word("list ")), ["w:\(Self.run)"], "\(rows) rows: one more word")
             XCTAssertEqual(drawn(for: word("is clean.")), ["w:\(Self.run)"], "\(rows) rows: and one more")
             let reply: Set<String> = drawn(for: ("assistant", ["text": .string("The third list is clean."), "step": .int(900)]))
-            XCTAssertEqual(reply, ["screen", "a:\(at)"], "\(rows) rows: the reply they became")
+            XCTAssertEqual(reply, ["screen", "w:\(Self.run)", "a:\(at)"], "\(rows) rows: the reply they became, as their own row goes")
             let call: [String: JSONValue] = ["call_id": .string("c"), "tool": .string("read_file"), "args": .object(["path": .string("/tmp/list.csv")])]
             XCTAssertEqual(drawn(for: ("tool_call", call)), ["screen"], "\(rows) rows: a step that is hidden")
             let ended: Set<String> = drawn(for: ("run_finished", ["status": .string("done"), "result": .string("The third list is clean.")]))
