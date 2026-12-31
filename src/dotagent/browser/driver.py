@@ -294,26 +294,36 @@ _PREPARE_SCRIPT: str = f"(element) => {{ {_MARK_FIELD} markField(element); }}"
 # whatever holds the focus as the text arrives: a frame of another site that keeps taking it was given a login. The page
 # hears of it as of something typed: ``input`` from the browser itself, ``change`` as the field is left. Where the page
 # moved the focus on, or took the command away, the value is set as a script of the page would set it. It is written
-# once: a page may take a code as it comes and empty the field. Says whether the value went in: it does not into a
-# control that takes no text (a tick box, a button), into a field of a number that it is not, nor into one the page took
-# out or hid as it got the focus, to put another in its place.
+# once: a page may take a code as it comes and empty the field. Says whether the field was seen to hold something, as
+# the page heard of it or afterwards. Nothing is written into a control that takes no text (a tick box, a button), into
+# a field of a number that cannot hold the value, nor into one the page took out or hid as it got the focus, to put
+# another in its place.
 _WRITE_SCRIPT: str = """(field, value) => {
   const page = field.ownerDocument;
   const view = page.defaultView;
   const takesText = field instanceof view.HTMLTextAreaElement || (field instanceof view.HTMLInputElement &&
     ['text', 'password', 'email', 'tel', 'url', 'search', 'number'].includes(field.type));
-  if (!takesText || (field.type === 'number' && Number.isNaN(Number(value)))) return false;
+  if (!takesText) return false;
+  if (field.type === 'number') {
+    const like = Object.assign(page.createElement('input'), { type: 'number', value });
+    if (like.value === '') return false;
+  }
   field.focus({ preventScroll: true });
   field.select();
   if (!field.isConnected || !field.checkVisibility({ visibilityProperty: true })) return false;
-  if (field.getRootNode().activeElement === field && page.execCommand?.('insertText', false, value)) return true;
-  const kind = field instanceof view.HTMLTextAreaElement ? view.HTMLTextAreaElement : view.HTMLInputElement;
-  Object.getOwnPropertyDescriptor(kind.prototype, 'value').set.call(field, value);
-  const wentIn = field.value !== '';
-  const told = { bubbles: true, composed: true, inputType: 'insertText', data: value };
-  field.dispatchEvent(new view.InputEvent('input', told));
-  field.dispatchEvent(new view.Event('change', { bubbles: true }));
-  return wentIn;
+  let held = false;
+  const look = () => { held = held || field.value !== ''; };
+  view.addEventListener('input', look, true);
+  if (field.getRootNode().activeElement !== field || !page.execCommand?.('insertText', false, value)) {
+    const kind = field instanceof view.HTMLTextAreaElement ? view.HTMLTextAreaElement : view.HTMLInputElement;
+    Object.getOwnPropertyDescriptor(kind.prototype, 'value').set.call(field, value);
+    const told = { bubbles: true, composed: true, inputType: 'insertText', data: value };
+    field.dispatchEvent(new view.InputEvent('input', told));
+    field.dispatchEvent(new view.Event('change', { bubbles: true }));
+  }
+  view.removeEventListener('input', look, true);
+  look();
+  return held;
 }"""
 _REMARK_SCRIPT: str = (
     f"(elements, indexes) => {{ {_MARK_FIELD} for (const index of indexes) markField(elements[index]); }}"
