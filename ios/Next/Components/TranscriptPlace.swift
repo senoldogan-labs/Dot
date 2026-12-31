@@ -1,3 +1,4 @@
+import DotEngine
 import SwiftUI
 import UIKit
 
@@ -22,6 +23,8 @@ final class TranscriptPlace {
     private var stood: [String: CGRect] = [:]
     private var stands: [String: CGRect] = [:]
     private var height: CGFloat = 0
+    /// Where the page stands at the transcript's end, as it was last laid out.
+    private var end: CGFloat = 0
     private var join: Join = .none
     /// How far the offset was moved since it was last asked for, which no finger did, in the whole points it is read in.
     private var moved: Int = 0
@@ -60,50 +63,57 @@ final class TranscriptPlace {
     /// `changed` is where the page stood as the content's size changed, `nil` when it did not. What a finger or its glide moved it
     /// since is the owner's.
     func laidOut(in scroll: UIScrollView, from changed: CGFloat?, endIsHeld: Bool) {
-        defer { ways = [] }
         let now: CGFloat = scroll.contentOffset.y
         let glides: Bool = scroll.isDragging || scroll.isDecelerating
         let offset: CGFloat = glides ? now : changed ?? now
         let grown: CGFloat = scroll.contentSize.height - height
-        // What is read stood on the screen before the page followed.
-        let above: CGFloat = glides || changed == nil ? now - ways.reduce(0, +) : offset
+        // Where the end was before this pass, also when the room under the rows has changed since the last one, or changes with it.
+        let ended: CGFloat = min(end, height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+        end = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+        defer {
+            height = scroll.contentSize.height
+            stood.merge(stands) { _, now in now }
+            stands.removeAll(keepingCapacity: true)
+            ways = []
+        }
+        let place: CGFloat
+        if endIsHeld {
+            // The end's anchor follows a change by itself, but not each of two in one pass.
+            if join == .waits, grown != 0 { join = .none }
+            guard height > 0, isAtEnd(distanceFromEnd: ended - offset), abs(now - end) > 0.5 else { return }
+            place = end
+        } else {
+            let shift: CGFloat = went(in: scroll, since: glides || changed == nil ? now - ways.reduce(0, +) : offset, grown: grown)
+            // Where the scroll view followed the rows itself, it went by as much, to a pixel.
+            guard abs(shift) > 0.5, !ways.contains(where: { abs($0 - shift) <= 0.5 }) else { return }
+            if offset > end, abs(now - end) < 1 {
+                // A scroll view at rest is pulled back to the end of a content that got shorter.
+                place = min(offset + shift, end)
+            } else {
+                // Any other move in this pass was meant, a scroll to a row: Find in chat draws every row and goes to a match in one go.
+                guard abs(now - offset) < 1 else { return }
+                place = offset + shift
+            }
+        }
+        scroll.contentOffset.y = max(place, -scroll.adjustedContentInset.top)
+        moved += Int(scroll.contentOffset.y.rounded()) - Int(offset.rounded())
+    }
+
+    /// How far what is read went in the transcript: the topmost row on the screen as the page stood at `above`, before it followed.
+    private func went(in scroll: UIScrollView, since above: CGFloat, grown: CGFloat) -> CGFloat {
         let screen: ClosedRange<CGFloat> = above...(above + scroll.bounds.height)
         let top = stood.filter { $0.value.maxY > screen.lowerBound && $0.value.minY < screen.upperBound }.min { $0.value.minY < $1.value.minY }
         if join == .waits, grown != 0 { join = .came } else if join == .came, top != nil { join = .none }
         // A row that tells nothing has not moved.
         func went(_ row: (key: String, value: CGRect)) -> CGFloat { (stands[row.key] ?? row.value).minY - row.value.minY }
-        let shift: CGFloat
-        if join == .came, let last = stood.max(by: { $0.value.minY < $1.value.minY }) {
-            // The last row is not made anew, and moves by what came above it, less what grew from the row being read down to it.
-            let read: CGFloat = top?.value.minY ?? screen.lowerBound
-            shift = stands.reduce(went(last)) { left, row in
-                guard let before = stood[row.key], before.minY >= read, before.minY < last.value.minY else { return left }
-                return left - (row.value.height - before.height)
-            }
-        } else {
-            shift = join == .came ? grown : top.map(went) ?? 0
+        guard join == .came else { return top.map(went) ?? 0 }
+        guard let last = stood.max(by: { $0.value.minY < $1.value.minY }) else { return grown }
+        // The last row is not made anew, and moves by what came above it, less what grew from the row being read down to it.
+        let read: CGFloat = top?.value.minY ?? screen.lowerBound
+        return stands.reduce(went(last)) { left, row in
+            guard let before = stood[row.key], before.minY >= read, before.minY < last.value.minY else { return left }
+            return left - (row.value.height - before.height)
         }
-        height = scroll.contentSize.height
-        stood.merge(stands) { _, now in now }
-        stands.removeAll(keepingCapacity: true)
-        // Where the scroll view followed the rows itself, it went by as much, to a pixel.
-        guard abs(shift) > 0.5, !ways.contains(where: { abs($0 - shift) <= 0.5 }) else { return }
-        let end: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
-        let place: CGFloat
-        if endIsHeld {
-            // The end's anchor follows by itself, but for a second change in one pass: the page stands where the end was then.
-            guard abs(now + shift - end) < 1 else { return }
-            place = end
-        } else if offset > end, abs(now - end) < 1 {
-            // A scroll view at rest is pulled back to the end of a content that got shorter.
-            place = min(offset + shift, end)
-        } else {
-            // Any other move in this pass was meant, a scroll to a row: Find in chat draws every row and goes to a match in one go.
-            guard abs(now - offset) < 1 else { return }
-            place = offset + shift
-        }
-        scroll.contentOffset.y = max(place, -scroll.adjustedContentInset.top)
-        moved += Int(scroll.contentOffset.y.rounded()) - Int(offset.rounded())
     }
 }
 

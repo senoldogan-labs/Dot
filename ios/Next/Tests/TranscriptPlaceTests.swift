@@ -204,6 +204,31 @@ final class TranscriptPlaceTests: XCTestCase {
         XCTAssertEqual(scroll.contentOffset.y, 27_175 - 800, accuracy: 1)
     }
 
+    /// Both changes stand above the last rows, as a chat's estimated ones are measured, or the room under them changes too as the
+    /// composer comes: an opened chat stood 1,278 and 30,556 pt off its end for a fifth of a second.
+    func testAnOpenedChatStaysAtItsEndThroughEveryChangeOfOnePass() {
+        for (above, followed, room): (CGFloat, CGFloat, CGFloat) in [(20_469, 16_191, 0), (33_477, -79, -79), (33_477, 0, 79)] {
+            let scroll: UIScrollView = UIScrollView()
+            scroll.contentInset.bottom = 144
+            let (_, place) = laidOut([("a", 3_000), ("b", 900)], in: scroll, endIsHeld: true) { $0.contentSize.height + 144 - 800 }
+            let before: CGFloat = scroll.contentOffset.y
+            stand([("a", above), ("b", 900)], in: scroll, place)
+            scroll.contentInset.bottom += room
+            scroll.contentOffset.y = before + followed
+            place.laidOut(in: scroll, from: before, endIsHeld: true)
+            let end: CGFloat = scroll.contentSize.height + scroll.contentInset.bottom - 800
+            XCTAssertEqual(scroll.contentOffset.y, end, accuracy: 1, "\(above), \(followed), \(room)")
+        }
+    }
+
+    /// A chat that follows and is still on its way to its end is left to the scroll that takes it there.
+    func testAPageOnItsWayToTheEndIsNotTakenThere() {
+        let (scroll, place) = laidOut([("a", 3_000), ("b", 3_000)], endIsHeld: true) { _ in 2_000 }
+        stand([("a", 3_500), ("b", 3_000)], in: scroll, place)
+        place.laidOut(in: scroll, from: 2_000, endIsHeld: true)
+        XCTAssertEqual(scroll.contentOffset.y, 2_000, accuracy: 1)
+    }
+
     /// Rows above and below what is read got shorter in one pass, and the scroll view was pulled back to the new end: the page
     /// does not leave it.
     func testThePageDoesNotLeaveAShorterTranscript() {
