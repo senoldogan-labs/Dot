@@ -175,10 +175,22 @@ final class TranscriptPlaceTests: XCTestCase {
         XCTAssertEqual(scroll.contentOffset.y, 3_640, accuracy: 1)
     }
 
-    /// Find in chat closes on a match among rows that go: those that are left do not take the page along, and the scroll view pulls
-    /// it back to their end.
+    /// The row being read is written on as older rows join: as the last one, and with another under it.
+    func testARowThatGrowsWhileItIsReadMovesNothingAsOlderRowsJoin() {
+        for under: [(String, CGFloat)] in [[], [("c", 90)]] {
+            let (scroll, place) = laidOut([("a", 3_000), ("b", 2_000)] + under, endIsHeld: false) { _ in 3_500 }
+            place.first(was: "a", of: ["z", "a", "b"] + under.map(\.0))
+            stand([("z", 1_000), ("a", 3_000), ("b", 2_040)] + under, in: scroll, place)
+            place.laidOut(in: scroll, from: 3_500, endIsHeld: false)
+            XCTAssertEqual(scroll.contentOffset.y, 4_500, accuracy: 1, "with \(under.count) under it")
+        }
+    }
+
+    /// Find in chat closes on a match among the rows it had drawn: those that are left do not take the page along, and the scroll
+    /// view pulls it back to their end.
     func testRowsThatGoFromTheScreenMoveNothing() {
         let (scroll, place) = laidOut([("y", 6_000), ("z", 3_000), ("a", 900), ("b", 900)], endIsHeld: false) { _ in 6_500 }
+        place.first(was: "a", of: ["y", "z", "a", "b"])
         place.first(was: "y", of: ["a", "b"])
         place.goes("y")
         place.goes("z")

@@ -32,7 +32,7 @@ final class TranscriptPlace {
 
     /// Another row is the first of `rows` than `before` was. With that one still among them older rows joined.
     func first(was before: String?, of rows: [String]) {
-        if let before, rows.dropFirst().contains(before) { join = .waits }
+        join = before.map(rows.dropFirst().contains) == true ? .waits : .none
     }
 
     /// How far the offset was moved here since the last call, so that it is not taken for the owner's scroll.
@@ -58,20 +58,19 @@ final class TranscriptPlace {
         let screen: ClosedRange<CGFloat> = offset...(offset + scroll.bounds.height)
         let top = stood.filter { $0.value.maxY > screen.lowerBound && $0.value.minY < screen.upperBound }.min { $0.value.minY < $1.value.minY }
         if join == .waits, grown != 0 { join = .came } else if join == .came, top != nil { join = .none }
-        // What grew below the row being read, words being written among them.
-        let below: CGFloat = stands.reduce(0) { sum, row in
-            guard let before = stood[row.key], before.minY > top?.value.minY ?? screen.lowerBound else { return sum }
-            return sum + row.value.height - before.height
-        }
         // A row that tells nothing has not moved.
-        func went(_ row: (key: String, value: CGRect), _ edge: (CGRect) -> CGFloat) -> CGFloat { edge(stands[row.key] ?? row.value) - edge(row.value) }
-        let shift: CGFloat =
-            if join == .came {
-                // The last row is not made anew, and moves by all that came above its end.
-                stood.max { $0.value.maxY < $1.value.maxY }.map { went($0, \.maxY) - below } ?? grown
-            } else {
-                top.map { went($0, \.minY) } ?? 0
+        func went(_ row: (key: String, value: CGRect)) -> CGFloat { (stands[row.key] ?? row.value).minY - row.value.minY }
+        let shift: CGFloat
+        if join == .came, let last = stood.max(by: { $0.value.minY < $1.value.minY }) {
+            // The last row is not made anew, and moves by what came above it, less what grew from the row being read down to it.
+            let read: CGFloat = top?.value.minY ?? screen.lowerBound
+            shift = stands.reduce(went(last)) { left, row in
+                guard let before = stood[row.key], before.minY >= read, before.minY < last.value.minY else { return left }
+                return left - (row.value.height - before.height)
             }
+        } else {
+            shift = join == .came ? grown : top.map(went) ?? 0
+        }
         height = scroll.contentSize.height
         stood.merge(stands) { _, now in now }
         stands.removeAll(keepingCapacity: true)
