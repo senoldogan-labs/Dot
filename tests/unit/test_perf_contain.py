@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.config import load_default_config
 from dotagent.evals.perf.contain import Fixture, allowed_folders, containment_problems
 from dotagent.evals.perf.play import Folders, config_for
+from dotagent.evals.runner import eval_config
 from dotagent.store.models import EventRecord
 
 FIXTURE: Fixture = Fixture.of(4242, "DotPerfForm", "Dot Perf Form", "Python", "org.python.python")
@@ -74,6 +76,7 @@ def test_a_run_that_stays_in_the_fixture_window_has_nothing_wrong(tmp_path: Path
         (("desktop_act", "desktop_input", "DotPerfForm", {"app": "Finder", "steps": []}, True), "Finder"),
         (("desktop_snapshot", "desktop_observe", "Messages", {"app": "Messages"}, True), "Messages"),
         (("desktop_clipboard_read", "desktop_observe", "", {}, True), "clipboard"),
+        (("mail_search", "desktop_observe", "Mail", {"account": "mac"}, True), "Mail"),
         (("desktop_clipboard_write", "desktop_input", "", {"text": "x"}, True), "clipboard"),
     ],
 )
@@ -136,14 +139,16 @@ def test_the_fixture_goes_by_its_pid_its_names_and_its_bundle() -> None:
     assert not FIXTURE.is_it("Dot Fixture")
 
 
-def test_a_sample_runs_with_no_mac_kept_awake(tmp_path: Path) -> None:
-    """eval_config turns ``desktop.keep_awake`` off on purpose; the desktop settings config_for loads are copied in
-    for a Mac task and must not turn it back on, though their default (``defaults.toml``) keeps the Mac awake."""
+def test_a_sample_runs_with_no_mac_kept_awake_and_none_of_the_owners_mail_read(tmp_path: Path) -> None:
+    """eval_config turns ``desktop.keep_awake`` and ``desktop.read_mail`` (item 4462) off on purpose; the desktop
+    settings config_for loads are copied in for a Mac task and must not turn them back on, though both are on by default
+    (``defaults.toml``)."""
     folders: Folders = Folders(home=tmp_path / "home", logs=tmp_path / "logs", chrome=tmp_path / "chrome")
     for folder in (folders.home, folders.logs, folders.chrome):
         folder.mkdir()
     config = config_for(folders, "ollama:x", browser=False, desktop=True)
     assert config.desktop.enabled is True
     assert config.desktop.keep_awake is False
+    assert config.desktop.read_mail is False and eval_config(load_default_config()).desktop.read_mail is False
     assert config.daemon.keep_awake is False
     assert config.policy.approvals == "yolo"

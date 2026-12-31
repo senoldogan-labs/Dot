@@ -1691,21 +1691,39 @@ writes down what it was handed.
 ### Mail and calendars
 
 `mail_search`, `mail_read` and `calendar_events` (item 424) read your mail and calendars in the Google and Microsoft
-accounts you signed in ([Accounts](extending.md#accounts-googles-and-microsofts-own-sign-in)),
-through Gmail's, Google Calendar's and Microsoft Graph's own APIs, so that neither Mail, Outlook nor a browser has to be
-open. They are a run's only once an account is signed in: until then neither they nor their part of the prompt are in
-it. `account` is the address of one of the accounts: the run's prompt names them, says that they take no other
-address, not even one of yours that its notes name (item 2073), and an address no account has is refused with
-their list. `mail_search` takes Gmail's search words (`from:ada is:unread newer_than:7d`) or Outlook's
-(`from:ada`, `subject:invoice`) and, without any, lists the newest messages of the inbox; `mail_read` reads one whole:
-its people, its date, its text (the HTML of a message with no text made text) and the names of its files (it reads
-its `message_id` by the name `id` too, the one `mail_search`'s list gives it; item 2602);
+accounts you signed in ([Accounts](extending.md#accounts-googles-and-microsofts-own-sign-in)), through Gmail's, Google
+Calendar's and Microsoft Graph's own APIs, so that neither Mail, Outlook nor a browser has to be open. They are a run's
+only once an account is signed in: until then neither they nor their part of the prompt are in it, but on a Mac the
+first two are, for its Mail app (below). `account` is the address of one of the accounts: the run's prompt names them,
+says that they take no other address, not even one of yours that its notes name (item 2073), and an address no account
+has is refused with their list. `mail_search` takes Gmail's search words (`from:ada is:unread newer_than:7d`) or
+Outlook's (`from:ada`, `subject:invoice`) and, without any, lists the newest messages of the inbox; `mail_read` reads
+one whole: its people, its date, its text (the HTML of a message with no text made text) and the names of its files (it
+reads its `message_id` by the name `id` too, the one `mail_search`'s list gives it; item 2602);
 `calendar_events` lists the events between two days or moments, in the Mac's time zone, each repeat on its own, with
 your answer to each. A list the provider cut says so (more messages match, or the time may hold more events), so that a
 run narrows its search rather than taking the first page for all there is. Graph searches no events: with words to look
 for, an Outlook calendar is read a page of 100 events at a time, up to ten pages, and its next pages are followed only
 on Graph's own address, as they carry the account's token. They only read: nothing is sent, moved or marked read, so
 research runs have them too, and the policy sees a read through the network (`network`, `low`).
+
+`mail_search` and `mail_read` also take `mac` as account (item 4462): the Mail app of this Mac, with every account you
+added to it, such as iCloud or a mailbox of your own domain, and with no account signed in to Dot. Dot reads it with
+fixed scripts of its own (`connectors/mac_mail.py`), whose arguments are the words of the call, so nothing a run or a
+mail says is a word of a script. They run in Dot's own process and not in the run's sandbox: macOS turns every script of
+a run nobody started away ([Safety](safety.md)), so a schedule that looked into iCloud read nothing. Mail is started
+hidden when it is closed, and stays open; it is asked for new mail before a search, once a minute at most, and waited
+for up to 10 s (25 s when it has just started). A query takes words of the sender or the subject, `from:`, `subject:`,
+`is:unread`, `after:`, `before:`, `newer_than:`, `older_than:` and `in:` with `inbox` (as without it), `junk`, `sent`,
+`trash`, `drafts` or `anywhere`; what Mail cannot be asked, such as `has:attachment` or `OR`, is refused with these
+words rather than looked for. A search looks at the last 3 days, then 30, a year and as far back as the query goes,
+until it has as many messages as were asked for; of more than 5,000 that match, only 5,000 are looked at, and the answer
+says so. The policy sees a look into an application (`desktop_observe`): a research run may take it, and Supervised,
+which asks before a change, lets it through as it does every read. Its risk is that of the script that would read Mail
+(`medium`), so a preset that asks about that one asks about this; a rule of yours for it names `mail_search` or
+`mail_read` and finds the target `Mail`. `[desktop] read_mail = false` takes `mac` away, as `enabled = false` does.
+macOS asks you once whether Dot may control Mail; a run nobody started does not wait for that answer and says where you
+give it.
 
 An email for you to send from one of these accounts is a `mail_draft` (item 2047): a draft in that account's own Drafts
 (Gmail's drafts API, Graph's messages), a reply in the thread of a message `mail_search` found (`reply_to`, its id:

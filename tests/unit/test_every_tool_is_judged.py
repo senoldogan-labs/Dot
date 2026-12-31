@@ -1106,6 +1106,8 @@ READS: tuple[Read, ...] = (
     # --- the owner's mail and calendar, and drafts
     _r("mail_search", {"account": "ada@example.invalid"}, _OBSERVES),
     _r("mail_read", {"account": "ada@example.invalid", "message_id": "m1"}, _OBSERVES),
+    _r("mail_search", {"account": "mac"}, _OBSERVES),
+    _r("mail_read", {"account": "mac", "message_id": "inbox:1"}, _OBSERVES),
     _r("calendar_events", {"account": "ada@example.invalid", "start": "2026-11-24", "end": "2026-11-25"}, _OBSERVES),
     _r("code_fetch", {"app": "mail"}, "reads a sign-in code from Mail or Messages for a run that asked for one"),
     _r(

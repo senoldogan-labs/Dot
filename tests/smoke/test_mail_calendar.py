@@ -39,6 +39,7 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime, open_runtime
 from dotagent.store.models import RunRecord
 from dotagent.tools.base import PreparedCall, ToolResult
 from dotagent.tools.context import ToolContext
+from dotagent.tools.mail_calendar import MAC_MAIL_TOOLS
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
 from dotagent.web.refused import RefusedHosts
@@ -357,16 +358,20 @@ class _Recording:
         await self._script.aclose()
 
 
+@pytest.mark.parametrize("reads_mail_app", [False, pytest.param(True, marks=pytest.mark.macos)])
 async def test_a_run_has_the_tools_and_names_the_accounts_only_once_one_is_signed_in(
-    keychain_file: str, signed_in_clients: None
+    keychain_file: str, signed_in_clients: None, reads_mail_app: bool
 ) -> None:
+    """With its Mail app a Mac has the two tools for mail before that too, and is told of that app alone (item 4462)."""
     done: ScriptedTurn = ScriptedTurn(
         text="", calls=(ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "Nothing to read.", "success": True}),)
     )
     model: _Recording = _Recording(ScriptedProvider(parse_model_ref(SCRIPTED_MODEL).provider, [done, done]))
     config: AppConfig = eval_config(load_default_config())
     # Every tool at every step (groups are the default since item 1280): the test reads what each step carries.
-    config = config.model_copy(update={"agent": config.agent.model_copy(update={"tool_surface": "full"})})
+    desktop = config.desktop.model_copy(update={"enabled": reads_mail_app, "read_mail": reads_mail_app})
+    agent = config.agent.model_copy(update={"tool_surface": "full"})
+    config = config.model_copy(update={"agent": agent, "desktop": desktop})
     login_env: dict[str, str] = await read_login_env(config.shell.login_env_timeout_s, ())
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(config, login_env)
@@ -406,8 +411,11 @@ async def test_a_run_has_the_tools_and_names_the_accounts_only_once_one_is_signe
     before, after = model.requests
     tools_before: set[str] = {spec.name for spec in before.tools}
     tools_after: set[str] = {spec.name for spec in after.tools}
-    assert not {"mail_search", "mail_read", "calendar_events"} & tools_before
+    of_the_mac: frozenset[str] = MAC_MAIL_TOOLS if reads_mail_app else frozenset()
+    assert {"mail_search", "mail_read", "calendar_events"} & tools_before == of_the_mac
     assert "# Mail and calendars" not in before.messages[0].content
+    assert ("# Mail\n- mail_search and mail_read read the Mail app" in before.messages[0].content) == reads_mail_app
+    assert ("take mac as account too" in after.messages[0].content) == reads_mail_app
     assert {"mail_search", "mail_read", "calendar_events"} <= tools_after
     assert "# Mail and calendars" in after.messages[0].content
     assert "take as account: ada@gmail.com (Gmail and Google Calendar)." in after.messages[0].content

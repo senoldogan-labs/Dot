@@ -64,9 +64,8 @@ def test_the_profile_seals_guards_and_keeps_in_place_each_folder_above_once_and_
 def test_the_profile_keeps_a_process_from_having_another_program_act_for_it() -> None:
     rules: list[str] = sandbox_profile((), (), Path("/home/Library/LaunchAgents"), daemon_port=8765).splitlines()
     assert "(deny lsopen)" in rules
-    # Apple Events are not refused: macOS does not hold a sandbox-exec profile to `appleevent-send` (measured on macOS
-    # 26: with the rule over the Finder and the terminal apps, a script drove the Finder and started an application
-    # that was not running), so no rule pretends to.
+    # No rule speaks of Apple Events, as none decides on them: an early macOS 26 let them through whatever the profile
+    # said, and 26.6.2 turns every one from a sandbox away, also under a profile that allows them (item 4462).
     assert not any(rule.startswith("(deny appleevent-send") for rule in rules)
     started: str = next(rule for rule in rules if rule.startswith("(deny process-exec "))
     assert all(f'(literal "{program}")' in started for program in HANDING_PROGRAMS)

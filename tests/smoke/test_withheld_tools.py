@@ -19,7 +19,8 @@ from dotagent.phone.asks import WAKEABLE_TOOLS, PhoneAsk, PhoneLink
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.skills.types import SKILL_TOOL
 from dotagent.store.models import RunRecord
-from dotagent.tools.groups import BROWSER_GROUP, group_of
+from dotagent.tools.groups import ACCOUNTS_GROUP, BROWSER_GROUP, group_of
+from dotagent.tools.mail_calendar import MAC_MAIL_TOOLS
 from dotagent.tools.phone_app import PHONE_APP_TOOLS
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -69,6 +70,38 @@ async def test_the_browser_off_and_no_skill_withhold_their_tools(runtime: Runtim
     assert (SKILL_TOOL in withheld) == (not skills.skills)
     # What a run keeps whatever Dot holds.
     assert "read_file" not in withheld and "shell" not in withheld
+
+
+async def test_the_mail_app_is_read_with_no_account_signed_in_where_dot_may_use_the_macs_applications(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4462: on a Mac the two tools that read mail read its Mail app too. Where Dot may not use the Mac's
+    applications or ``[desktop] read_mail`` is off, and on another machine, they come with an account alone, as the
+    calendar does."""
+    thread = await runtime.store.create_thread("Mail", "ui")
+    run: RunRecord = await runtime.store.create_run(
+        thread.id, "Look.", "task", SCRIPTED_MODEL, None, "ui", "medium", "standard", None, "ask", False, None,
+        None,
+    )  # fmt: skip
+    offered: frozenset[str] = frozenset(runtime.registry.tools)
+    of_accounts: frozenset[str] = frozenset(name for name in offered if group_of(name) == ACCOUNTS_GROUP)
+    assert of_accounts > MAC_MAIL_TOOLS
+
+    async def withheld(platform: str, desktop: bool, mail: bool) -> frozenset[str]:
+        monkeypatch.setattr("sys.platform", platform)
+        config = runtime.config.model_copy(
+            update={"desktop": runtime.config.desktop.model_copy(update={"enabled": desktop, "read_mail": mail})}
+        )
+        try:
+            names = await withheld_tools(replace(runtime, config=config), run, [], offered, False, False)
+        finally:
+            monkeypatch.undo()
+        return names & of_accounts
+
+    assert runtime.config.desktop.read_mail
+    assert await withheld("darwin", True, True) == of_accounts - MAC_MAIL_TOOLS
+    for elsewhere in (("darwin", False, True), ("darwin", True, False), ("linux", True, True)):
+        assert await withheld(*elsewhere) == of_accounts, elsewhere
 
 
 async def _never_gone() -> bool:

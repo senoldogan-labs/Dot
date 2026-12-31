@@ -684,6 +684,8 @@ ROWS: tuple[Row, ...] = (
     # --- the owner's mail and calendar, read, and drafts in it
     _row("mail: search", "mail_search", {"account": "ada@example.invalid"}),
     _row("mail: read", "mail_read", {"account": "ada@example.invalid", "message_id": "m1"}),
+    _row("mail: search the Mail app", "mail_search", {"account": "mac"}),
+    _row("mail: read in the Mail app", "mail_read", {"account": "mac", "message_id": "inbox:1"}),
     _row(
         "mail: calendar",
         "calendar_events",

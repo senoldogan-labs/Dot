@@ -33,9 +33,8 @@ opening an application, a document or an address through Launch Services (``open
 programs that hand one something to run (:data:`HANDING_PROGRAMS`: ``launchctl``, ``shortcuts``, ``lsregister``, where
 macOS installs them), the services that run what such a program hands them (:data:`HANDING_SERVICES`: the Shortcuts
 service and Launch Services' database, whatever program asks), creating a job of launchd, and writing a job for launchd
-into the user's ``~/Library/LaunchAgents``. An application that is already open is still driven (Mail, Calendar,
-Safari), with its own powers; ``desktop_open_app`` opens one from Dot's own process, and asks first for one that is not
-on the sealed system volume, however it is named.
+into the user's ``~/Library/LaunchAgents``. ``desktop_open_app`` opens an application from Dot's own process, and asks
+first for one that is not on the sealed system volume, however it is named.
 
 The clipboard is closed too (item 534): the profile refuses a lookup of the pasteboard's service
 (:data:`CLIPBOARD_SERVICES`), so no process of a run reads what the user has just copied (a password from their
@@ -48,12 +47,15 @@ then reads back): the guard's names and the Automation permission stand in the w
 ``desktop_clipboard_write`` and ``desktop_clipboard_read`` run in Dot's own process, outside the sandbox, and ask as
 the policy says.
 
-Apple Events are the exception, and the profile cannot refuse them: ``(deny appleevent-send …)`` compiles and holds
-nothing (measured on macOS 26: with the rule over the terminal apps, Script Editor, Automator, Shortcuts, System
-Events, the Finder and Xcode, a script still drove the Finder and the terminal apps, and started an application that
-was not running). A run's AppleScript can therefore still have another application act for it, with the powers of that
-application; the Automation permission the owner grants (TCC) and the policy's reading of the script
-(:mod:`dotagent.tools.apple`) are what stand in its way.
+Apple Events are the exception, and no rule of the profile decides on them: macOS does. An early macOS 26 let them
+through whatever the profile said (``(deny appleevent-send …)`` compiled and held nothing: a script still drove the
+Finder and the terminal apps, and started an application that was not running). macOS 26.6.2 turns every one from a
+process in a sandbox away with -10004, also under a profile that allows everything and names ``appleevent-send``
+(measured with Mail, the Finder and TextEdit on 2026-12-31, item 4462). So a run's AppleScript in the sandbox drives no
+application there; what a run needs of one it gets from a tool that runs in Dot's own process (``mail_search`` with
+account ``mac``, the desktop tools). Dot does not count on that refusal: where Apple Events pass, another application
+can act for a script with its own powers, and the Automation permission the owner grants (TCC) and the policy's reading
+of the script (:mod:`dotagent.tools.apple`) are what stand in its way.
 
 The environment of another process is the second exception: any process of the user's account may read it
 (``KERN_PROCARGS2``, what ``ps -E`` prints), and macOS does not ask the sandbox about it (measured on macOS 26.6, item
@@ -179,8 +181,8 @@ def sandbox_profile(
     that reached it with a phone key it had come by would call the phone and hold routes as that phone, around the run
     it is part of; and reaching an iPhone, by connecting to :data:`USBMUXD_SOCKET` or looking up
     :data:`COREDEVICE_SERVICES` (item 2364). The paths must be resolved: the sandbox matches the path a file has,
-    not the link a process names it by. Apple Events are not among them: macOS does not hold this profile to
-    ``appleevent-send``. With ``paths_open`` (free mode, item 3479) every file rule above is left out — ``sealed``,
+    not the link a process names it by. Apple Events are not among them: no rule here decides on them (see the top of
+    this module). With ``paths_open`` (free mode, item 3479) every file rule above is left out — ``sealed``,
     ``unwritable``, ``closed`` and ``open_folders``, ``launch_agents`` and the folders above them — and every other
     rule is kept as it stands. ``open_params`` name ``sandbox-exec -D`` parameters whose folder is open as
     ``open_folders`` are, the rules after it holding inside it too, for a process started with them (item 3769: an MCP

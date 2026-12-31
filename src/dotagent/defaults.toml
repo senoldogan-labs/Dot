@@ -883,6 +883,10 @@ max_batch_steps = 25
 # Vision (about 50-300 ms): a model that cannot see images can still act on a window that shows nothing to
 # accessibility. What the screenshot blacks out is not read.
 read_screen_text = true
+# mail_search and mail_read read the Mail app of this Mac as the account mac (item 4462), with every account you added to
+# it, for a run you did not start too, whose own scripts macOS turns away. false: they read the accounts signed in to
+# Dot alone.
+read_mail = true
 # When a run that acted on the desktop ends, the application that was in front before its first act comes forward
 # again, if the one the run left in front still is (item 702): not when you went to another one meanwhile, nor while
 # another run acts on the desktop.

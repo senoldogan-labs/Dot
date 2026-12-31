@@ -14,11 +14,12 @@ class ProviderAnswer(BaseModel):
 
 
 class MailSummary(FrozenModel):
-    """A message as a list of them shows it; ``received`` None when the provider gave no time."""
+    """A message as a list of them shows it; ``received`` None when the provider gave no time, ``to`` None when the list
+    does not say to whom it went."""
 
     id: str
     sender: str
-    to: tuple[str, ...]
+    to: tuple[str, ...] | None
     subject: str
     received: dt.datetime | None
     snippet: str

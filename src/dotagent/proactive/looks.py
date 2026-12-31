@@ -118,7 +118,7 @@ def _mail_item(message: MailSummary, account: Account, now: float) -> Item:
     subject: str = message.subject or "(no subject)"
     lines: list[str] = [
         f"From: {one_line(message.sender, _LINE_CHARS)}",
-        f"To: {one_line(', '.join(message.to), _LINE_CHARS)}",
+        f"To: {one_line(', '.join(message.to or ()), _LINE_CHARS)}",
         f"Subject: {one_line(subject, _LINE_CHARS)}",
         f"First lines: {one_line(message.snippet, _PREVIEW_CHARS)}",
     ]

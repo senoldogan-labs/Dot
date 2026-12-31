@@ -106,7 +106,8 @@ def eval_config(config: AppConfig) -> AppConfig:
             "builtin_mcp": config.builtin_mcp.model_copy(update={"web_research": False}),
             "skills": SkillsConfig(dirs=[], elsewhere=False),
             "plugins": PluginsConfig(dirs=[]),
-            "desktop": config.desktop.model_copy(update={"enabled": False, "keep_awake": False}),
+            # The mail in the Mail app is the owner's own, also for an eval that turns the desktop on again (item 4462).
+            "desktop": config.desktop.model_copy(update={"enabled": False, "keep_awake": False, "read_mail": False}),
             # An attempt keeps no Mac awake (item 1671): evals and tests run no caffeinate of the owner's.
             "daemon": config.daemon.model_copy(update={"keep_awake": False}),
             "memory": config.memory.model_copy(update={"embed_enabled": False, "notice": False}),

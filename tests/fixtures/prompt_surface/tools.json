@@ -1718,7 +1718,7 @@
       "additionalProperties": false,
       "properties": {
         "account": {
-          "description": "The address of an account the owner signed in, as your instructions list them.",
+          "description": "The address of an account the owner signed in, as your instructions list them, or mac for the Mail app of this Mac.",
           "maxLength": 320,
           "minLength": 3,
           "type": "string"
@@ -1738,13 +1738,13 @@
     }
   },
   {
-    "description": "Search the owner's mail in an account they signed in (Gmail or Outlook): who wrote, to whom, when, the subject and the first words of each message. Only reads.",
+    "description": "Search the owner's mail (Gmail, Outlook, this Mac's Mail app): who wrote, to whom, when, the subject and the first words of each message. Only reads.",
     "name": "mail_search",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "account": {
-          "description": "The address of an account the owner signed in, as your instructions list them.",
+          "description": "The address of an account the owner signed in, as your instructions list them, or mac for the Mail app of this Mac.",
           "maxLength": 320,
           "minLength": 3,
           "type": "string"
@@ -1758,7 +1758,7 @@
         },
         "query": {
           "default": "",
-          "description": "Gmail: what Gmail's search box takes, such as from:ada is:unread newer_than:7d subject:invoice has:attachment. Outlook: words, or from:, subject:, received>=2026-10-01. Empty: the newest messages of the inbox.",
+          "description": "Gmail: what Gmail's search box takes, such as from:ada is:unread newer_than:7d subject:invoice has:attachment. Outlook: words, or from:, subject:, received>=2026-10-01. mac: words of the sender or the subject, from:, subject:, is:unread, after:2026-10-01, newer_than:7d, in:junk or in:anywhere. Empty: the newest messages of the inbox.",
           "maxLength": 500,
           "type": "string"
         }

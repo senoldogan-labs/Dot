@@ -1,6 +1,7 @@
 """``mail_search``, ``mail_read`` and ``calendar_events`` (item 424): the owner's mail and calendars in the Google and
 Microsoft accounts they signed in (:mod:`dotagent.oauth`), read through Gmail's, Google Calendar's and Microsoft
-Graph's own APIs (:mod:`dotagent.connectors`).
+Graph's own APIs (:mod:`dotagent.connectors`). The two for mail take ``mac`` as an account too: the Mail app of this Mac
+with every account the owner added there (:mod:`dotagent.connectors.mac_mail`, item 4462).
 
 They only read: nothing is sent, moved or marked read. What they return is written by others, since anyone can send a
 mail or an invitation, so it goes in an ``account_content`` fence and the run is tainted, as by a web page."""
@@ -8,14 +9,18 @@ mail or an invitation, so it goes in an ``account_content`` fence and the run is
 import asyncio
 import datetime as dt
 import secrets
+import sys
 from collections.abc import Sequence
+from functools import partial
 from typing import Self
 from zoneinfo import ZoneInfo
 
 from pydantic import AliasChoices, Field, model_validator
 
+from dotagent.config import AppConfig
 from dotagent.connectors import google, graph
 from dotagent.connectors.http import AccountApi
+from dotagent.connectors.mac_mail import MAIL_APP, Found, MacMail, mail_query
 from dotagent.connectors.types import CalendarEvent, EventList, MailList, MailMessage, MailSummary
 from dotagent.core.errors import ToolInputError
 from dotagent.core.text import truncate_middle, unclosing
@@ -29,8 +34,14 @@ from dotagent.tools.context import ToolContext
 MAIL_SEARCH_TOOL: str = "mail_search"
 MAIL_READ_TOOL: str = "mail_read"
 CALENDAR_EVENTS_TOOL: str = "calendar_events"
-# A call may wait for the provider's "not now" twice before it gives up.
+# What a run calls the Mail app of this Mac as an account (item 4462), and the tools that read it: on a Mac a run has
+# them with no account signed in.
+MAC_ACCOUNT: str = "mac"
+MAC_MAIL_TOOLS: frozenset[str] = frozenset({MAIL_SEARCH_TOOL, MAIL_READ_TOOL})
+_MAC_SOURCE: str = "the Mail app of this Mac"
+# A call may wait for the provider's "not now" twice before it gives up, and one of the Mail app for Mail to start.
 _TIMEOUT_S: float = 90.0
+_MAIL_TIMEOUT_S: float = 150.0
 _NONCE_BYTES: int = 8
 _SUMMARY_CHARS: int = 200
 # The most of a message's text a read returns; the run's own limit on a result applies after.
@@ -44,6 +55,7 @@ _MOST_EVENTS: int = 100
 _MAIL_NAMES: dict[ProviderId, str] = {"google": google.GMAIL_NAME, "microsoft": graph.MAIL_NAME}
 _CALENDAR_NAMES: dict[ProviderId, str] = {"google": google.CALENDAR_NAME, "microsoft": graph.CALENDAR_NAME}
 _ACCOUNT_FIELD: str = "The address of an account the owner signed in, as your instructions list them."
+_MAIL_ACCOUNT_FIELD: str = f"{_ACCOUNT_FIELD[:-1]}, or {MAC_ACCOUNT} for the Mail app of this Mac."
 
 
 def fence_account(source: str, body: str, nonce: str) -> str:
@@ -70,10 +82,17 @@ def account_reads(provider: ProviderId) -> str:
     return f"{_MAIL_NAMES[provider]} and {_CALENDAR_NAMES[provider]}"
 
 
-def account_lines(accounts: Sequence[Account]) -> tuple[str, ...]:
+def reads_mail_app(config: AppConfig) -> bool:
+    """Whether a run may read the Mail app of this Mac (item 4462): on a Mac whose applications Dot may use, unless
+    the owner turned it off (``[desktop] read_mail``)."""
+    return sys.platform == "darwin" and config.desktop.enabled and config.desktop.read_mail
+
+
+def account_lines(accounts: Sequence[Account], *, mail_app: bool = False) -> tuple[str, ...]:
     """The line that tells a run which accounts the owner signed in, for the tools here; none without one. It says
     that these are the only addresses the tools take (item 2073): runs whose notes named another address of the
-    owner's, one they send mail from in a webmail, took it for an account, and every call of it was refused."""
+    owner's, one they send mail from in a webmail, took it for an account, and every call of it was refused.
+    ``mail_app``: and that the ones for mail read the Mail app too, where such an address may be (item 4462)."""
     if not accounts:
         return ()
     named: str = "; ".join(f"{account.address} ({account_reads(account.provider)})" for account in accounts)
@@ -81,6 +100,15 @@ def account_lines(accounts: Sequence[Account]) -> tuple[str, ...]:
         f"The user's accounts signed in, which {MAIL_SEARCH_TOOL}, {MAIL_READ_TOOL} and {CALENDAR_EVENTS_TOOL} "
         f"take as account: {named}. They take no other address: another address of the user, such as one your notes "
         "name, is not signed in and is refused.",
+        *(
+            (
+                f"{MAIL_SEARCH_TOOL} and {MAIL_READ_TOOL} take {MAC_ACCOUNT} as account too: the Mail app of this Mac, "
+                "open or not, with every account the user added to it (iCloud, a mailbox of their own domain). Read "
+                "it this way and not with a script, which macOS turns away in a run nobody started.",
+            )
+            if mail_app
+            else ()
+        ),
     )
 
 
@@ -107,9 +135,9 @@ def summary_lines(index: int, summary: MailSummary, zone: dt.tzinfo) -> list[str
     return [
         f"{index}. id {summary.id}{when}{' · unread' if summary.unread else ''}",
         f"   From: {_clip(summary.sender, _LINE_CHARS) or '(no sender)'}",
-        f"   To: {_clip(', '.join(summary.to), _LINE_CHARS) or '(no recipient)'}",
+        *([] if summary.to is None else [f"   To: {_clip(', '.join(summary.to), _LINE_CHARS) or '(no recipient)'}"]),
         f"   Subject: {_clip(summary.subject, _LINE_CHARS) or '(no subject)'}",
-        f"   {_clip(summary.snippet, _LINE_CHARS)}",
+        *([f"   {_clip(summary.snippet, _LINE_CHARS)}"] if summary.snippet.strip() else []),
     ]
 
 
@@ -121,7 +149,7 @@ def message_text(message: MailMessage, zone: dt.tzinfo) -> str:
     )
     lines: list[str] = [
         f"From: {_clip(summary.sender, _LINE_CHARS)}",
-        f"To: {_clip(', '.join(summary.to), _LINE_CHARS)}",
+        f"To: {_clip(', '.join(summary.to or ()), _LINE_CHARS)}",
         *([f"Cc: {_clip(', '.join(message.cc), _LINE_CHARS)}"] if message.cc else []),
         *([f"Date: {_moment_text(summary.received, zone)}"] if summary.received is not None else []),
         f"Subject: {_clip(summary.subject, _LINE_CHARS)}",
@@ -174,21 +202,22 @@ def event_lines(index: int, event: CalendarEvent, zone: dt.tzinfo) -> list[str]:
 
 
 class MailSearchArgs(ToolArgs):
-    account: str = Field(min_length=3, max_length=320, description=_ACCOUNT_FIELD)
+    account: str = Field(min_length=3, max_length=320, description=_MAIL_ACCOUNT_FIELD)
     query: str = Field(
         default="",
         max_length=500,
         description=(
             "Gmail: what Gmail's search box takes, such as from:ada is:unread newer_than:7d subject:invoice "
-            "has:attachment. Outlook: words, or from:, subject:, received>=2026-10-01. Empty: the newest messages "
-            "of the inbox."
+            "has:attachment. Outlook: words, or from:, subject:, received>=2026-10-01. mac: words of the sender or "
+            "the subject, from:, subject:, is:unread, after:2026-10-01, newer_than:7d, in:junk or in:anywhere. "
+            "Empty: the newest messages of the inbox."
         ),
     )
     limit: int = Field(default=10, ge=1, le=_MOST_MESSAGES, description="How many messages at most.")
 
 
 class MailReadArgs(ToolArgs):
-    account: str = Field(min_length=3, max_length=320, description=_ACCOUNT_FIELD)
+    account: str = Field(min_length=3, max_length=320, description=_MAIL_ACCOUNT_FIELD)
     # Also read as ``id`` (item 2602): mail_search lists each message as "id ..." and says to read it "with mail_read
     # and its id", and runs sent that name four times, each call refused and sent again.
     message_id: str = Field(
@@ -239,6 +268,24 @@ def _action(tool: str, summary: str, account: str) -> ActionInfo:
     )
 
 
+def _is_mac(account: str) -> bool:
+    return account.strip().casefold() == MAC_ACCOUNT
+
+
+def _mac_action(tool: str, summary: str) -> ActionInfo:
+    """A look into an application, as at its window (item 4462): a research run may take it, and Supervised, which asks
+    before a change, lets it through as it does the window and the other accounts. Its risk is that of the script that
+    would read it (:mod:`dotagent.tools.apple`): a preset that asks about that one asks about this."""
+    return ActionInfo(
+        tool=tool,
+        kind="desktop_observe",
+        risk="medium",
+        summary=_clip(summary, _SUMMARY_CHARS),
+        target=MAIL_APP,
+        flags=(),
+    )
+
+
 async def _api(ctx: ToolContext, address: str) -> AccountApi:
     account: Account = await ctx.runtime.accounts.account_of(address)
     return AccountApi(ctx.runtime.accounts, account.provider, account.address)
@@ -266,11 +313,13 @@ def _fenced(head: str, source: str, body: str) -> ToolResult:
     return mark_untrusted(ok("\n".join((head, fence_account(source, body, secrets.token_hex(_NONCE_BYTES))))))
 
 
-def search_result(source: str, query: str, found: MailList, zone: ZoneInfo) -> ToolResult:
-    """Format ``mail_search``'s result: a plain line when nothing matched, else fenced summaries."""
+def search_result(source: str, query: str, found: MailList, zone: ZoneInfo, notes: Sequence[str] = ()) -> ToolResult:
+    """Format ``mail_search``'s result: a plain line when nothing matched, else fenced summaries. ``notes`` are Dot's
+    own words on what was searched."""
     what: str = f"for {query.strip()!r}" if query.strip() else "in the inbox"
+    said: str = "".join(f" {note}" for note in notes)
     if not found.messages:
-        return ok(f"{source}: no message {what}.")
+        return ok(f"{source}: no message {what}.{said}")
     body: str = "\n".join(
         line for at, summary in enumerate(found.messages, 1) for line in summary_lines(at, summary, zone)
     )
@@ -278,7 +327,7 @@ def search_result(source: str, query: str, found: MailList, zone: ZoneInfo) -> T
         f" More match than these: narrow the search, or raise limit (up to {_MOST_MESSAGES})." if found.more else ""
     )
     return _fenced(
-        f"{source}: {_counted(len(found.messages), 'message')} {what}, times in {zone.key}.{cut} Read one whole "
+        f"{source}: {_counted(len(found.messages), 'message')} {what}, times in {zone.key}.{cut}{said} Read one whole "
         f"with {MAIL_READ_TOOL}, its id as message_id.",
         source,
         body,
@@ -331,10 +380,36 @@ def events_result(
 
 def _classify_search(args: MailSearchArgs, ctx: ToolContext) -> ActionInfo:
     words: str = f" for {args.query.strip()!r}" if args.query.strip() else ", the newest of the inbox"
+    if _is_mac(args.account):
+        return _mac_action(MAIL_SEARCH_TOOL, f"Search {_MAC_SOURCE}{words}")
     return _action(MAIL_SEARCH_TOOL, f"Search the mail of {args.account}{words}", args.account)
 
 
-async def _run_search(args: MailSearchArgs, ctx: ToolContext) -> ToolResult:
+def _require_mail_app(ctx: ToolContext) -> None:
+    if not reads_mail_app(ctx.runtime.config):
+        raise ToolInputError(
+            "the Mail app is not read here: [desktop] enabled or read_mail is off, or it is no Mac", {}
+        )
+
+
+async def _search_mac(mac: MacMail, args: MailSearchArgs, ctx: ToolContext) -> ToolResult:
+    _require_mail_app(ctx)
+    zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
+    now: dt.datetime = dt.datetime.now(zone)
+    found: Found = await mac.search(mail_query(args.query, now), args.limit, now, attended=not ctx.unattended)
+    notes: tuple[str, ...] = found.notes
+    if not found.messages.messages:
+        notes = (
+            *notes,
+            "Words are looked for in the sender and the subject alone; in:junk looks among the junk, in:anywhere in "
+            "every mailbox.",
+        )
+    return search_result(_MAC_SOURCE, args.query, found.messages, zone, notes)
+
+
+async def _run_search(mac: MacMail, args: MailSearchArgs, ctx: ToolContext) -> ToolResult:
+    if _is_mac(args.account):
+        return await _search_mac(mac, args, ctx)
     api: AccountApi = await _api(ctx, args.account)
     found: MailList = await _search(api, args.query, args.limit)
     zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
@@ -342,13 +417,19 @@ async def _run_search(args: MailSearchArgs, ctx: ToolContext) -> ToolResult:
 
 
 def _classify_read(args: MailReadArgs, ctx: ToolContext) -> ActionInfo:
+    if _is_mac(args.account):
+        return _mac_action(MAIL_READ_TOOL, f"Read the message {args.message_id} of {_MAC_SOURCE}")
     return _action(MAIL_READ_TOOL, f"Read the message {args.message_id} of {args.account}", args.account)
 
 
-async def _run_read(args: MailReadArgs, ctx: ToolContext) -> ToolResult:
+async def _run_read(mac: MacMail, args: MailReadArgs, ctx: ToolContext) -> ToolResult:
+    zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
+    if _is_mac(args.account):
+        _require_mail_app(ctx)
+        now: dt.datetime = dt.datetime.now(zone)
+        return read_result(_MAC_SOURCE, await mac.read(args.message_id, now, attended=not ctx.unattended), zone)
     api: AccountApi = await _api(ctx, args.account)
     message: MailMessage = await _read(api, args.message_id)
-    zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
     return read_result(f"{_MAIL_NAMES[api.provider]} of {api.address}", message, zone)
 
 
@@ -367,19 +448,20 @@ async def _run_events(args: CalendarEventsArgs, ctx: ToolContext) -> ToolResult:
 
 
 def build_mail_calendar_tools() -> tuple[RegisteredTool, ...]:
+    mac: MacMail = MacMail()
     return (
         make_tool(
             name=MAIL_SEARCH_TOOL,
             description=(
-                "Search the owner's mail in an account they signed in (Gmail or Outlook): who wrote, to whom, when, "
-                "the subject and the first words of each message. Only reads."
+                "Search the owner's mail (Gmail, Outlook, this Mac's Mail app): who wrote, to whom, when, the subject "
+                "and the first words of each message. Only reads."
             ),
             args_model=MailSearchArgs,
             modes=ALL_MODES,
             parallel_safe=True,
-            timeout_s=_TIMEOUT_S,
+            timeout_s=_MAIL_TIMEOUT_S,
             classify=_classify_search,
-            run=_run_search,
+            run=partial(_run_search, mac),
         ),
         make_tool(
             name=MAIL_READ_TOOL,
@@ -390,9 +472,9 @@ def build_mail_calendar_tools() -> tuple[RegisteredTool, ...]:
             args_model=MailReadArgs,
             modes=ALL_MODES,
             parallel_safe=True,
-            timeout_s=_TIMEOUT_S,
+            timeout_s=_MAIL_TIMEOUT_S,
             classify=_classify_read,
-            run=_run_read,
+            run=partial(_run_read, mac),
         ),
         make_tool(
             name=CALENDAR_EVENTS_TOOL,
