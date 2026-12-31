@@ -316,6 +316,7 @@ struct ChatScreen: View {
     @State private var position: ScrollPosition = ScrollPosition()
     /// Where the owner reads while the steps show, for "Show steps" going off under them (item 4009).
     @State private var readingPlace: ReadingPlace = ReadingPlace()
+    @State private var place: TranscriptPlace = TranscriptPlace()
     /// The transcript follows new words (the owner is at its end, or went back to it).
     @State private var pinned: Bool = true
     /// What the owner opened to read, which holds the chat still (item 4375).
@@ -981,13 +982,13 @@ struct ChatScreen: View {
                     if let unreadable = chat?.unreadable, unreadable > 0 {
                         Notice(tone: .info, message: String(localized: "\(unreadable) steps could not be shown", comment: "Notice in a chat: frames the app could not read; the argument is how many"), dismiss: nil)
                     }
-                    if hidden || comes || chat?.hasEarlier == true, let first = blocks.first?.id {
+                    if hidden || comes || chat?.hasEarlier == true, !blocks.isEmpty {
                         // A long chat opens with its newest blocks and its newest page of runs; the pill draws the blocks
                         // before, then reads the page before, on a tap or as the owner's own scroll reaches it, and the row
                         // that was first stays where it stood.
                         // While the Mac still sends older steps (item 4445) a tap shows the blocks held, and a scroll waits.
-                        LoadEarlierPill(state: hidden ? .idle : comes ? .loading : earlierLoad) { showEarlier(keeping: first) }
-                            .onAppear { if ownerScrolls, !comes, hidden || earlierLoad == .idle { showEarlier(keeping: first) } }
+                        LoadEarlierPill(state: hidden ? .idle : comes ? .loading : earlierLoad) { showEarlier() }
+                            .onAppear { if ownerScrolls, !comes, hidden || earlierLoad == .idle { showEarlier() } }
                     }
                     // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
                     // block is the first one drawn; a group chat's faces stand beside its messages.
@@ -1011,8 +1012,6 @@ struct ChatScreen: View {
                 }
                 // The blocks are the scroll's targets, so which of them are in sight can be read (item 4009).
                 .scrollTargetLayout()
-                // The heights estimated here are measured for seconds after an opening, also under a finger (item 4468).
-                .background { KeepsPlaceBelow(below: split < ids.count ? ids[split] : nil, endIsHeld: { pinned && !ownerScrolls }) }
                 VStack(alignment: .leading, spacing: Space.m) {
                     ForEach(blocks[split...]) { block in blockRow(block, in: drawn, first: ids.first, line: work?.line) }
                     if startingSince != nil {
@@ -1074,6 +1073,10 @@ struct ChatScreen: View {
             .modifier(TimeShift(reveal: timeReveal))
             // The real end of the transcript, shared by opening, following and composer growth (`EndHoldFollow`).
             .background(alignment: .bottom) { Color.clear.frame(height: 1).id(EndHoldFollow.endID) }
+            // What is read stays in its place as rows above it are measured, change or join (item 4469).
+            .background { HoldsTranscriptPlace(place: place, endIsHeld: { pinned && !ownerScrolls }) }
+            .coordinateSpace(.named(TranscriptPlace.space))
+            .onChange(of: ids.first) { place.olderRowsJoin() }
         }
         // The window's first block stays where it is once the chat's view is in (item 2633): a block that streams in at the
         // end adds to the window and never pushes one out of its top, which would move the rows under the owner's eyes.
@@ -1147,7 +1150,7 @@ struct ChatScreen: View {
                 offset: Int(geometry.contentOffset.y.rounded()))
         } action: { before, now in
             atEnd = now.atEnd
-            follow(moved: now.offset - before.offset)
+            follow(moved: now.offset - before.offset - place.takeMoved())
         }
         .modifier(EndHoldFollow(
             end: ChatEnd(
@@ -1248,14 +1251,9 @@ struct ChatScreen: View {
             // The bubbles of one side's run stand close together.
             .padding(.top, block.id != first && drawn.places[block.id]?.joined == true ? Space.xxs - Space.m : 0)
             .messageEntrance(play: arrivals.rises(block, run: run, last: drawn.blocks.last?.id))
-            // Each message row keeps a geometry observer, which writes nothing (item 2748). Without it the lazy stack
-            // made every drawn block again on each drawing of the screen: the big chat's later opens made 240 to
-            // 540 row views against main's 184 to 261, over `testTheBigChatOpensWithItsNewestBlocks`'s bound of
-            // 250; with it, 204 and 193, as on main, where item 2577's reading place read these frames. Why it
-            // changes how often the stack makes its rows is not known yet.
-            .onGeometryChange(for: CGRect?.self) { proxy in
-                block.id.hasPrefix("u:") || block.id.hasPrefix("r:") ? proxy.frame(in: .global) : nil
-            } action: { _ in }
+            // A geometry observer on each row also keeps the lazy stack from making every drawn block again on each drawing of
+            // the screen (item 2748): without one the big chat's later opens made 240 to 540 row views, with it 204 and 193.
+            .stands(in: place, as: block.id)
             .id(block.id)
             // A message's answer is timed by its first row drawn in front of the owner (item 3890).
             .onAppear {
@@ -1388,7 +1386,7 @@ struct ChatScreen: View {
             window = .from(anchor)
         }
         Task {
-            // Once the conversation's rows are in the stack, as `showEarlier` waits for the older ones.
+            // Once the conversation's rows are in the stack.
             try? await Task.sleep(for: .milliseconds(16))
             position.scrollTo(id: anchor, anchor: .top)
         }
@@ -1408,23 +1406,17 @@ struct ChatScreen: View {
     }
 
     /// Draws the blocks before the window, or once every block the phone holds is drawn reads the page of runs before
-    /// them, keeping the row `anchor` (the first shown before) where it stood.
-    private func showEarlier(keeping anchor: String) {
+    /// them. What is read stays where it stood (`TranscriptPlace`), and a glide goes on.
+    private func showEarlier() {
         let blocks: [TranscriptBlock] = built.blocks
-        guard window.drawn(blocks).count < blocks.count else { return loadEarlier(keeping: anchor) }
+        guard window.drawn(blocks).count < blocks.count else { return loadEarlier() }
         window = window.earlier(blocks)
         pinned = false
-        Task {
-            // Once the older rows are in the stack.
-            try? await Task.sleep(for: .milliseconds(16))
-            position.scrollTo(id: anchor, anchor: .top)
-        }
     }
 
-    /// Reads the page of runs before those held and keeps the row `anchor` (the first shown before it) at the top, so what
-    /// the owner reads does not move; a failure stays on the pill, whose tap tries again. Every block is drawn from then
-    /// on: the owner went back past the newest ones.
-    private func loadEarlier(keeping anchor: String) {
+    /// Reads the page of runs before those held; a failure stays on the pill, whose tap tries again. Every block is drawn from
+    /// then on: the owner went back past the newest ones.
+    private func loadEarlier() {
         guard earlierLoad != .loading else { return }
         earlierLoad = .loading
         Task {
@@ -1433,7 +1425,6 @@ struct ChatScreen: View {
             guard loaded else { return }
             window = .all
             pinned = false
-            position.scrollTo(id: anchor, anchor: .top)
         }
     }
 

@@ -1,0 +1,105 @@
+import SwiftUI
+import UIKit
+
+/// Keeps what the owner reads where it is on the screen while the rows above it change their height (item 4468).
+///
+/// The rows above a chat's last twenty are lazy: out of sight they are only estimated, and they are measured for seconds after
+/// an opening, as a scroll comes to them, and as older ones join. The scroll view stays at its offset then, so all that was
+/// in sight moved by the whole correction, hundreds of points at a time: the page went blank under a small drag, and a flick
+/// up was thrown back again and again. Only at its end, with that end's anchor on, does it hold (`EndHoldFollow`), and there it
+/// misses a second change in one pass: the page showed other messages for a fifth of a second with no finger on it.
+///
+/// The topmost row on the screen stays where it is. Each row tells where it stands in the transcript as that changes, which a
+/// scroll alone does not do, and the offset follows in the same layout pass: no frame shows the one without the other, and a
+/// finger or a glide goes on from there. A row that grows on the screen, words being written among them, moves only what is
+/// below it (item 2110). A change is answered once, and nothing is asked for in return (item 1932).
+@MainActor
+final class TranscriptPlace {
+    nonisolated static let space: String = "chat.transcript.place"
+
+    /// Where each row stood in the transcript as it was last laid out, and where those that moved since stand now.
+    private var stood: [String: CGRect] = [:]
+    private var stands: [String: CGRect] = [:]
+    private var height: CGFloat = 0
+    private var joining: Bool = false
+    private var joinedUntil: CFTimeInterval = 0
+    /// How far the offset was moved since it was last asked for, which no finger did.
+    private var moved: CGFloat = 0
+    fileprivate weak var probe: UIView?
+
+    /// Older rows join above what is on the screen. The lazy stack makes its rows anew then, in a pass or two, so no row tells
+    /// how far it moved: for that moment what is read keeps its way to the transcript's end.
+    func olderRowsJoin() { joining = true }
+
+    /// How far the offset was moved here since the last call, so that it is not taken for the owner's scroll.
+    func takeMoved() -> Int {
+        defer { moved = 0 }
+        return Int(moved.rounded())
+    }
+
+    fileprivate func stands(_ id: String, at frame: CGRect) {
+        stands[id] = frame
+        probe?.setNeedsLayout()
+    }
+
+    fileprivate func goes(_ id: String) {
+        stood[id] = nil
+        stands[id] = nil
+    }
+
+    fileprivate func laidOut(in scroll: UIScrollView, endIsHeld: Bool) {
+        let grown: CGFloat = scroll.contentSize.height - height
+        if joining, grown != 0 { (joining, joinedUntil) = (false, CACurrentMediaTime() + 0.1) }
+        let screen: ClosedRange<CGFloat> = scroll.contentOffset.y...(scroll.contentOffset.y + scroll.bounds.height)
+        let top = stood.filter { $0.value.maxY > screen.lowerBound && $0.value.minY < screen.upperBound }.min { $0.value.minY < $1.value.minY }
+        let shift: CGFloat = CACurrentMediaTime() < joinedUntil ? grown : top.map { (stands[$0.key] ?? $0.value).minY - $0.value.minY } ?? 0
+        height = scroll.contentSize.height
+        stood.merge(stands) { _, now in now }
+        stands.removeAll(keepingCapacity: true)
+        guard abs(shift) > 0.5 else { return }
+        // The end's anchor follows by itself, but for a second change in one pass: the page stands where the end was then.
+        let end: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+        guard !endIsHeld || abs(scroll.contentOffset.y + shift - end) < 1 else { return }
+        moved += shift
+        scroll.contentOffset.y += shift
+    }
+}
+
+/// Stands behind the transcript in its scroll view, and is laid out after the rows in the same pass.
+struct HoldsTranscriptPlace: UIViewRepresentable {
+    let place: TranscriptPlace
+    /// Whether the scroll view holds its own end now, asked as rows move.
+    let endIsHeld: () -> Bool
+
+    func makeUIView(context: Context) -> Probe { Probe(place: place) }
+
+    func updateUIView(_ view: Probe, context: Context) { view.endIsHeld = endIsHeld }
+
+    final class Probe: UIView {
+        private let place: TranscriptPlace
+        fileprivate var endIsHeld: () -> Bool = { true }
+
+        init(place: TranscriptPlace) {
+            self.place = place
+            super.init(frame: .zero)
+            place.probe = self
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { preconditionFailure("made in code alone") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            var view: UIView? = superview
+            while let now = view, !(now is UIScrollView) { view = now.superview }
+            if let scroll = view as? UIScrollView { place.laidOut(in: scroll, endIsHeld: endIsHeld()) }
+        }
+    }
+}
+
+extension View {
+    /// Tells `place` where this row stands in the transcript.
+    func stands(in place: TranscriptPlace, as id: String) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: { place.stands(id, at: $0) }
+            .onDisappear { place.goes(id) }
+    }
+}
