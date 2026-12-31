@@ -66,10 +66,11 @@ _THIS_CALL: frozenset[str] = frozenset({"once", "time", "this", "one", "just", "
 _ONCE: frozenset[str] = frozenset({"once", "time"})
 _WORD: re.Pattern[str] = re.compile(r"[a-z]+")
 # How a question writes money that :func:`find_amounts` reads by its sign or its code alone: the currency written out
-# after the number ("40 euros", not "3 European" or "2 pounds of flour"). And what it takes for a code that is a word:
-# "try 3 more", "30 sek".
+# after the number ("40 euros", "40 avro", not "3 European", "2 Avro files" or "2 pounds of flour"). And what it takes
+# for a code that is a word: "try 3 more", "30 sek".
 _SPELLED_OUT: re.Pattern[str] = re.compile(
-    r"(?i)(?<=\d)\s?(?:(?:euro(?!p)|doll?ar|sterlin|lira)\w*|pounds?\b(?!\s+of\b)|(?:kr|kron(?:e|a|er|or)|francs?|franken)\b)"
+    r"(?i)(?<=\d)\s?(?:(?:euro(?!p)|avro(?!\s+(?:file|schema|record)s?\b)|doll?ar|sterlin|lira)\w*"
+    r"|pound\w*\b(?!\s+of\b)|(?:kr|kron(?:e|a|er|or)|francs?|franken)\b)"
 )
 _NO_CODE: re.Pattern[str] = re.compile(r"\b(?:[Tt]ry|[Ss]ek)\b")
 # A field's name is the server's word: in Dot's own line it keeps the characters of a name alone.
