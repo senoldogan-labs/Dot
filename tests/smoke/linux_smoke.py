@@ -28,6 +28,7 @@ MACOS_IMPORTS: dict[str, str] = {
     "test_desktop_background.py": "AppKit (desktop session and windows)",
     "test_desktop_speed.py": "AppKit (desktop session and input)",
     "test_watch_quality.py": "CoreMedia (capture stream)",
+    "test_window_bundle_ids.py": "AppKit (real applications, asked for by their pid)",
 }
 
 

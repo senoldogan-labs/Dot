@@ -1121,7 +1121,8 @@ every mode but `yolo` (item 433).
   managers and Keychain Access are painted black, known by their application's bundle id and not only by its name,
   which is in the language of the Mac (item 555); the windows are read again right after the capture and what is painted
   black is the union of both readings, so a password manager opened or moved while the picture was taken is covered too
-  (item 1299; the window capture of `desktop_snapshot` reads its windows and applications again the same way). It
+  (item 1299; the window capture of `desktop_snapshot` reads its windows and applications again the same way). The
+  bundle ids are read before and after the picture, so one that quit meanwhile is covered too (item 4433). It
   comes with the lines of text on it, read on this Mac by macOS's
   Vision from the picture the model is shown (what is painted black is not read), each with the x, y of its centre
   that `desktop_act` takes (item 701, `read_screen_text`; 50 ms a screen once warm): a window that shows nothing to
