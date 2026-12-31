@@ -433,8 +433,8 @@ final class ChatUITests: XCTestCase {
         for (words, said) in [
             ("Find a train to Oulu", "Seen"), ("Morning would be better", "Seen"), ("And a window seat", "Sent to the running task"),
         ] {
-            let value: String = message(words).value as? String ?? ""
-            XCTAssertTrue(value.hasPrefix(said + ", "), "\(words): \(value)")
+            // Without VoiceOver, as here, no time stands beside them (item 4454; `AnswerBubbleTests` holds it with VoiceOver on).
+            XCTAssertEqual(message(words).value as? String, said, words)
         }
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "ticks"

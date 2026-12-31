@@ -1613,7 +1613,7 @@ private func printed(_ rows: [Built], _ printing: [String: String]) -> [Built] {
 private func liveRows(of run: RunRecord, at: Double, ended: Bool, thinking: LiveThought?, writing: String?) -> [Built] {
     var items: [Built] = []
     if let thinking, !thinking.text.isEmpty, !ended {
-        let thought: TranscriptItem = .thought(id: "th:\(run.id):\(thinking.step)", text: thinking.text, live: true)
+        let thought: TranscriptItem = .thought(id: liveThoughtId(run: run.id, step: thinking.step), text: thinking.text, live: true)
         items.append(Built(item: thought, category: .thought, start: at, end: at))
     }
     if let writing, !writing.isEmpty, run.isActive {
@@ -1786,7 +1786,7 @@ let finishTool: String = "finish"
 /// marks of markdown and the spacing do not count, nor the case. The goal check's note is not in the answer it is
 /// given (`answerWords`). Read a word at a time, up to the first that differs: a run's every interim answer is compared
 /// with its result, and splitting both texts whole each time was most of a chat's first open. Pure.
-func sameWords(_ one: String, _ other: String) -> Bool {
+public func sameWords(_ one: String, _ other: String) -> Bool {
     // A run's last words are most often its result, byte for byte. Not `==`: it also equates texts that are only
     // canonically alike, and those can differ in their marks (`>` with U+0338 is `≯`).
     if one.utf8.elementsEqual(other.utf8) { return true }

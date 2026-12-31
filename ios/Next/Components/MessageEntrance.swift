@@ -11,11 +11,11 @@ func messageRiseAnimation(reduceMotion: Bool) -> Animation? {
     return .spring(duration: 0.38, bounce: 0.12)
 }
 
-/// Whether this block rises into the chat (item 4127). Opening seeds the rows already there; only a new last
-/// message rises. Load earlier adds rows above the last, which stay still. Pure.
+/// Whether this block rises into the chat (item 4127). Opening seeds the rows already there; only a new last one rises,
+/// and no stretch of steps, which come one after another. Load earlier adds rows above the last, which stay still. Pure.
 func messageRises(id: String, lastId: String?, arrived: Set<String>, seeded: Bool) -> Bool {
     guard seeded, id == lastId, !arrived.contains(id) else { return false }
-    return id.hasPrefix("u:") || id.hasPrefix("r:") || id.hasPrefix("fw:")
+    return !id.hasPrefix("steps:")
 }
 
 /// A newly arrived message bubble fades and rises into place. Reduce Motion shows it at once.

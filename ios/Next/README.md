@@ -45,8 +45,10 @@ always its face and name. Dot's own tools
 read as words with Dot's mark. A new chat opens as soon as its first message is sent, under the outbox's
 key, and turns into the real chat in place once the Mac names it (item 1849). The transcript follows new words only
 while the owner is at its end; their own scroll up stops it, a scroll back to the end starts it again, and it follows
-once the words are laid out, so they are never left under the composer; a streamed word redraws the open chat alone
-(the app's model publishes the store's snapshot by part, at most 15 times a second; items 1848 and 1926).
+once the words are laid out, so they are never left under the composer. The app's model publishes the store's snapshot by
+part, at most 15 times a second (items 1848 and 1926). A streamed word draws its own row alone: `ChatSlot.written` holds
+the words, which only `WrittenOn` reads. Any other change of the chat draws the chat screen, and of its rows those whose
+`RowShows` is another (`Components/TranscriptRow.swift`, item 4457; `ChatRowsDrawnTests` counts them).
 
 What a run costs the phone (item 1926): the daemon sends a model's words joined, about twelve frames a second; the app
 draws at most 15 pictures a second; a running tool's shimmer draws 30 frames a second while its band moves and none while

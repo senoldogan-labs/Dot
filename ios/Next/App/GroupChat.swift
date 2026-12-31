@@ -79,7 +79,7 @@ struct GroupChatScreen: View {
     private var shownThread: String? {
         botChatThread(
             chosen: chosen, route: route.thread, held: held, opens: group.opens?.summary.id, fresh: fresh,
-            deleted: { model.goneChats.contains($0) || model.chat($0)?.freshness == .deleted })
+            deleted: { model.isGone($0) })
     }
 
     @ViewBuilder private var content: some View {

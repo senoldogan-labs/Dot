@@ -158,7 +158,7 @@ struct OwnerMessageActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(
-                MessageFocus(mine: true, header: run.map { sentWords($0.createdAt) }, reactions: nil, actions: actions(run: run)) {
+                MessageFocus(mine: true, menu: { FocusMenu(header: run.map { sentWords($0.createdAt) }, actions: actions(run: run)) }) {
                     OwnerMessage(text: text)
                 }
             )
@@ -263,7 +263,7 @@ struct AnswerMessageActions: ViewModifier {
     let item: String
     let text: String
     let thread: String
-    let reactions: FocusReactions?
+    let reactions: () -> FocusReactions?
     let quote: (String) -> Void
     let tell: (ToastMessage) -> Void
     /// Opens the chat the answer started.
@@ -288,7 +288,7 @@ struct AnswerMessageActions: ViewModifier {
         content
             .environment(\.wordsSelectable, false)
             .modifier(
-                MessageFocus(mine: false, header: nil, reactions: reactions, actions: actions) {
+                MessageFocus(mine: false, menu: { FocusMenu(reactions: reactions(), actions: actions) }) {
                     DotBubble(blank: false) { AnswerBody(markdown: text, writing: false) }
                 }
             )

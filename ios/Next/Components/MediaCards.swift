@@ -186,7 +186,7 @@ extension AppModel {
 /// the bubble alone. `shown` are the pictures the chat shows already.
 struct AnswerMediaCards: View {
     let markdown: String
-    let shown: () -> [String]
+    let shown: [String]
     @Environment(\.fileThread) private var thread: String?
     @Environment(AppModel.self) private var model: AppModel
 
@@ -195,7 +195,7 @@ struct AnswerMediaCards: View {
             let names: [String] = DrawnAnswers.names(of: markdown)
             if names.contains(where: { mediaCardKind($0) != nil }) {
                 let files: FileChips = NamedFileBook.shared.chips(names, thread: thread)
-                ForEach(mediaCards(names, files: files, shown: shown(), most: cardsPerAnswer)) { card in
+                ForEach(mediaCards(names, files: files, shown: shown, most: cardsPerAnswer)) { card in
                     MediaCardView(card: card, slot: model.mediaCards.slot(MediaCardKey(thread: thread, name: card.name)))
                 }
             }

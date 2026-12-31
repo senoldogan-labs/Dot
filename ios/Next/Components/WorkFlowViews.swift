@@ -259,14 +259,20 @@ struct RunLineView: View {
 /// The live line under the transcript while no stretch says the step at hand: the run thinks, is asked or waits.
 struct FlowLiveLine: View {
     let now: WorkNow
-    /// The thought being written, whole; `nil` while none is in sight.
-    let thought: String?
+    let thread: String
+    let run: String
+    /// Whether the thought being written is in sight.
+    let showsThought: Bool
     /// Shows or hides the steps; `nil` where they all show, and a tap then opens the thought being written.
     let toggle: (() -> Void)?
     let stepsShown: Bool
     @State private var openThought: Bool = false
+    @Environment(AppModel.self) private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+
+    /// The thought being written, whole, read by this line alone as it grows (item 4457).
+    private var thought: String? { showsThought ? model.written(in: thread)?.thoughts[run]?.text : nil }
 
     private var words: String {
         switch now {
@@ -341,9 +347,13 @@ struct FlowLiveLine: View {
 
 /// A summary of the older part of the chat: one quiet line, a hairline after it.
 struct CompactionLine: View {
-    let words: String
+    let before: Int?
+    let after: Int?
+    /// Read by the line itself: its row is not drawn again for another one (`TranscriptRow`).
+    @Environment(\.locale) private var locale: Locale
 
     var body: some View {
+        let words: String = compactionWords(before: before, after: after, locale: locale)
         HStack(spacing: Space.s) {
             Text(verbatim: words).textRole(.footnote).foregroundStyle(Tone.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -1,8 +1,8 @@
-import DotEngine
 import SwiftUI
 import UIKit
 import XCTest
 
+@testable import DotEngine
 @testable import DotNext
 
 /// Items 3506 and 3801: a message's bubble hugs its words up to its share of the row at every text size, keeps room for
@@ -12,6 +12,21 @@ final class AnswerBubbleTests: XCTestCase {
     private let rowWidth: CGFloat = 360
     private let long: String = String(
         repeating: "Dot read the three files, ran the tests twice and found the failing case in the parser. ", count: 8)
+
+    /// Item 4454: nobody but VoiceOver is told in the bubble when a message was written; the ticks stay.
+    func testAMessageHasItsTimeWithVoiceOverAlone() {
+        let sent: PendingMessage = PendingMessage(key: "k", text: "Tamam", kind: .queue, at: 7, delivery: .sending)
+        let mine: TranscriptItem = .owner(id: "p:k", text: "Tamam", delivery: .sending, files: [])
+        let chat: ChatProjection = ChatProjection(threadId: "thr")
+        XCTAssertEqual(messageStamp(of: mine, in: chat, pending: [sent], readsOut: false), MessageStamp(time: nil, ticks: .waiting))
+        XCTAssertEqual(messageStamp(of: mine, in: chat, pending: [sent], readsOut: true), MessageStamp(time: 7, ticks: .waiting))
+        let run: String = "run_a"
+        let ended: EventRecord = EventRecord(id: 3, runId: run, ts: 9, kind: "run_finished", data: ["status": .string("done")])
+        let done: ChatProjection = ChatReducer.frame(chat, .event(ended), connection: chat.marks.connection).0
+        let answer: TranscriptItem = .answer(id: "r:\(run)", text: "Done.", writing: false, endedAt: 9)
+        XCTAssertNil(messageStamp(of: answer, in: done, pending: [], readsOut: false))
+        XCTAssertEqual(messageStamp(of: answer, in: done, pending: [], readsOut: true), MessageStamp(time: 9, ticks: nil))
+    }
 
     /// The chat hands a time on with VoiceOver alone (item 4454): it is a small line under the words then.
     func testATimeForVoiceOverStandsUnderDotsWords() {
