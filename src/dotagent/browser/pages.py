@@ -76,8 +76,11 @@ class Tab:
     download_watches: list["_Watch"] = field(default_factory=list)
     # The files coming in now, each by the event of its end, with when it began (``time.monotonic``, item 4455).
     downloading: dict[asyncio.Event, float] = field(default_factory=dict)
-    # The PDFs saved since the page was loaded, by address: one it shows is not asked for again (item 4455).
+    # The PDFs saved of the tab, by the address each came from, and those its page shows that Dot asked for, by the
+    # address shown: when the document that shows it was loaded, and where that address led. None is asked for twice
+    # in one document (item 4455).
     saved: dict[str, Path] = field(default_factory=dict)
+    asked: dict[str, tuple[float, str]] = field(default_factory=dict)
     nav_idle: asyncio.Event = field(default_factory=_set_event)
     status: int | None = None
     # The document of the tab was answered with a Cloudflare challenge (:func:`challenge_answer`, item 4071).
@@ -490,12 +493,19 @@ def _written(download: Download) -> int:
         return 0
 
 
+def _log_weighing_end(task: asyncio.Task[None]) -> None:
+    """The look at a file that failed is logged: its size is then judged only when all of it is here."""
+    if task.cancelled() or task.exception() is None:
+        return
+    _log.error("browser_download_unweighed", error=repr(task.exception()))
+
+
 class _Watch:
     """The bytes a download has taken so far, from Chrome's own progress events for the tab, and the cancel of a
     download that passes its room, while it is saved. Chrome names a download by an id that Playwright's ``Download``
-    does not carry, so the id is the one begun for the same address that no other watch has taken. One that a new tab
-    began has none: Dot is told of the tab only once its download began, and Chrome tells no other tab of it. The file
-    itself is looked at then (item 4455)."""
+    does not carry, so the id is the one begun for the same address that no other watch has taken. Of one that a new
+    tab began, and of one whose tab has closed, Chrome tells nobody more: so the file itself is looked at too (item
+    4455)."""
 
     def __init__(self, tab: Tab, download: Download | FetchedPdf, room: int | None, why: str) -> None:
         self.tab = tab
@@ -511,8 +521,9 @@ class _Watch:
         for guid, url in list(self.tab.download_begun.items()):
             self.begun(guid, url)
         self.tab.download_watches.append(self)
-        if self.guid is None and self.room is not None and not isinstance(self.download, FetchedPdf):
+        if self.room is not None and isinstance(self.download, Download):
             self.weighing = asyncio.create_task(self._weigh(self.download))
+            self.weighing.add_done_callback(_log_weighing_end)
         return self
 
     async def __aexit__(self, *_: object) -> None:
@@ -580,7 +591,7 @@ def _forget_unclaimed(tab: Tab, url: str) -> None:
 async def watch_downloads(tab: Tab) -> None:
     """Have the tab's downloads watched for their size while they come in (item 1298): Chrome reports the bytes taken
     only to a DevTools session that was enabled before the download began, so the tab gets one when it is registered.
-    A session that cannot be made is logged: the file itself is looked at then (:class:`_Watch`)."""
+    A session that cannot be made is logged: the file itself is looked at all the same (:class:`_Watch`)."""
     try:
         cdp: CDPSession = await tab.page.context.new_cdp_session(tab.page)
         cdp.on("Page.downloadWillBegin", partial(_on_download_begun, tab))
@@ -770,8 +781,6 @@ def _on_response(tab: Tab, response: Response) -> None:
         # A new document is on its way: the console of the page starts again (item 746). A route of a page's own
         # scripts (pushState, a fragment) makes no request, and keeps what the page wrote before it.
         tab.console.clear()
-        tab.saved.clear()
-    tab.saved.pop(response.url, None)  # its page asked for it anew: another file may stand there now
     note_call(tab.calls, response)
 
 

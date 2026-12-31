@@ -192,9 +192,9 @@ Both modes share what follows.
   at most,
   and says when it cut a longer one (item 3704). A PDF inside the page (a frame, an `embed` or an `object`), which
   Chrome draws where no view and no text of the page has it, is saved by a read of the whole page, five at most, with
-  the page's own session, and named with it (item 4455). One saved before is named and not asked for again, until the
-  page or its frame is loaded anew. Chrome drops what came for a PDF in a frame and asks for it once more as it is
-  saved, so one whose address works once is lost there. Change views keep the
+  the page's own session, and named with it (item 4455). None is asked for twice until the page or its frame is loaded
+  anew: the next read names the file, or says that it was asked for. Chrome drops what came for a PDF in a frame and
+  asks for it once more as it is saved, so one whose address works once is lost there. Change views keep the
   changed text. A page
   too heavy to be read whole within `action_timeout_s` (Slack, LinkedIn, a webmail) is not a failed call: the snapshot is
   taken of the biggest part of it around the middle of the window that holds at most 3 000 elements, and the view's notes
@@ -272,8 +272,8 @@ Both modes share what follows.
   folder holds); 0 takes a limit off (item 1298). Each tab has a DevTools session of its own for it, since Chrome tells
   the bytes taken only to one enabled before the download began; a download that passes its room is cancelled as it
   comes in, what was saved is deleted and the tab's notes say which limit it passed, and a download of a folder
-  already at its quota is turned away before it is saved. Where Chrome tells no bytes, of a download that a new tab
-  began or without such a session, the file itself is looked at four times a second (item 4455). A read
+  already at its quota is turned away before it is saved. The file itself is looked at too, four times a second (item
+  4455), since Chrome tells no bytes of a download that a new tab began or whose tab has closed. A read
   of the page (its settling, its size, its snapshot, its whole text, item 1135) whose document is replaced under it, as a sign-in that hops through
   several pages replaces it, is made again on the new document once it is parsed, five times at most (item 752). The
   result is the part of the page that changed, with the refs of the last snapshot still valid; a page that did not

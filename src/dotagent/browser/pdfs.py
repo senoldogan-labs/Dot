@@ -10,6 +10,7 @@ from urllib.parse import unquote, urlsplit
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Frame, Page
+from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from dotagent.core.errors import BrowserError
 from dotagent.core.text import truncate_middle
@@ -24,17 +25,23 @@ _BEGIN_MS: int = 5_000
 _FETCH_BYTES: int = 30 * 1024 * 1024
 _FETCH_MS: int = 10_000
 _ERROR_CHARS: int = 300
+_NOT_YET: str = "its site has not answered yet; a later view tells when it has come"
 _DATA: str = "data:"
+# When a document was loaded, and the addresses of the PDFs it shows.
 _SHOWN: str = """() => {
+  const since = performance.timeOrigin;
   // Chrome's viewer, or a site that sends the file as the text of a page.
   const words = document.createTreeWalker(document, NodeFilter.SHOW_TEXT).nextNode()?.data ?? '';
-  if (document.contentType === 'application/pdf' || words.startsWith('%PDF-')) return [location.href];
-  return [...document.querySelectorAll('embed, object')].map((one) => [one.type, one.src || one.data || ''])
+  if (document.contentType === 'application/pdf' || words.startsWith('%PDF-')) return [since, location.href];
+  return [since, ...[...document.querySelectorAll('embed, object')].map((one) => [one.type, one.src || one.data || ''])
     .filter(([type, address]) => address && (type === 'application/pdf' || /\\.pdf(?:$|[?#])/i.test(address)))
-    .map(([, address]) => address);
+    .map(([, address]) => address)];
 }"""
-# The address a frame was given, whose place Chrome's placeholder of a PDF takes: a page of a ``data:`` address.
-_GIVEN: str = "(one) => [one.src || one.data || ''].filter((given) => given && !given.startsWith('data:'))"
+# The same of a frame whose place Chrome's placeholder of a PDF takes, a page of a ``data:`` address: the address the
+# frame was given.
+_SINCE: str = "() => performance.timeOrigin"
+_GIVEN: str = """(one, since) =>
+  [since, ...[one.src || one.data || ''].filter((given) => given && !given.startsWith('data:'))]"""
 _DOWNLOAD: str = """(address) => {
   const link = document.createElement('a');
   Object.assign(link, {href: address, download: '', target: '_blank'});
@@ -52,6 +59,16 @@ _FETCH: str = """async ([address, most, patience]) => {
     reader.readAsDataURL(body);
   });
 }"""
+
+
+@dataclass(frozen=True, slots=True)
+class ShownPdf:
+    """A PDF a page shows: its address, the frame to ask for it in, and when the document that shows it was loaded, by
+    which one loaded anew is known."""
+
+    address: str
+    frame: Frame
+    since: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,44 +94,51 @@ class FetchedPdf:
         """Nothing is under way: all of it is here."""
 
 
-async def shown_pdfs(page: Page) -> dict[str, Frame]:
-    """The address of each PDF ``page`` shows, with the frame to ask for it in. A frame that does not answer within
-    :data:`_ASK_S` tells of none."""
+async def shown_pdfs(page: Page) -> tuple[ShownPdf, ...]:
+    """The PDFs ``page`` shows, each address once. A frame that does not answer within :data:`_ASK_S` tells of none."""
 
     async def shown(frame: Frame) -> object:
         try:
             async with asyncio.timeout(_ASK_S):
                 if frame.url.startswith(_DATA) and frame.parent_frame is not None:
-                    return await (await frame.frame_element()).evaluate(_GIVEN)
+                    since: object = await frame.evaluate(_SINCE)
+                    return await (await frame.frame_element()).evaluate(_GIVEN, since)
                 return await frame.evaluate(_SHOWN)
         except (TimeoutError, PlaywrightError):
             return []
 
     frames: list[Frame] = [frame for frame in page.frames if not frame.is_detached()][:_FRAMES]
-    found: dict[str, Frame] = {}
-    for frame, addresses in zip(frames, await asyncio.gather(*map(shown, frames)), strict=True):
+    found: dict[str, ShownPdf] = {}
+    for frame, told in zip(frames, await asyncio.gather(*map(shown, frames)), strict=True):
         # A placeholder may not open what the page around it made (a ``blob:``), so that page is asked.
         asked: Frame = frame.parent_frame or frame if frame.url.startswith(_DATA) else frame
-        for address in addresses if isinstance(addresses, list) else []:
-            if isinstance(address, str) and len(found) < _MOST:
-                found.setdefault(address, asked)
-    return found
+        match told:
+            case [int() | float() as since, *addresses]:
+                for address in addresses:
+                    if isinstance(address, str):
+                        found.setdefault(address, ShownPdf(address, asked, since))
+            case _:
+                continue
+    return tuple(found.values())[:_MOST]
 
 
-async def download_in(frame: Frame, address: str) -> None:
-    """Have the page in ``frame`` download the PDF at ``address``, as a press of a download link of its own does, and
-    return once it begins to come in."""
+async def download_in(pdf: ShownPdf) -> str:
+    """Have the page that shows ``pdf`` download it, as a press of a download link of its own does, and give the address
+    it comes from once it begins to: where the redirects of its own ended."""
     try:
-        async with frame.page.expect_download(timeout=_BEGIN_MS):
-            await frame.evaluate(_DOWNLOAD, address)
+        async with pdf.frame.page.expect_download(timeout=_BEGIN_MS) as coming:
+            await pdf.frame.evaluate(_DOWNLOAD, pdf.address)
+        return (await coming.value).url
+    except PlaywrightTimeout as error:
+        raise BrowserError(_NOT_YET, {}) from error
     except PlaywrightError as error:
         raise _not_had(error) from error
 
 
-async def fetch_pdf(frame: Frame, address: str) -> bytes:
-    """The PDF at ``address``, which the page in ``frame`` asks its site for, or has in Chrome's cache."""
+async def fetch_pdf(pdf: ShownPdf) -> bytes:
+    """What ``pdf`` holds, which the page that shows it asks its site for, or has in Chrome's cache."""
     try:
-        said: object = await frame.evaluate(_FETCH, [address, _FETCH_BYTES, _FETCH_MS])
+        said: object = await pdf.frame.evaluate(_FETCH, [pdf.address, _FETCH_BYTES, _FETCH_MS])
     except PlaywrightError as error:
         raise _not_had(error) from error
     if not isinstance(said, str) or not said.startswith(_DATA):

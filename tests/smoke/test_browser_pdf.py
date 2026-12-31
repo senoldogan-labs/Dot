@@ -95,9 +95,10 @@ _PAGES: dict[str, str] = {
 <a href="/unnamed" target="_blank">No type</a><a href="/late" target="_blank">Late</a>
 <a href="/slow-body" target="_blank">Slow body</a><a href="/to-blocked" target="_blank">Blocked</a>""",
     "/inside": "<title>Inside</title><h1>Your letters</h1><iframe src='/plain?frame'></iframe>"
-    "<embed src='/plain?embed' type='application/pdf'><object data='/plain?object' type='application/pdf'></object>"
+    "<embed src='/moved?embed' type='application/pdf'><object data='/plain?object' type='application/pdf'></object>"
     "<button onclick=\"document.querySelector('iframe').src += ''\">Newer</button>"
     f"<iframe class=made></iframe>{_DRAWS_A_BLOB}",
+    "/waits": "<title>Waits</title><h1>Your letter</h1><embed src='/late?embed' type='application/pdf'>",
 }
 
 
@@ -155,6 +156,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._letter(self.path)
         elif path == "/plain":
             self._answer(200, "application/pdf", _pdf(self.path))
+        elif path == "/moved":
+            self._answer(302, "text/plain", b"", Location=self.path.replace("/moved", "/plain"))
         elif path == "/unnamed":
             self._answer(200, "application/octet-stream", _pdf(self.path))
         elif path == "/late":
@@ -305,6 +308,15 @@ def _path_in(told: str) -> str:
     return "" if found is None else found.group(1)
 
 
+async def _told_at_last(browser: BrowserSession, thread: str) -> str:
+    """The path of the file that a view of the chat tells of once it has come."""
+    path: str = ""
+    async with asyncio.timeout(10):
+        while not path:
+            path = _path_in("\n".join((await browser.snapshot(thread, True)).notes))
+    return path
+
+
 async def test_ten_letters_are_saved_and_read_with_one_approval(dot: tuple[Runtime, _Reader], portal: _Portal) -> None:
     runtime, model = dot
     texts: list[str] = []
@@ -391,10 +403,8 @@ async def test_a_file_that_still_comes_in_is_told_in_the_tab_the_chat_has(
         patch.setattr("dotagent.browser.session._FILE_WAIT_S", 0.1)
         view: PageView = await browser.new_tab("slow", f"{portal.address}/slow-body", True)
     assert "download started: slow-body" in "\n".join(view.notes), view.notes
-    assert [tab.url for tab in view.tabs if tab.active] == [f"{portal.address}/ways"]
-    later: PageView = await browser.snapshot("slow", True)
-    path: str = _path_in("\n".join(later.notes))
-    assert path and await asyncio.to_thread(Path(path).read_bytes) == _pdf("/slow-body"), later.notes
+    assert [tab.url for tab in view.tabs] == [f"{portal.address}/ways"]
+    assert await asyncio.to_thread(Path(await _told_at_last(browser, "slow")).read_bytes) == _pdf("/slow-body")
 
 
 async def test_a_letter_that_comes_late_is_asked_for_once(
@@ -448,11 +458,26 @@ async def test_the_pdfs_inside_a_page_are_saved_when_its_text_is_read(
     paths: list[str] = _SAVED.findall(read[1])
     kept: list[bytes] = [await asyncio.to_thread(Path(path).read_bytes) for path in paths]
     assert sorted(kept) == sorted(_pdf(f"/plain?{one}") for one in ("frame", "embed", "object", "made")), read[1]
-    # Read again, none is asked for again but the one its page loaded anew: another may stand at its address now.
+    # Read again, none is asked for again, wherever its address led, but the one whose frame was loaded anew: another
+    # file may stand at its address now.
     assert all(f"was saved before, to {path}" in read[2] for path in paths), read[2]
     assert (len(_SAVED.findall(read[4])), read[4].count("was saved before")) == (1, 3), read[4]
     # Chrome itself asks for a framed one each time its frame is loaded, and shows it nowhere.
     assert [portal.asked.count(f"/plain?{one}") for one in ("frame", "embed", "object", "made")] == [4, 1, 1, 1]
+
+
+async def test_a_pdf_inside_a_page_that_comes_late_is_asked_for_once(
+    browser: BrowserSession, portal: _Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("dotagent.browser.pdfs._BEGIN_MS", 300)
+    await browser.open_url("waits", f"{portal.address}/waits", True)
+    first, again = ["\n".join(await browser.save_shown_pdfs("waits")) for _ in range(2)]
+    assert "has not answered yet" in first and "asked for before" in again, (first, again)
+    portal.late.set()
+    path: str = await _told_at_last(browser, "waits")
+    assert await asyncio.to_thread(Path(path).read_bytes) == _pdf("/late?embed")
+    assert f"was saved before, to {path}" in "\n".join(await browser.save_shown_pdfs("waits"))
+    assert portal.asked.count("/late?embed") == 1
 
 
 async def test_a_pdf_open_in_the_owners_chrome_is_saved_when_it_is_read(
