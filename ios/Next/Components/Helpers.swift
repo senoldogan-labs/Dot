@@ -126,11 +126,13 @@ struct HelperRowView: View {
                             Text(job).textRole(.label).foregroundStyle(Tone.tertiary)
                                 .lineLimit(large ? nil : 1).truncationMode(.tail)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier(large ? "helper.wrappedLine" : "helper.oneLine")
                         }
                         if let doing = line.doing {
                             Text(doing).textRole(.label).foregroundStyle(Tone.tertiary)
                                 .lineLimit(large ? nil : 1).truncationMode(.tail)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier(large ? "helper.wrappedLine" : "helper.oneLine")
                         }
                         if large { HelperClock(start: facts.startedAt, end: facts.endedAt) }
                     }

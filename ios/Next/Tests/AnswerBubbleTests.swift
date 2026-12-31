@@ -41,6 +41,21 @@ final class AnswerBubbleTests: XCTestCase {
         }
     }
 
+    /// A chat under a bot's row on Home cut its title after two lines at the accessibility sizes (item 4453).
+    func testABranchShowsItsWholeTitleAtAnAccessibilitySize() throws {
+        func height(_ title: String) throws -> CGFloat {
+            let json: String = """
+                {"summary":{"id":"a","title":"\(title)","source":"ui","created_at":1,"updated_at":1,"pinned_at":null,
+                "run_count":1,"latest_run_id":"run_a","latest_status":"running","latest_created_at":1,"unread":false,
+                "actor_id":null,"last_message":"","last_role":"assistant"},"revision":1,"asks":1}
+                """
+            let row: ThreadRow = try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
+            return measured(BranchWords(chat: ChatRowModel(row: row, now: .now, bots: [])), width: 240, size: .accessibility3).height
+        }
+        let line: CGFloat = TypeRole.body.scaled(at: .accessibility3).lineHeight
+        XCTAssertGreaterThan(try height("Check the dentist's free slots on their booking page"), try height("Check") + 3 * line)
+    }
+
     func testYourTicksShareTheLastLineWhileThereIsRoomAndNeverCoverTheWords() {
         let stamp: MessageStamp = MessageStamp(time: nil, ticks: .seen)
         let line: CGFloat = TypeRole.body.scaled(at: .large).lineHeight
