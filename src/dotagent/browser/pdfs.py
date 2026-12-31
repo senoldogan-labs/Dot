@@ -4,12 +4,13 @@ holds it. Each is had with the session of that page, which asks for it."""
 
 import asyncio
 import base64
+from collections.abc import Container
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from playwright.async_api import Download, Frame, Page
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Frame, Page
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from dotagent.core.errors import BrowserError
@@ -25,7 +26,7 @@ _BEGIN_MS: int = 5_000
 _FETCH_BYTES: int = 30 * 1024 * 1024
 _FETCH_MS: int = 10_000
 _ERROR_CHARS: int = 300
-_NOT_YET: str = "its site has not answered yet; a later view tells when it has come"
+_NOT_YET: str = "no download of it has begun yet, and a later view tells of one that does"
 _DATA: str = "data:"
 # When a document was loaded, and the addresses of the PDFs it shows.
 _SHOWN: str = """() => {
@@ -122,13 +123,17 @@ async def shown_pdfs(page: Page) -> tuple[ShownPdf, ...]:
     return tuple(found.values())[:_MOST]
 
 
-async def download_in(pdf: ShownPdf) -> str:
-    """Have the page that shows ``pdf`` download it, as a press of a download link of its own does, and give the address
-    it comes from once it begins to: where the redirects of its own ended."""
+async def download_in(pdf: ShownPdf, asked: Container[str]) -> None:
+    """Have the page that shows ``pdf`` download it, as a press of a download link of its own does, and return once it
+    begins to come in. Chrome tells where a download came from, its redirects followed, and not what asked for it: so
+    no file is said to be ``pdf``, and one from another address that was ``asked`` for, a late one, ends no wait."""
+
+    def may_be_it(begun: Download) -> bool:
+        return begun.url == pdf.address or begun.url not in asked
+
     try:
-        async with pdf.frame.page.expect_download(timeout=_BEGIN_MS) as coming:
+        async with pdf.frame.page.expect_download(may_be_it, timeout=_BEGIN_MS):
             await pdf.frame.evaluate(_DOWNLOAD, pdf.address)
-        return (await coming.value).url
     except PlaywrightTimeout as error:
         raise BrowserError(_NOT_YET, {}) from error
     except PlaywrightError as error:

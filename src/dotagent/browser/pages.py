@@ -76,11 +76,9 @@ class Tab:
     download_watches: list["_Watch"] = field(default_factory=list)
     # The files coming in now, each by the event of its end, with when it began (``time.monotonic``, item 4455).
     downloading: dict[asyncio.Event, float] = field(default_factory=dict)
-    # The PDFs saved of the tab, by the address each came from, and those its page shows that Dot asked for, by the
-    # address shown: when the document that shows it was loaded, and where that address led. None is asked for twice
-    # in one document (item 4455).
-    saved: dict[str, Path] = field(default_factory=dict)
-    asked: dict[str, tuple[float, str]] = field(default_factory=dict)
+    # The PDFs its page shows that Dot asked for, by address, with when the document that shows each was loaded: none is
+    # asked for twice in one document (item 4455).
+    asked: dict[str, float] = field(default_factory=dict)
     nav_idle: asyncio.Event = field(default_factory=_set_event)
     status: int | None = None
     # The document of the tab was answered with a Cloudflare challenge (:func:`challenge_answer`, item 4071).
@@ -418,7 +416,7 @@ class EarlyEvents:
 
 
 _MEGABYTE: int = 1024 * 1024
-# How often the file of a download is looked at whose progress Chrome tells no tab of (:class:`_Watch`).
+# How often the file of a download that comes in is looked at for its size (:class:`_Watch`).
 _WEIGH_S: float = 0.25
 # What the bytes of a PDF begin with, whatever type its site sends it as.
 _PDF_HEAD: bytes = b"%PDF-"
@@ -654,17 +652,13 @@ async def _save(tab: Tab, directory: Path, limits: DownloadLimits, download: Dow
         # Finished before anything said how large it was.
         await _discard(tab, target, f"it was {_megabytes(size)}, which passes {why}")
         return
-    await _tell_saved(tab, download.url, target, size)
-
-
-async def _tell_saved(tab: Tab, url: str, target: Path, size: int) -> None:
-    """Note where the file that came from ``url`` is, and how a PDF is read."""
     pdf: Path | None = await asyncio.to_thread(_as_pdf, target)
-    if pdf is None:
-        add_note(tab, f"download saved to {target} ({size} bytes); it was not opened")
-        return
-    tab.saved[url] = pdf
-    add_note(tab, f"download saved to {pdf} ({size} bytes); it was not opened: read_file gives its text")
+    add_note(
+        tab,
+        f"download saved to {target} ({size} bytes); it was not opened"
+        if pdf is None
+        else f"download saved to {pdf} ({size} bytes); it was not opened: read_file gives its text",
+    )
 
 
 def _as_pdf(target: Path) -> Path | None:

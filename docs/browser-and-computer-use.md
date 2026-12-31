@@ -193,8 +193,8 @@ Both modes share what follows.
   and says when it cut a longer one (item 3704). A PDF inside the page (a frame, an `embed` or an `object`), which
   Chrome draws where no view and no text of the page has it, is saved by a read of the whole page, five at most, with
   the page's own session, and named with it (item 4455). None is asked for twice until the page or its frame is loaded
-  anew: the next read names the file, or says that it was asked for. Chrome drops what came for a PDF in a frame and
-  asks for it once more as it is saved, so one whose address works once is lost there. Change views keep the
+  anew: the next read says that it was asked for and where files are saved. Chrome drops what came for a PDF in a frame
+  and asks for it once more as it is saved, so one whose address works once is lost there. Change views keep the
   changed text. A page
   too heavy to be read whole within `action_timeout_s` (Slack, LinkedIn, a webmail) is not a failed call: the snapshot is
   taken of the biggest part of it around the middle of the window that holds at most 3 000 elements, and the view's notes

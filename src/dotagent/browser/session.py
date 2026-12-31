@@ -422,9 +422,6 @@ _SHOWS_A_PDF: str = "the page shows a PDF, which no view reads: browser_read_tex
 # How long the PDFs of a page may take together until each has come or begun to, well within its tool's time.
 _SHOWN_PDFS_S: float = 20.0
 _PDFS_LATE: str = "not every PDF the page shows has come: read the page's text again for the rest"
-_ASKED_FOR: str = (
-    "it was asked for before, and what became of it is told once it is known; the page loaded again asks anew"
-)
 # How often an unowned page on a URL the rules forbid is reset before it is closed (item 3993).
 _ORPHAN_RESET_TRIES: int = 2
 _BLANK_URLS: frozenset[str] = frozenset({"about:blank", "chrome://newtab/", "chrome://new-tab-page/"})
@@ -4617,29 +4614,26 @@ class BrowserSession:
         hands it over and Dot saves it. The address is judged here, as the page's other requests are: Dot is not asked
         about the download a link of a page starts. A hold asked for meanwhile waits for this one PDF, as for a step
         (:meth:`_acting`)."""
-        since, came_from = tab.asked.get(pdf.address, (None, ""))
-        if since == pdf.since and came_from in tab.saved:
-            add_note(tab, f"a PDF the page shows was saved before, to {tab.saved[came_from]}")
+        where: str = short_address(self._shown_to(tab.page, pdf.address), _SHOWN_URL_CHARS)
+        if tab.asked.get(pdf.address) == pdf.since:
+            told: str = f"its file, if it has come, is in {self._downloads}; the page loaded again asks anew"
+            add_note(tab, f"a PDF the page shows was asked for before: {told} ({where})")
             return
         sender: str | None = document_of(pdf.frame)
         navigation: bool = _judged_in_frame(pdf.address)
         try:
-            if since == pdf.since:
-                raise BrowserError(_ASKED_FOR, {})
             with self._owner_hold.admit(self._owner_hold.ticket()):
                 verdict: UrlVerdict = self._judge(pdf.address, navigation, _DOCUMENT_RESOURCE, None, sender, tab.page)
                 if not verdict.allowed:
                     raise BrowserError(verdict.reason, {})
-                tab.saved.pop(came_from, None)  # what the address brought an earlier document may be another file
-                tab.asked[pdf.address] = (pdf.since, pdf.address)
+                tab.asked[pdf.address] = pdf.since
                 if self._config.mode == "own":
-                    tab.asked[pdf.address] = (pdf.since, await download_in(pdf))
+                    await download_in(pdf, tab.asked)
                 else:
                     given: FetchedPdf = FetchedPdf(tab.page, pdf.address, await fetch_pdf(pdf))
                     await save_held(tab, self._downloads, self._download_limits(), given)
         except BrowserError as error:
-            where: str = short_address(self._shown_to(tab.page, pdf.address), _SHOWN_URL_CHARS)
-            add_note(tab, f"the PDF the page shows from {where} is not saved: {error.message}")
+            add_note(tab, f"a PDF the page shows is not saved: {error.message} ({where})")
 
     async def screenshot(self, thread_id: str, hide_secrets: bool) -> Screenshot:
         async with self._locked(thread_id) as thread:
