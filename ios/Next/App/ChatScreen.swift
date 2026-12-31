@@ -1074,7 +1074,7 @@ struct ChatScreen: View {
             // The real end of the transcript, shared by opening, following and composer growth (`EndHoldFollow`).
             .background(alignment: .bottom) { Color.clear.frame(height: 1).id(EndHoldFollow.endID) }
             // What is read stays in its place as rows above it are measured, change or join (item 4469).
-            .background { HoldsTranscriptPlace(place: place, neverLazy: split < ids.count ? ids[split] : nil, endIsHeld: { pinned && !ownerScrolls }) }
+            .background { HoldsTranscriptPlace(place: place, endIsHeld: { pinned && !ownerScrolls }) }
             .coordinateSpace(.named(TranscriptPlace.space))
             .onChange(of: ids.first) { before, _ in place.first(was: before, of: ids) }
         }
