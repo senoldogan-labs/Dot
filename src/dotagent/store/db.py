@@ -4055,7 +4055,7 @@ class Store:
         it is read. Its rows come ``_SWEEP_ROWS`` at a time (item 4439), only the texts that may name a file."""
         named: set[str] = set()
         question: str = " UNION ALL ".join(
-            f"SELECT {column} FROM {table} WHERE {_names_an_image(column)}"
+            f"SELECT {column} FROM {table} WHERE {_names_an_image(column, _IMAGE_EXTENSIONS)}"
             for table, column in (("messages", "body"), ("message_archive", "body"), ("events", "data"))
         )
         async with self._write_lock, self._db.execute(question) as cursor:
