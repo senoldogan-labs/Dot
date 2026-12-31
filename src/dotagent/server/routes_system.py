@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from dotagent import __version__, scopes
 from dotagent.agent.playbooks import (
@@ -129,6 +129,7 @@ from dotagent.llm.types import (
 from dotagent.notify.health import NotifyHealth
 from dotagent.opencode.server import learns_from_data
 from dotagent.platform.capabilities import HostCapabilities, detect_capabilities
+from dotagent.previews.delivery import serve_thumbnail
 from dotagent.restart_flag import RestartFlag
 from dotagent.restart_notice import pending_restart
 from dotagent.runtime import Runtime
@@ -186,7 +187,7 @@ from dotagent.server.views import (
 )
 from dotagent.skills.catalog import SkillRoot, load_catalog, load_skills, skill_roots
 from dotagent.skills.types import SkillCatalog
-from dotagent.store.models import ApprovalRecord
+from dotagent.store.models import ApprovalRecord, GalleryAsset
 
 log = get_logger(__name__)
 
@@ -467,6 +468,14 @@ async def _image_file(name: str) -> FileResponse:
     if not await asyncio.to_thread(path.is_file):
         raise NotFoundError("image not found", {"name": name})
     return FileResponse(path)
+
+
+async def _small_image(ctx: ServerContext, name: str) -> Response:
+    if _IMAGE_NAME.fullmatch(name) is None:
+        raise NotFoundError("image not found", {"name": name})
+    images: Path = await asyncio.to_thread(ctx.runtime.store.image_dir.resolve)
+    asset: GalleryAsset = GalleryAsset(path=str(images / name), name=name, kind="image", generated=True)
+    return await serve_thumbnail(asset, ctx.runtime.workspace, images)
 
 
 def _asking_phone(phones: PairedPhones, http: Request) -> Phone | None:
@@ -1046,8 +1055,9 @@ def _register_failsafe_image_routes(router: APIRouter, ctx: ServerContext) -> No
         return await _release_failsafe()
 
     @router.get("/images/{name}")
-    async def image(name: str) -> FileResponse:
-        return await _image_file(name)
+    async def image(name: str, small: bool = False) -> Response:
+        """A stored picture, or with ``small`` its thumbnail, for a tile of the chat (item 4450)."""
+        return await _small_image(ctx, name) if small else await _image_file(name)
 
 
 def system_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:

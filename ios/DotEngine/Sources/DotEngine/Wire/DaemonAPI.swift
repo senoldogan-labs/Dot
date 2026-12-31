@@ -33,7 +33,8 @@ public struct DaemonAPI: Sendable {
 
     /// A session for requests; a read gives up after 10 s of silence. An answer the Mac lets be kept (item 4256) stays in
     /// this session's memory, never on disk: the Mac is asked every time, and one that did not change is not sent again,
-    /// while the caller is given it whole, as a 200. A new session, so a new pairing, starts with none.
+    /// while the caller is given it whole, as a 200. A stored picture is not even asked for again (item 4450); it shows
+    /// the owner's screen, so it too stays off the disk. A new session, so a new pairing, starts with none.
     public static func makeSession() -> URLSession {
         let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
         configuration.urlCache = URLCache(memoryCapacity: keptAnswersBytes, diskCapacity: 0)
@@ -593,6 +594,12 @@ extension DaemonAPI {
     public func image(named name: String) async throws(DaemonRequestError) -> Data {
         let path: String = "/api/images/\(name)"
         return try await data(request(method: "GET", path: path, query: [], body: nil), path: path)
+    }
+
+    /// The same picture small, for a tile of the chat (item 4450); a Mac from before sends it whole.
+    public func imageThumbnail(named name: String) async throws(DaemonRequestError) -> Data {
+        let path: String = "/api/images/\(name)"
+        return try await data(request(method: "GET", path: path, query: [URLQueryItem(name: "small", value: "true")], body: nil), path: path)
     }
 
     /// The picture of an image attached to a message (`GET /api/attachments/{id}/image`).

@@ -2,11 +2,16 @@
 time, and what is never kept, and every answer to the Mac's own token, stays ``no-store``. A served daemon and a paired
 phone."""
 
+import base64
+import io
 from pathlib import Path
 
 import httpx
 import pytest
 from phone_stand_ins import MAC, own_home_of, pair_phone, served
+from PIL import Image
+
+from dotagent.llm.types import ImageData
 
 pytestmark = pytest.mark.asyncio
 
@@ -39,3 +44,35 @@ async def test_a_phones_read_that_brings_nothing_new_is_answered_with_no_body(
             answer: httpx.Response = await client.get(path, headers={**who, "If-None-Match": changed.headers["etag"]})
             assert (answer.status_code, answer.headers["cache-control"]) == (200, "no-store"), path
             assert "etag" not in answer.headers, path
+
+
+async def test_a_stored_picture_goes_small_to_a_tile_and_is_asked_for_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4450: a stack of 96 pt tiles loaded each screenshot whole, and again whenever the phone had let it go. Its
+    name is the hash of its bytes, so what a phone holds is never old."""
+    home: Path = own_home_of(tmp_path, monkeypatch)
+    screen: io.BytesIO = io.BytesIO()
+    Image.effect_noise((1366, 888), 60).convert("RGB").save(screen, "JPEG", quality=60)
+    async with served(home) as (client, _, runtime):
+        _, phone = await pair_phone(client)
+        [name] = await runtime.store.save_images(
+            [ImageData(media_type="image/jpeg", data_b64=base64.b64encode(screen.getvalue()).decode())]
+        )
+
+        async def asked(picture: str, who: dict[str, str], small: bool) -> httpx.Response:
+            return await client.get(f"/images/{picture}", params={"small": "true"} if small else {}, headers=who)
+
+        whole, tile = await asked(name, phone, False), await asked(name, phone, True)
+        assert whole.content == screen.getvalue()
+        with Image.open(io.BytesIO(tile.content)) as drawn:
+            assert (drawn.format, drawn.size) == ("JPEG", (320, 208))
+        kept: str = "private, max-age=31536000, immutable"
+        assert [answer.headers["cache-control"] for answer in (whole, tile)] == [kept, kept]
+
+        # The Mac's own token may keep none, and a picture that is gone may come back.
+        gone: str = "0" * 24 + ".jpg"
+        for picture, who, status in ((name, MAC, 200), (gone, phone, 404)):
+            for small in (False, True):
+                answer: httpx.Response = await asked(picture, who, small)
+                assert (answer.status_code, answer.headers["cache-control"]) == (status, "no-store"), (picture, small)
