@@ -1307,6 +1307,8 @@ Once the phone can reach the Mac, it shows a QR code of the same `dotnext://pair
 /api/phone/pair-qr`, drawn on the Mac from `POST /api/phone/pairing` and the address of `GET /api/phone`. Scan it in
 Dot Next to fill in both the address and the code. Beside the QR code are the code, its countdown, **New code** and
 **Copy link**. A code that the engine no longer holds (used, out of tries, or replaced) is replaced at once.
+The window asks the engine every third second while it is open; for how the phone reaches the Mac and for the grants it
+asks every half a minute once nothing is missing of them (item 4449).
 **Paired**, with the phone's name, shows for a few seconds after a phone pairs. The grants only the Mac can give
 (Accessibility, Screen Recording; `GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is
 missing, under a count of how many are needed (**1 permission needed**, **2 permissions needed**). The paired phones are
