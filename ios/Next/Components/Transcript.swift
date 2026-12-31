@@ -50,30 +50,23 @@ enum BubblePadding {
 
 /// What Dot says, in a quiet bubble of its own on the left (item 2122, the owner's ask of 2026-11-28 after another
 /// assistant's chat): the chat's grey fill (`Tone.chatCard`, item 2997), as wide as its words up to
-/// `answerBubbleFraction` of the row, with its time at the bottom right (`StampedLayout`) and the tail on the last of
-/// several (item 3801). Blank words (a reply whose first words have not come) draw no bubble. Settings › Appearance ›
-/// Dot's messages › Plain (item 2283) draws the words alone, at the column's full width, the time under them.
+/// `answerBubbleFraction` of the row, with the tail on the last of several (item 3801). Blank words (a reply whose first
+/// words have not come) draw no bubble. Settings › Appearance › Dot's messages › Plain (item 2283) draws the words alone,
+/// at the column's full width.
 struct DotBubble<Content: View>: View {
     let blank: Bool
     @ViewBuilder let content: Content
     @AppStorage(PrefKey.dotMessageStyle) private var styleRaw: String = DotMessageStyle.bubble.rawValue
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.messageStamp) private var stamp: MessageStamp?
     @Environment(\.bubbleTail) private var tail: Bool
-
-    /// The time, once there is one and words to stand by.
-    private var shownStamp: MessageStamp? { blank || stamp?.time == nil ? nil : stamp }
 
     var body: some View {
         switch DotMessageStyle.chosen(styleRaw) {
         case .plain:
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                content
-                if let shownStamp { time(shownStamp) }
-            }
+            said
         case .bubble:
             LeadingFractionLayout(fraction: Metric.answerBubbleFraction) {
-                stamped
+                said
                     .environment(\.answerHugsWords, true)
                     .padding(.horizontal, blank ? 0 : BubblePadding.horizontal)
                     .padding(.vertical, blank ? 0 : BubblePadding.vertical)
@@ -82,28 +75,20 @@ struct DotBubble<Content: View>: View {
         }
     }
 
-    @ViewBuilder private var stamped: some View {
-        if let shownStamp {
-            StampedLayout(lineHeight: TypeRole.body.scaled(at: dynamicTypeSize).lineHeight, gap: Space.s) {
-                // One view for the layout, whatever the words are made of.
-                VStack(alignment: .leading, spacing: 0) { content }
-                time(shownStamp)
-            }
-        } else {
+    /// The words, and under them when they were written, which only a chat read by VoiceOver knows (item 4454).
+    private var said: some View {
+        VStack(alignment: .leading, spacing: 0) {
             content
+            if !blank, let clock = stamp?.clock {
+                Text(verbatim: clock).textRole(.micro).tabularNumbers().foregroundStyle(Tone.tertiary)
+            }
         }
-    }
-
-    private func time(_ stamp: MessageStamp) -> some View {
-        BubbleStamp(stamp: stamp, quiet: Tone.tertiary, seen: Tone.live)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(stamp.words)
     }
 }
 
 /// The owner's message (plan §4.1): a bubble at most 85 % wide, in solid ink with the chat's ground for words (item 2997,
-/// the owner's ask of 2026-12-09), no stroke; its time and ticks at the bottom right, on the last line's own height when
-/// they fit there, and the tail on the last of several (item 3801).
+/// the owner's ask of 2026-12-09), no stroke; its ticks at the bottom right, on the last line's own height when they fit
+/// there, and the tail on the last of several (item 3801).
 struct UserBubble: View {
     let text: String
     /// The message these words answer, and who said it.
@@ -152,7 +137,7 @@ struct UserBubble: View {
         .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }) }
     }
 
-    /// The words with the tags over them and their time, `width` wide at most when a quote's panel sets the measure.
+    /// The words with the tags over them and their ticks, `width` wide at most when a quote's panel sets the measure.
     private func said(_ mentioned: [MentionTag], width: CGFloat?) -> some View {
         VStack(alignment: .trailing, spacing: Space.xxs) {
             VStack(alignment: .leading, spacing: Space.xs) {
@@ -167,13 +152,13 @@ struct UserBubble: View {
                     .accessibilityLabel(String(localized: "You: \(text)", comment: "VoiceOver: the owner's own message; the argument is its text"))
                     .accessibilityValue(stamp?.words ?? "")
             }
-            // Folded words end in "…", with no last line to share. At the accessibility sizes the stamp is as
-            // tall as a line of the words, so it stands under them rather than on the last line (item 4151).
-            if let stamp, lineLimit != nil || dynamicTypeSize.isAccessibilitySize { ticks(stamp) }
+            // Folded words end in "…", with no last line to share. At the accessibility sizes the ticks are as
+            // tall as a line of the words, so they stand under them rather than on the last line (item 4151).
+            if let ticks = stamp?.ticks, lineLimit != nil || dynamicTypeSize.isAccessibilitySize { marks(ticks) }
         }
         .frame(maxWidth: width, alignment: .leading)
         .overlay(alignment: .bottomTrailing) {
-            if let stamp, lineLimit == nil, !dynamicTypeSize.isAccessibilitySize { ticks(stamp) }
+            if let ticks = stamp?.ticks, lineLimit == nil, !dynamicTypeSize.isAccessibilitySize { marks(ticks) }
         }
         // No selection on a hold: the hold opens the message's actions, Select text among them (web
         // `messagesheet.js`: a touch screen's hold is the sheet's alone).
@@ -186,13 +171,13 @@ struct UserBubble: View {
 
     private var words: AttributedString {
         let read: AttributedString = ownerWords(text, files: NamedFileBook.shared.chips(names, thread: thread))
-        guard let stamp, lineLimit == nil, !dynamicTypeSize.isAccessibilitySize else { return read }
-        return read + BubbleStamp.room(for: stamp, font: ResolvedTypeRole(.micro, size: dynamicTypeSize, face: face).font)
+        guard stamp?.ticks != nil, lineLimit == nil, !dynamicTypeSize.isAccessibilitySize else { return read }
+        return read + BubbleTicks.room(font: ResolvedTypeRole(.micro, size: dynamicTypeSize, face: face).font)
     }
 
     /// Read out with the words, as their value.
-    private func ticks(_ stamp: MessageStamp) -> some View {
-        BubbleStamp(stamp: stamp, quiet: Tone.ownerStamp, seen: Tone.ownerSeen).accessibilityHidden(true)
+    private func marks(_ ticks: MessageTicks) -> some View {
+        BubbleTicks(ticks: ticks, quiet: Tone.ownerStamp, seen: Tone.ownerSeen).accessibilityHidden(true)
     }
 }
 

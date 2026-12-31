@@ -24,8 +24,8 @@ struct TimeShift: ViewModifier {
 }
 
 /// A row of the chat that a drag to the left slides: past its right edge stands the time its message was written, which
-/// the slide brings into sight (a row that is no message has none). The time is for the eye: VoiceOver reads it in the
-/// message's menu and under Dot's answer.
+/// the slide brings into sight (a row that is no message has none). The time is for the eye: VoiceOver reads it with the
+/// message (`MessageStamp`).
 struct TimeColumn: ViewModifier {
     let id: String
     let thread: String

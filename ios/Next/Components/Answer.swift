@@ -571,9 +571,9 @@ struct OwnerMessage: View {
                 UserBubble(
                     text: words, quote: quote, quoteAuthor: quoteAuthor,
                     lineLimit: long && !unfolded ? Self.foldedLines : nil)
-            } else if let stamp {
+            } else if let stamp, let ticks = stamp.ticks {
                 // A message of files alone has no bubble to wear them.
-                BubbleStamp(stamp: stamp, quiet: Tone.tertiary, seen: Tone.live)
+                BubbleTicks(ticks: ticks, quiet: Tone.tertiary, seen: Tone.live)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(stamp.words)
             }
