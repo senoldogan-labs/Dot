@@ -97,12 +97,9 @@ _LINE_BYTES: int = 4 * 1024 * 1024
 _FETCH_TIMEOUT: httpx.Timeout = httpx.Timeout(60.0, connect=15.0)
 _PIECE_BYTES: int = 1024 * 1024
 RETRY_AFTER_S: float = 3600.0
-# A packed copy takes 304 MB of the disk, and while it is made what the runtime writes first as well.
 _PACKED: str = "bge-m3-packed-"
-_PACKING_BYTES: int = 1_200_000_000
+_PACKED_BYTES: int = 872_200_000
 _PACKING_S: float = 300.0
-# After as many failures in a row a copy is left to the daemon's next start.
-_COPY_FAILURES: int = 2
 
 
 def runs_here() -> bool:
@@ -201,12 +198,11 @@ async def keep_own_model(
 @functools.cache
 def _processor() -> str:
     """The processor the weights are laid out for, "Apple M4"; only its kind where macOS does not say."""
-    size: ctypes.c_size_t = ctypes.c_size_t(64)
-    name: ctypes.Array[ctypes.c_char] = ctypes.create_string_buffer(size.value)
-    asked: tuple[object, ...] = (b"machdep.cpu.brand_string", name, ctypes.byref(size), None, ctypes.c_size_t(0))
-    if sys.platform == "darwin" and ctypes.CDLL(None).sysctlbyname(*asked) == 0:
-        return name.value.decode("ascii", errors="replace")
-    return platform.machine()
+    name: ctypes.Array[ctypes.c_char] = ctypes.create_string_buffer(64)
+    if sys.platform == "darwin":
+        size: ctypes.c_size_t = ctypes.c_size_t(len(name))
+        ctypes.CDLL(None).sysctlbyname(b"machdep.cpu.brand_string", name, ctypes.byref(size), None, ctypes.c_size_t(0))
+    return name.value.decode() or platform.machine()
 
 
 def packed_copy(folder: Path) -> Path:
@@ -225,12 +221,13 @@ def _drop_other_copies(folder: Path, copy: Path) -> None:
 
 async def _pack(folder: Path, copy: Path) -> None:
     """Make ``copy`` in a folder of its own, which gets its name once a process has written, proven and ended."""
-    part: Path = Path(await asyncio.to_thread(tempfile.mkdtemp, dir=folder, prefix=f"{copy.name}-part-"))
-    try:
+    with tempfile.TemporaryDirectory(dir=folder, prefix=f"{copy.name}-part-", ignore_cleanup_errors=True) as part:
         process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
             *_NO_NETWORK,
+            # A few seconds of work, beside whatever the Mac does now.
+            "/usr/bin/nice",
             *(sys.executable, "-I", "-m", "dotagent.memory.packed_model", "make"),
-            *(str(folder / WEIGHTS.name), str(folder / VOCABULARY.name), str(part)),
+            *(str(folder / WEIGHTS.name), str(folder / VOCABULARY.name), part),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.PIPE,
@@ -244,25 +241,23 @@ async def _pack(folder: Path, copy: Path) -> None:
                 process.kill()
                 await process.wait()
         if process.returncode != 0:
-            raise ProviderProtocolError(f"its process ended with {process.returncode}: {_last_lines(said)}", {})
-        await asyncio.to_thread(part.rename, copy)
-    finally:
-        await asyncio.to_thread(shutil.rmtree, part, ignore_errors=True)
+            why: str = said.decode("utf-8", errors="replace").strip()[-_COMPLAINT_CHARS:]
+            raise ProviderProtocolError(f"its process ended with {process.returncode}: {why}", {})
+        await asyncio.to_thread(Path(part).rename, copy)
 
 
 async def keep_packed_copy(folder: Path, floor: int) -> bool:
     """Make the packed copy of the model in ``folder`` unless it is there (item 4441), and drop any other. Whether it
     is there now: it is not made where that would leave the disk less than ``floor`` bytes, and a failure is logged. The
     pinned file then answers alone, and the daemon's next start tries again."""
-    if not runs_here() or not await asyncio.to_thread(files_ready, folder):
+    if not await asyncio.to_thread(files_ready, folder):
         return False
     try:
         copy: Path = await asyncio.to_thread(packed_copy, folder)
         await asyncio.to_thread(_drop_other_copies, folder, copy)
         if await asyncio.to_thread(copy.is_dir):
             return True
-        what: str = "the packed copy of the memory's model"
-        await asyncio.to_thread(ensure_space, folder, _PACKING_BYTES, floor, what)
+        await asyncio.to_thread(ensure_space, folder, _PACKED_BYTES, floor, "the packed copy of the memory's model")
         await _pack(folder, copy)
     except (DotError, OSError, TimeoutError) as error:
         log.warning("memory_model_not_packed", error_type=type(error).__name__, error=str(error))
@@ -294,12 +289,6 @@ def _rows(answer: _Answer, expected: int, context: JsonObject) -> list[Vector]:
     return [unit_vector(numbers[at : at + width], context) for at in range(0, len(numbers), width)]
 
 
-def _last_lines(said: bytes) -> str:
-    """The last a process wrote to its standard error: what it failed on."""
-    lines: list[str] = said.decode("utf-8", errors="replace").strip().splitlines()
-    return " ".join(lines[-_COMPLAINT_LINES:])[-_COMPLAINT_CHARS:]
-
-
 class OwnEmbedder:
     """The memory's own model behind a process: one on the packed copy stays, one on the pinned file lives only while it
     is asked."""
@@ -307,9 +296,9 @@ class OwnEmbedder:
     def __init__(self, folder: Path) -> None:
         self._folder: Path = folder
         self._process: asyncio.subprocess.Process | None = None
-        # The packed copy the process answers from, ``None`` for the pinned file, and how often in a row one failed.
-        self._copy: Path | None = None
-        self._copy_failures: int = 0
+        # Whether the process answers from the packed copy, and whether the last one on it failed a text.
+        self._packed: bool = False
+        self._copy_failed: bool = False
         self._asking: asyncio.Lock = asyncio.Lock()
         self._asked: int = 0
         self._starting: asyncio.Task[None] | None = None
@@ -329,50 +318,41 @@ class OwnEmbedder:
             raise EmbedderNotReadyError("the memory's model is not on this Mac yet", {"model": OWN_MODEL})
         vectors: list[Vector] = []
         for at in range(0, len(texts), BATCH):
-            vectors.extend(await self._ask(list(texts[at : at + BATCH])))
+            batch: list[str] = list(texts[at : at + BATCH])
+            try:
+                vectors.extend(await self._ask(batch))
+            except ProviderTransportError as error:
+                if not self._packed:
+                    raise
+                # What is wrong with the copy fails no lookup: a process on the pinned file answers, until it rests.
+                log.warning("memory_model_copy_failed", error=error.message)
+                self._copy_failed = True
+                vectors.extend(await self._ask(batch))
         return vectors
 
     async def _ask(self, texts: list[str]) -> list[Vector]:
-        context: JsonObject = {"model": OWN_MODEL, "texts": len(texts)}
         async with self._asking:
             self._stay()
+            self._asked += 1
+            asked: int = self._asked
+            context: JsonObject = {"model": OWN_MODEL, "texts": len(texts)}
             try:
-                answer: _Answer = await self._answer(texts, context)
-            finally:
-                # Also when who asked gave up (a run's start waits for its notes only so long): the process goes on, and
-                # its late answer is passed over by its number.
+                async with asyncio.timeout(ANSWER_S):
+                    answer: _Answer = await self._answered(asked, texts)
+            except (TimeoutError, OSError, ValueError) as error:
+                # In the message, which every caller logs and the owner is told, and not beside it.
+                said: str = await self._end()
+                cause: str = f"{type(error).__name__} {error} {said}".strip()
+                raise ProviderTransportError(f"the memory's model did not answer: {cause}", context) from error
+            except asyncio.CancelledError:
+                # Who asked gave up (a run's start waits for its notes only so long): the process goes on, and its
+                # late answer is passed over by its number.
                 self._rest_later()
+                raise
+            self._rest_later()
         if answer.error:
             raise ProviderProtocolError(f"the memory's model could not read a text: {answer.error}", context)
         return _rows(answer, len(texts), context)
-
-    async def _answer(self, texts: list[str], context: JsonObject) -> _Answer:
-        """The answer of the packed copy or the pinned file. What is wrong with a copy fails no lookup: the texts are
-        asked again, of the pinned file once the copy failed twice in a row or was found broken and taken away."""
-        while True:
-            try:
-                answer: _Answer = await self._answer_or_end(texts, context)
-            except ProviderTransportError as error:
-                if self._copy is None or self._copy_failures >= _COPY_FAILURES:
-                    raise
-                self._copy_failures += 1
-                log.warning("memory_model_copy_failed", failures=self._copy_failures, error=error.message)
-            else:
-                if self._copy is not None:
-                    self._copy_failures = 0
-                return answer
-
-    async def _answer_or_end(self, texts: list[str], context: JsonObject) -> _Answer:
-        """The process's answer. One that gives none is ended, with an error that says why."""
-        self._asked += 1
-        try:
-            async with asyncio.timeout(ANSWER_S):
-                return await self._answered(self._asked, texts)
-        except (TimeoutError, OSError, ValueError) as error:
-            # In the message, which every caller logs and the owner is told, and not beside it.
-            said: str = await self._end()
-            cause: str = f"{type(error).__name__} {error} {said}".strip()
-            raise ProviderTransportError(f"the memory's model did not answer: {cause}", context) from error
 
     async def _answered(self, asked: int, texts: list[str]) -> _Answer:
         process: asyncio.subprocess.Process = await self._running()
@@ -395,16 +375,10 @@ class OwnEmbedder:
         with self._complaints as written:
             self._complaints = None
             written.seek(0)
-            return _last_lines(written.read())
-
-    def _copy_to_use(self) -> Path | None:
-        copy: Path = packed_copy(self._folder)
-        return copy if self._copy_failures < _COPY_FAILURES and copy.is_dir() else None
+            lines: list[str] = written.read().decode("utf-8", errors="replace").strip().splitlines()
+        return " ".join(lines[-_COMPLAINT_LINES:])[-_COMPLAINT_CHARS:]
 
     async def _running(self) -> asyncio.subprocess.Process:
-        if self._process is not None and self._copy is None and await asyncio.to_thread(self._copy_to_use) is not None:
-            # The packed copy was made since: a process on it takes the place of this one.
-            await self._end()
         if self._process is None or self._process.returncode is not None:
             # Shielded: a process started for one who gives up is kept for the next, not lost sight of.
             if self._starting is None or self._starting.done():
@@ -416,15 +390,20 @@ class OwnEmbedder:
     async def _start(self) -> None:
         await asyncio.to_thread(self._last_words)
         self._complaints = await asyncio.to_thread(tempfile.TemporaryFile)
-        self._copy = await asyncio.to_thread(self._copy_to_use)
-        source: tuple[str, ...] = (
-            ("dotagent.memory.model_worker", str(self._folder / WEIGHTS.name))
-            if self._copy is None
-            else ("dotagent.memory.packed_model", "answer", str(self._copy))
-        )
+        copy: Path = await asyncio.to_thread(packed_copy, self._folder)
+        self._packed = not self._copy_failed and await asyncio.to_thread(copy.is_dir)
+        self._copy_failed = False
         self._process = await asyncio.create_subprocess_exec(
             *_NO_NETWORK,
-            *(sys.executable, "-I", "-m", *source, str(self._folder / VOCABULARY.name)),
+            sys.executable,
+            "-I",
+            "-m",
+            *(
+                ("dotagent.memory.packed_model", "answer", str(copy))
+                if self._packed
+                else ("dotagent.memory.model_worker", str(self._folder / WEIGHTS.name))
+            ),
+            str(self._folder / VOCABULARY.name),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=self._complaints,
@@ -443,10 +422,10 @@ class OwnEmbedder:
         self._resting = asyncio.get_running_loop().call_later(IDLE_S, self._rest)
 
     def _rest(self) -> None:
-        """End the idle process by ending its input; one that is being asked again is left alone, and so is one on the
-        packed copy, which holds little."""
+        """End the idle process by ending its input; one that is being asked again is left alone, and one on the packed
+        copy, which holds little."""
         self._resting = None
-        if self._copy is not None or self._asking.locked():
+        if self._packed or self._asking.locked():
             return
         if self._process is not None and self._process.stdin is not None:
             self._process.stdin.close()

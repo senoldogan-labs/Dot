@@ -23,8 +23,7 @@ from numpy.typing import NDArray
 
 # The model reads up to 8,192 tokens; a note has 600 characters, and what is longer is told by its start.
 MOST_TOKENS: int = 512
-THREADS: int = 4
-PROVIDERS: tuple[str, ...] = ("CPUExecutionProvider",)
+_THREADS: int = 4
 _START, _PAD, _END, _UNKNOWN = 0, 1, 2, 3
 
 
@@ -36,10 +35,9 @@ class Model(Protocol):
     def run(self, wanted: Sequence[str], given: Mapping[str, NDArray[np.int64]]) -> list[NDArray[np.float32]]: ...
 
 
-def _model(path: Path) -> Model:
-    options = onnxruntime.SessionOptions()
-    options.intra_op_num_threads = THREADS
-    model: Model = onnxruntime.InferenceSession(str(path), options, providers=PROVIDERS)
+def open_model(path: Path, options: onnxruntime.SessionOptions) -> Model:
+    options.intra_op_num_threads = _THREADS
+    model: Model = onnxruntime.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
     return model
 
 
@@ -83,7 +81,8 @@ def serve(model: Model, vocabulary: Vocabulary) -> None:
 
 def main(model_path: Path, vocabulary_path: Path) -> None:
     with ThreadPoolExecutor(2) as pool:
-        loading, reading = pool.submit(_model, model_path), pool.submit(open_vocabulary, vocabulary_path)
+        loading = pool.submit(open_model, model_path, onnxruntime.SessionOptions())
+        reading = pool.submit(open_vocabulary, vocabulary_path)
         model, vocabulary = loading.result(), reading.result()
     serve(model, vocabulary)
 

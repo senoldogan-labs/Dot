@@ -189,16 +189,17 @@ async def embedder(
     real = asyncio.create_subprocess_exec
 
     async def stand_in(*words: str, **options: object) -> asyncio.subprocess.Process:
+        at: int = words.index("-m")
         assert words[0] == "/usr/bin/sandbox-exec" and "(deny network*)" in words[2]
-        assert words[3:6] == (sys.executable, "-I", "-m")
+        assert words[at - 2 : at] == (sys.executable, "-I")
         assert options["env"] == {
             "PATH": "/usr/bin:/bin",
             "ORT_DISABLE_TELEMETRY": "1",
             "MallocSpaceEfficient": "1",
         }
-        module: str = words[6].removeprefix("dotagent.memory.")
-        started.append(module if module == "model_worker" else f"{module} {words[7]}")
-        return await real(sys.executable, "-I", "-c", scripts[started[-1]], *words[7:], **options)  # type: ignore[arg-type]
+        module, *rest = words[at + 1 :]
+        started.append(module.removeprefix("dotagent.memory.") + (f" {rest[0]}" if "packed" in module else ""))
+        return await real(sys.executable, "-I", "-c", scripts[started[-1]], *rest, **options)  # type: ignore[arg-type]
 
     monkeypatch.setattr(own_model.asyncio, "create_subprocess_exec", stand_in)
     made: OwnEmbedder = OwnEmbedder(models_dir())
@@ -217,12 +218,6 @@ async def _daemon_starts(embedder: OwnEmbedder) -> None:
         help_vectors=None,
     )
     await _find_by_meaning(runtime, asyncio.Event())  # type: ignore[arg-type]
-
-
-async def _idle_end_passed(embedder: OwnEmbedder) -> None:
-    async with asyncio.timeout(10):
-        while embedder._resting is not None:  # noqa: ASYNC110 - the timer that ends an idle process has no event
-            await asyncio.sleep(0.01)
 
 
 def _lengths(vectors: Sequence[Sequence[float]]) -> list[int]:
@@ -280,18 +275,21 @@ async def test_no_message_waits_for_the_model_to_load(
     """Item 4441: it is ready before the first message, and still there for the one after a pause."""
     monkeypatch.setattr(own_model, "IDLE_S", 0.05)
     await _daemon_starts(embedder)
-    before: list[str] = list(started)
+    started.clear()
     assert _lengths(await embedder.embed(["four"])) == [4]
-    await _idle_end_passed(embedder)
+    async with asyncio.timeout(10):
+        while embedder._resting is not None:  # noqa: ASYNC110 - the timer that ends an idle process has no event
+            await asyncio.sleep(0.01)
     assert _lengths(await embedder.embed(["seventy"])) == [7]
-    assert started == before
+    assert started == []
 
 
 @pytest.mark.parametrize("fails", ["raise SystemExit('broken')", "input(); raise SystemExit('broken')"])
 async def test_a_packed_copy_that_fails_costs_no_lookup(
     embedder: OwnEmbedder, started: list[str], scripts: dict[str, str], monkeypatch: pytest.MonkeyPatch, fails: str
 ) -> None:
-    """Item 4441: at its start or in a question; the pinned file answers that question and the next ones, and rests."""
+    """Item 4441: at its start or in a question. The pinned file answers until its process rests, then a copy is tried
+    again: one failure is no reason to load the model after each pause for good."""
     scripts["packed_model answer"] = fails
     await _daemon_starts(embedder)
     monkeypatch.setattr(own_model, "IDLE_S", 0.05)
@@ -301,21 +299,7 @@ async def test_a_packed_copy_that_fails_costs_no_lookup(
     async with asyncio.timeout(10):
         assert await process.wait() == 0
     assert _lengths(await embedder.embed(["seventy"])) == [7]
-    assert started == ["packed_model make", *["packed_model answer"] * 2, *["model_worker"] * 2]
-
-
-async def test_a_copy_that_fails_now_and_then_is_kept(
-    embedder: OwnEmbedder, started: list[str], scripts: dict[str, str]
-) -> None:
-    """Item 4441: a process that something else ended is no reason to go back to loading the model after each pause,
-    nor is another one days later. Here each answers its first question and ends in its second."""
-    scripts["packed_model answer"] = (
-        f"import sys\nlines = iter(sys.stdin)\nsys.stdin = [next(lines)]\n{_STAND_IN}\nnext(lines)\nsys.exit('ended')"
-    )
-    await _daemon_starts(embedder)
-    assert _lengths(await embedder.embed(["four"])) == [4]
-    assert _lengths(await embedder.embed(["seventy"])) == [7]
-    assert started == ["packed_model make", *["packed_model answer"] * 3]
+    assert started == ["packed_model make", *["packed_model answer", "model_worker"] * 2]
 
 
 async def test_a_making_that_fails_or_is_stopped_leaves_nothing(

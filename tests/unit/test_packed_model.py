@@ -3,6 +3,7 @@
 import io
 import os
 import shutil
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -11,11 +12,16 @@ import pytest
 import sentencepiece
 
 from dotagent.memory import own_model, packed_model
-from dotagent.memory.model_worker import PROVIDERS, open_vocabulary, vectors_of
-from dotagent.memory.own_model import ModelFile, OwnEmbedder, keep_packed_copy, packed_copy
+from dotagent.memory.model_worker import open_model, open_vocabulary, vectors_of
+from dotagent.memory.own_model import ModelFile, OwnEmbedder, keep_packed_copy
 
 _WIDTH: int = 512
 _TEXTS: list[str] = ["the owner drinks coffee", "kahve"]
+
+
+def _number(value: int) -> bytes:
+    """``value`` as protobuf writes it, seven bits a byte."""
+    return bytes([value]) if value < 0x80 else bytes([value & 0x7F | 0x80]) + _number(value >> 7)
 
 
 def _message(*fields: tuple[int, int | str | bytes]) -> bytes:
@@ -23,10 +29,10 @@ def _message(*fields: tuple[int, int | str | bytes]) -> bytes:
     out: bytes = b""
     for number, value in fields:
         if isinstance(value, int):
-            out += packed_model._written(number << 3) + packed_model._written(value)
+            out += _number(number << 3) + _number(value)
         else:
             body: bytes = value.encode() if isinstance(value, str) else value
-            out += packed_model._written(number << 3 | 2) + packed_model._written(len(body)) + body
+            out += _number(number << 3 | 2) + _number(len(body)) + body
     return out
 
 
@@ -79,34 +85,30 @@ def copy(pinned: Path, tmp_path: Path) -> Path:
 
 def _said(pinned: Path) -> np.ndarray:
     """What the pinned file says of the texts."""
-    model = onnxruntime.InferenceSession(str(pinned / "small.onnx"), providers=PROVIDERS)
+    model = open_model(pinned / "small.onnx", onnxruntime.SessionOptions())
     return vectors_of(model, open_vocabulary(pinned / "small.spm"), _TEXTS)
 
 
-def test_a_copy_says_what_its_model_says_and_writes_no_weight_twice(pinned: Path, copy: Path) -> None:
+def test_a_copy_says_what_its_model_says_from_its_laid_out_weights(pinned: Path, copy: Path) -> None:
     model = packed_model.PackedModel(copy)
     said = vectors_of(model, open_vocabulary(pinned / "small.spm"), _TEXTS)
     assert np.allclose(said, _said(pinned), rtol=0.0, atol=1e-5)
-    # Without its laid-out weights a copy answers as well, and its process holds them itself.
-    assert b"prepacked" in (copy / "graph.onnx").read_bytes()
-    source, weights = (pinned / "small.onnx").read_bytes(), (copy / "weights").read_bytes()
-    laid_out: int = _WIDTH * _WIDTH * 4
-    assert weights.startswith(source) and laid_out <= len(weights) - len(source) < 1.5 * laid_out
+    # Without them a copy answers as well, but its process holds them itself, and does not know what to read ahead.
+    assert len(model._laid_out) == 1 and struct.unpack("qi", model._laid_out[0])[1] >= _WIDTH * _WIDTH * 4
 
 
-@pytest.mark.parametrize("damage", ["cut short", "a laid-out weight", "the weight it was laid out from"])
-def test_a_damaged_copy_is_refused_and_taken_away(pinned: Path, copy: Path, damage: str) -> None:
+@pytest.mark.parametrize(("damage", "refused"), [("cut short", "out of bounds"), ("changed", "does not answer")])
+def test_a_damaged_copy_is_refused_and_taken_away(pinned: Path, copy: Path, damage: str, refused: str) -> None:
     weights: Path = copy / "weights"
-    source: int = (pinned / "small.onnx").stat().st_size
+    at, _ = struct.unpack("qi", packed_model.PackedModel(copy)._laid_out[0])
     if damage == "cut short":
-        os.truncate(weights, source + 4096)
+        os.truncate(weights, at)
     else:
-        # The step is the last weight of the pinned file, a megabyte long.
-        at: int = weights.stat().st_size - 8192 if damage == "a laid-out weight" else source - 500_000
+        # The runtime writes a weight as it was before the same weight as it lays it out.
         with weights.open("r+b") as file:
-            file.seek(at)
+            file.seek(at - 500_000)
             file.write(bytes(4096))
-    with pytest.raises(Exception, match=r"bounds|do not match|does not answer"):
+    with pytest.raises(Exception, match=refused):
         packed_model.answer_from(copy, pinned / "small.spm")
     assert not copy.exists()
 
@@ -130,7 +132,7 @@ async def test_the_daemon_makes_a_copy_and_asks_it(
     embedder: OwnEmbedder = OwnEmbedder(folder)
     try:
         told = np.array(await embedder.embed(_TEXTS))
-        assert embedder._copy == packed_copy(folder)
+        assert embedder._packed
     finally:
         await embedder.aclose()
     said = _said(pinned)
