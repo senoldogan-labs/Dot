@@ -7449,6 +7449,15 @@ class Store:
         )
         return [_saved_revision(row) for row in rows]
 
+    async def pinned_page_ids(self) -> frozenset[str]:
+        """The page of every revision of the pinned saved outputs; a file's is ``asset_`` and its gallery item's id."""
+        rows = await self._all(
+            "SELECT r.page_id FROM saved_outputs AS o JOIN saved_output_revisions AS r ON r.output_id = o.id"
+            " WHERE o.pinned_at IS NOT NULL",
+            (),
+        )
+        return frozenset(str(row["page_id"]) for row in rows)
+
     async def saved_asset(self, output_id: str) -> GalleryAsset:
         row: aiosqlite.Row | None = await self._one(
             "SELECT asset_ref FROM saved_outputs WHERE id = ? AND asset_ref IS NOT NULL", (output_id,)
