@@ -233,8 +233,14 @@ def scratch_home() -> Iterator[Path]:
 def eval_environment(home: Path, secrets: Mapping[str, str]) -> Iterator[None]:
     """Make ``home`` the Dot home of this process, and give it ``secrets`` as environment variables, until the block
     ends; then put the environment back as it was. Nothing runs concurrently with an attempt, so the process-wide
-    switch cannot be seen by anything else."""
-    changes: dict[str, str] = {"DOT_HOME": str(home), "DOT_CHROME_DIR": str(home / "chrome"), **secrets}
+    switch cannot be seen by anything else. The browser of every attempt runs from the copy of Chrome this process has
+    (item 4091), which keeps nothing of an attempt: with one of its own each would wait for macOS to read it through."""
+    changes: dict[str, str] = {
+        "DOT_HOME": str(home),
+        "DOT_CHROME_DIR": str(home / "chrome"),
+        "DOT_BROWSER_APP_DIR": str(browser_app_dir()),
+        **secrets,
+    }
     saved: dict[str, str | None] = {name: os.environ.get(name) for name in changes}
     os.environ.update(changes)
     try:
@@ -481,15 +487,11 @@ async def _attempt(
     into the goal and the reference. ``scripted`` plays the reference through a scripted model instead of ``model``, or
     ``script`` when it is given (the foil of a task of the gates). ``profile`` is the settings the run is played
     under."""
-    copies: Path = browser_app_dir()
     with (
         scratch_home() as home,
         eval_environment(home, secrets),
         serve_recording_site(task.site, task.endpoints) as served,
     ):
-        # The browser of every attempt runs from one copy of Chrome (item 4091), which keeps nothing of an attempt: with
-        # one of its own each would wait 11 s for the first page (:func:`~dotagent.browser.driver.draws_within`).
-        browser_app_dir().symlink_to(copies)
         placed: EvalTask = with_site(task, served.address) if task.site else task
         played: Sequence[ScriptedTurn] = placed.reference if script is None else placed_turns(script, served.address)
         stand_in: ChatProvider | None = ScriptedProvider(_SCRIPTED_PROVIDER, played) if scripted else None

@@ -4,12 +4,14 @@ takes, in a full screenshot and in a zoomed region, and nothing of what the scre
 The pictures are drawn here; nothing looks at the screen.
 """
 
+import threading
 from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from dotagent.config import DesktopConfig, load_default_config
+from dotagent.core.errors import DesktopError
 from dotagent.desktop import ocr, shots
 from dotagent.desktop.capture import black_out
 from dotagent.desktop.render import render_screenshot_caption
@@ -39,6 +41,64 @@ def test_vision_reads_the_lines_with_their_boxes_turkish_letters_included() -> N
     first: ocr.TextLine = lines[0]
     assert abs(first.x - 100) <= 3 and abs(first.y - 80) <= 4, first
     assert 10 <= first.height <= 22, first
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "L"])
+def test_vision_is_handed_the_pictures_own_pixels_without_a_file_format_between(
+    mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writing a screenshot as PNG and reading it back took most of a second (item 4431)."""
+    import Quartz
+
+    noise: Image.Image = Image.merge("RGBA", [Image.effect_noise((641, 37), 90) for _ in range(4)]).convert(mode)
+    expected: bytes = noise.convert("RGB").tobytes()
+
+    def no_file(*_: object, **__: object) -> None:
+        raise AssertionError("the screenshot was written in a file format")
+
+    monkeypatch.setattr(Image.Image, "save", no_file)
+    image: object = ocr._cg_image(noise)
+    noise.paste(0, (0, 0, 641, 37))  # the image holds its own pixels
+
+    size: tuple[int, int] = (Quartz.CGImageGetWidth(image), Quartz.CGImageGetHeight(image))
+    stride: int = Quartz.CGImageGetBytesPerRow(image)
+    data: bytes = bytes(Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image)))
+    assert size == (641, 37)
+    assert Quartz.CGImageGetAlphaInfo(image) == Quartz.kCGImageAlphaNoneSkipLast
+    assert Quartz.CGColorSpaceGetName(Quartz.CGImageGetColorSpace(image)) == Quartz.kCGColorSpaceSRGB
+    assert Image.frombytes("RGB", size, data, "raw", "RGBX", stride).tobytes() == expected
+
+
+def test_the_pixels_of_a_screenshot_are_freed_with_it_on_a_thread_that_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The session's worker thread drains no autorelease pool, so autoreleased pixels (22 MB for a Retina screen) would
+    pile up there with every screenshot (item 4431)."""
+    import objc
+    import Quartz
+
+    create = Quartz.CGDataProviderCreateWithCFData
+    held: list[objc.WeakRef] = []
+    left: list[bool] = []
+
+    def watched(data: object) -> object:
+        held.append(objc.WeakRef(data))
+        return create(data)
+
+    def work() -> None:
+        image: object = ocr._cg_image(Image.new("RGB", (640, 400), "white"))
+        assert image is not None
+        del image
+        left.extend(reference() is not None for reference in held)
+
+    monkeypatch.setattr(Quartz, "CGDataProviderCreateWithCFData", watched)
+    worker: threading.Thread = threading.Thread(target=work)
+    worker.start()
+    worker.join()
+    assert left == [False]
+
+
+def test_a_picture_core_graphics_refuses_is_a_desktop_error() -> None:
+    with pytest.raises(DesktopError, match="could not be handed to Vision"):
+        ocr.read_lines(Image.new("RGB", (0, 0)))
 
 
 def test_a_retina_screenshot_gives_each_line_the_coordinates_desktop_act_takes() -> None:

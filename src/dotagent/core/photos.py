@@ -1,10 +1,13 @@
 """The photos of an iPhone, which Pillow does not read (HEIC and HEIF): macOS's ImageIO draws them as PNG first (items
 556 and 806), for the file tools and for a picture the owner sends on a channel."""
 
+from dotagent.core.mac_pool import in_mac_pool
+
 MACOS_IMAGE_SUFFIXES: frozenset[str] = frozenset({".heic", ".heif"})
 _PNG_TYPE: str = "public.png"
 
 
+@in_mac_pool
 def drawn_by_macos(data: bytes) -> bytes:
     """A HEIC or HEIF photo as PNG, drawn by macOS's ImageIO at its full size and turned the way it is held (an
     iPhone's portrait photos are stored on their side, with the turn kept beside them, which the PNG would lose);

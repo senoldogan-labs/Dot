@@ -42,6 +42,7 @@ def _install(applications: Path, name: str, version: str, chromium: Path) -> Non
 @pytest_asyncio.fixture
 async def profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Path]:
     monkeypatch.setenv("DOT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DOT_BROWSER_APP_DIR", str(tmp_path / "home" / "browser-app"))
     monkeypatch.setattr(channels, "APPLICATIONS", tmp_path / "Applications")
     # Nobody signed the test's apps.
     monkeypatch.setattr(own_app_module, "signed_by_google", lambda app: True)

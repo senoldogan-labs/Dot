@@ -2091,7 +2091,21 @@ the `delta`s that change what it shows all the same (that thinking or words are 
 the words are past 40 characters) and the first one after any other event of the run; every other frame goes as ever.
 Words in a script past U+0300 (Cyrillic, Arabic, Chinese) are not counted and all go. A Mac from before ignores the
 header (it would refuse an unknown query field). When the owner turns the switch, Dot Next opens the open chat's stream
-again, so a step half written then shows from that moment on. `thread_changed` (`{thread_id,
+again, so a step half written then shows from that moment on.
+
+A phone that says `X-Dot-Newest-First: on` (item 4445; Dot Next does) is not kept waiting by a long task. Of a run with
+more than 100 events after its cursor (read 64 ids behind it, as ever) the stream sends the newest 100, then
+`synchronized`, then the older ones, 200 at a time from the cursor on, whenever nothing new waits to go out. How far
+they came is told in `history_sent` (`{run_id, sent_to}`, id 0): before the first event of such a run, with the cursor
+itself, after each page, and with `null` once nothing is missing. Until that `null` an event of the run says nothing of
+what is missing before it: keep `sent_to` as the run's cursor, and a connection that drops goes on from there. The chat
+is live from `synchronized` on, as its newest steps are here; what counts all the steps of a run (its plan) waits for
+the `null`. A Mac from before ignores the header and sends each run in order, and a client that does not send it is
+served as ever. Dot Next opens such a chat at the run's newest steps, with the run's message and what came before it
+behind **Load earlier activity**; the older steps join them there once all have come, so what the owner reads does not
+move.
+
+`thread_changed` (`{thread_id,
 revision, deleted}`, id 0) says the chat's revision moved: read the view again. `deleted: true` ends the stream.
 Cursors are per run because event ids are one order for all runs but not told in that order: a run of a `dotx` command
 reaches the daemon half a second late, and two runs stored at once may be told the other way round. A stream that falls

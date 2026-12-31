@@ -429,6 +429,9 @@ def _owners_dot_stays_theirs(
             given: str = os.environ.get(variable, "")
             if given == "" or _in_the_owners_dot(Path(given).expanduser()):
                 patch.setenv(variable, str(tmp_path_factory.mktemp(variable.lower())))
+        # A home that is not the owner's keeps its copy of Chrome in the user's caches (item 4447): a test's goes there
+        # neither.
+        patch.setenv("DOT_BROWSER_APP_DIR", str(tmp_path_factory.mktemp("browser-app")))
         yield True
 
 

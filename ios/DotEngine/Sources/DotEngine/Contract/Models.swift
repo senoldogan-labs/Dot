@@ -911,10 +911,23 @@ public struct ThreadChanged: Codable, Sendable, Hashable {
     }
 }
 
-/// `synchronized`: every followed run is past its stored tail; `runs` names the newest id sent of each.
+/// `synchronized`: every followed run is past its stored tail, but for the older events a `history_sent` before it says
+/// are still to come; `runs` names the newest id sent of each.
 public struct Synchronized: Codable, Sendable, Hashable {
     public let revision: Int
     public let runs: [String: Int]
+}
+
+/// `history_sent` (item 4445): the stream sent the older events of `runId` up to `sentTo` and goes on with them; `nil`
+/// once nothing is missing.
+public struct HistorySent: Codable, Sendable, Hashable {
+    public let runId: String
+    public let sentTo: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case runId = "run_id"
+        case sentTo = "sent_to"
+    }
 }
 
 /// `POST /api/phone/pair`.

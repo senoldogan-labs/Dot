@@ -139,6 +139,31 @@ async def test_a_chat_s_files_are_read_through_its_own_runs(tmp_path: Path) -> N
         await store.close()
 
 
+async def test_the_library_s_chats_are_told_from_the_indexes_of_their_own_runs(tmp_path: Path) -> None:
+    """Item 4426: which chats may hold a file is asked for every chat at once, so it opens no event and passes over the
+    events of no other run, in a store with statistics as in a new one."""
+    path: Path = tmp_path / "dot.sqlite3"
+    for filled in (False, True):
+        store: Store = await Store.open(path, tmp_path / "screenshots")
+        asked: list[str] = []
+        try:
+            await store._db.set_trace_callback(asked.append)
+            await store.library_chats()
+            await store._db.set_trace_callback(None)
+            (traced,) = asked
+            sql: str = traced.replace("Inf", "9e999")  # SQLite traces the bound infinity as a word it cannot read.
+            plan: list[str] = [str(row["detail"]) for row in await store._all(f"EXPLAIN QUERY PLAN {sql}", ())]
+        finally:
+            await store.close()
+        events: set[str] = {step for step in plan if step.startswith(("SEARCH e ", "SCAN e"))}
+        assert events == {"SEARCH e USING COVERING INDEX events_run_kind_id (run_id=? AND kind=?)"}, (filled, plan)
+        assert any(step.startswith("SEARCH p USING ") and "(run_id=?)" in step for step in plan), (filled, plan)
+        helper: int = next(at for at, step in enumerate(plan) if " helper" in step)
+        assert plan[helper - 1].startswith("LIST SUBQUERY"), (filled, plan)  # Once, not for each run.
+        if not filled:
+            _fill(path)
+
+
 async def test_whether_a_chat_read_outside_content_is_read_from_its_marked_events_alone(tmp_path: Path) -> None:
     """Item 4429: a chat that read none was told so only after every result of all its runs was parsed, once for each
     hit of a search. Without statistics and with them, the read goes through the index of the marked events."""

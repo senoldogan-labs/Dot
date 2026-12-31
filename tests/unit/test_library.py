@@ -289,3 +289,71 @@ async def test_library_opens_a_filters_files_in_a_batch_not_one_hop_each(
                 assert len(page["items"]) == 5 and len(opened) == 6
     finally:
         await store.close()
+
+
+async def test_library_reads_no_chat_that_can_hold_nothing_and_every_one_that_may(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4426: a chat of words alone costs no read of its own. Each way a chat can hold something keeps it: a file
+    written, one sent along or added to a running turn, a page whose event is gone, a helper's picture, a run still
+    going."""
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        talk = [await _run(store, f"Talk {number}", "ui") for number in range(3)]
+        for run in talk:
+            await store.add_event(run.id, "text", {"text": "hello"})
+        await store.create_thread("Never begun", "ui")
+        written, sent, steered, paged = [await _run(store, title, "ui") for title in ("W", "S", "T", "P")]
+        await _wrote(store, written.id, workspace / "notes.txt")
+        for run, kind in ((sent, "attachments"), (steered, "steer")):
+            note = store_attachment(workspace, f"{kind}.txt", "text/plain", b"sent along")
+            await store.add_event(run.id, kind, {"files": attachment_summary((note,))})
+        await store.add_shown_page(paged.id, "The plan", "<p>Today</p>")
+        asked = await _run(store, "Asked a helper", "ui")
+        helper = await _run_in(store, (await store.create_thread("Helper", "ui")).id, asked.id)
+        deeper = await _run_in(store, (await store.create_thread("Deeper", "ui")).id, helper.id)
+        picture = f"{'a' * 24}.png"
+        await asyncio.to_thread((tmp_path / "images").mkdir, exist_ok=True)
+        await asyncio.to_thread(Image.new("RGB", (4, 4), "red").save, tmp_path / "images" / picture)
+        await store.add_event(
+            deeper.id,
+            "tool_result",
+            {"tool": "generate_image", "ok": True, "ran": True, "target": "red.png", "images": [picture]},
+        )
+        taken_back = await _run(store, "Taken back", "ui")
+        await _wrote(store, taken_back.id, workspace / "taken.txt")
+        ended = (*talk, written, sent, steered, paged, asked, helper, deeper, taken_back)
+        for run in ended:
+            await store.end_run(run.id, "done", "Done.", {})
+        await store._db.execute("UPDATE runs SET rewound_at = 1 WHERE id = ?", (taken_back.id,))
+        await store._db.commit()
+        working = await _run(store, "Still working", "ui")
+
+        read: list[str] = []
+        records = store.gallery_records
+
+        async def counted(
+            thread_id: str, run_id: str | None = None
+        ) -> tuple[list[GalleryEvent], list[tuple[str, str, float, str, int]]]:
+            read.append(thread_id)
+            return await records(thread_id, run_id)
+
+        monkeypatch.setattr(store, "gallery_records", counted)
+        holding = {run.thread_id for run in (written, sent, steered, paged, asked, helper, deeper, working)}
+        async with _library(store, workspace, tmp_path) as client:
+            for sort in ("newest", "oldest", "name"):
+                read.clear()
+                listed = (await client.get("/api/library", params={"sort": sort})).json()
+                assert set(read) == holding and len(read) == len(holding), sort
+                names = {(item["thread_id"], item["name"]) for item in listed["items"]}
+                assert names >= {
+                    (written.thread_id, "notes.txt"),
+                    (sent.thread_id, "attachments.txt"),
+                    (steered.thread_id, "steer.txt"),
+                    (paged.thread_id, "The plan"),
+                    (asked.thread_id, "red.png"),
+                }, sort
+    finally:
+        await store.close()

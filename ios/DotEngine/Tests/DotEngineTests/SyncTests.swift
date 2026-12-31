@@ -409,6 +409,7 @@ final class SyncTests: XCTestCase {
         _ = try await openLive()
         let chat: String = "/api/threads/thr_1/stream"
         XCTAssertEqual(daemon.requests.filter { $0.path == chat }.map(\.liveWords), ["off"])
+        XCTAssertEqual(daemon.requests.filter { $0.path == chat }.map(\.newestFirst), ["on"], "a long task's newest steps come first")
         await rig.supervisor.drawWords(true)
         try await daemonState(daemon, "the chat's stream is opened again") {
             $0.requests.filter { $0.path == chat }.map(\.liveWords) == ["off", nil] && $0.openStreams(of: chat) == 1

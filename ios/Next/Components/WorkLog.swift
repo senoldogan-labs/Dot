@@ -64,7 +64,7 @@ enum TranscriptBlock: Identifiable {
         }
     }
 
-    static func of(_ items: [TranscriptItem]) -> [TranscriptBlock] { of(items, sources: [:]) }
+    static func of(_ items: [TranscriptItem]) -> [TranscriptBlock] { of(items, sources: [:], seam: nil) }
 
     /// Whether nothing of the block is drawn: each of its steps asked for a helper that stands under the chat, among
     /// `helpers`. Pure.
@@ -73,12 +73,13 @@ enum TranscriptBlock: Identifiable {
         return rows.allSatisfy { if case .tool(let entry) = $0 { entry.standsUnderChat(helpers) } else { false } }
     }
 
-    /// A step's file chips inherit the block's chat. Never group steps across two runs.
-    static func of(_ items: [TranscriptItem], sources: [String: TranscriptFileSource]) -> [TranscriptBlock] {
+    /// A step's file chips inherit the block's chat. Never group steps across two runs, nor with those before the row
+    /// `seam`, which came after it (item 4445): the block the owner reads would grow at its top.
+    static func of(_ items: [TranscriptItem], sources: [String: TranscriptFileSource], seam: String?) -> [TranscriptBlock] {
         var blocks: [TranscriptBlock] = []
         for item in items {
             if isStep(item) {
-                if case .steps(let run)? = blocks.last, let first = run.first, sources[first.id] == sources[item.id] {
+                if item.id != seam, case .steps(let run)? = blocks.last, let first = run.first, sources[first.id] == sources[item.id] {
                     blocks[blocks.count - 1] = .steps(run + [item])
                 } else {
                     blocks.append(.steps([item]))
