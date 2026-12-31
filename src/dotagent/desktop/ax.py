@@ -421,9 +421,9 @@ def _known_ref(index: dict[int, list[tuple[int, AXElement]]], element: AXElement
     return next((ref for ref, candidate in index.get(hash(element), []) if candidate == element), None)
 
 
-def _row_frame(row: AXElement) -> Rect | None:
-    """Where a row is; ``None`` when it does not say, or is folded to nothing."""
-    core, _ = _read_core(row)
+def _sized_frame(element: AXElement) -> Rect | None:
+    """Where a row or a column is; ``None`` when it does not say, or is folded to nothing."""
+    core, _ = _read_core(element)
     frame: Rect | None = None if core is None else core.state.frame
     return frame if frame is not None and frame.width > 0 and frame.height > 0 else None
 
@@ -455,18 +455,20 @@ def _rows_near(
     if len(seeds) != len(shown):
         return []
     near: set[int] = set(seeds)
-    frames: list[Rect | None] = [_row_frame(rows[at]) for at in seeds]
+    frames: list[Rect | None] = [_sized_frame(rows[at]) for at in seeds]
     for step in (-1, 1):
         for seed in seeds:
             at: int = seed + step
             while 0 <= at < len(rows) and at not in near and time.perf_counter() < deadline:
-                frame: Rect | None = _row_frame(rows[at])
+                frame: Rect | None = _sized_frame(rows[at])
                 frames.append(frame)
                 if frame is None or frame.y >= clip.y + clip.height or frame.y + frame.height <= clip.y:
                     break
                 near.add(at)
                 at += step
     placed: list[Rect] = [frame for frame in frames if frame is not None]
+    if near.isdisjoint((0, len(rows) - 1)):  # rows go on both ways, so they fill the window, whatever the list says
+        area = Rect(area.x, clip.y, area.width, clip.height)
     return sorted(near) if len(placed) == len(frames) and _fills(placed, area, clip) else []
 
 
@@ -494,7 +496,13 @@ def _list_children(
     # themselves took longer than all the rest of the walk.
     if [hash(child) for child in children[first:after]] != [hash(row) for row in rows]:
         return children
-    near: list[int] = _rows_near(rows, shown, area, clip, deadline)
+    # A column says where all the rows are, scrolled away or not: some lists give only the place of their view.
+    columns: tuple[AXElement, ...] = _elements_of(_read_counted(element, "AXColumns", skipped))
+    span: Rect | None = _sized_frame(columns[0]) if columns else None
+    if span is None:
+        return children
+    whole: Rect = Rect(area.x, span.y, area.width, span.height)
+    near: list[int] = _rows_near(rows, shown, whole, clip, deadline)
     return (*children[:first], *(rows[at] for at in near), *children[after:]) if near else children
 
 

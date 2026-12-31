@@ -56,7 +56,7 @@ def _table(count: int, first_top: float, in_sight: range, role: str) -> _Element
     column = _Element("AXColumn", "Name", Rect(0, first_top, 400, count * 20))
     header = _Element("AXGroup", "header", Rect(0, 100, 400, 20))
     note = _Element("AXButton", "Load more", Rect(0, 280, 100, 20))
-    lists = {"AXRows": rows, "AXVisibleRows": tuple(rows[n] for n in in_sight)}
+    lists = {"AXColumns": (column,), "AXRows": rows, "AXVisibleRows": tuple(rows[n] for n in in_sight)}
     return _Element(role, "Files", Rect(0, first_top, 400, count * 20), (*rows, column, header, note), lists)
 
 
@@ -94,7 +94,7 @@ def test_a_group_row_that_floats_away_from_its_place_keeps_the_rows_in_sight(mon
 
 
 @pytest.mark.parametrize(
-    "visible", ["none", "empty", "strangers", "one beside them has no place", "one is folded away"]
+    "visible", ["none", "empty", "strangers", "one beside them has no place", "one is folded away", "no columns"]
 )
 def test_a_list_that_cannot_say_its_rows_in_sight_is_walked_whole(
     monkeypatch: pytest.MonkeyPatch, visible: str
@@ -108,6 +108,8 @@ def test_a_list_that_cannot_say_its_rows_in_sight_is_walked_whole(
             table.lists["AXVisibleRows"] = ()
         case "one beside them has no place":
             table.lists["AXRows"][15].frame = None
+        case "no columns":
+            del table.lists["AXColumns"]
         case "one is folded away":
             table.lists["AXRows"][15].frame = Rect(0, 0, 0, 0)
         case _:
@@ -152,6 +154,28 @@ def test_a_list_whose_rows_are_in_another_order_loses_none(monkeypatch: pytest.M
 
     assert found.nodes == whole.nodes
     assert found.elements == whole.elements
+
+
+def test_a_list_that_says_only_the_place_of_its_view_is_judged_by_its_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _App(monkeypatch)
+    table = _table(10_000, 145, range(3), "AXOutline")  # at its top: a header of 40 points, more than a row, is above
+    table.frame = Rect(0, 100, 400, 100)
+    in_window = [f"row {n}" for n in range(8)]
+    assert _labels(_walk(table, _WINDOW))[1:9] == in_window
+    assert len(app.asked) < 60
+
+    rows = table.lists["AXRows"]
+    rows[6].frame, rows[900].frame = rows[900].frame, rows[6].frame  # out of the view, and still in the window
+    assert _labels(_walk(table, _WINDOW))[1:9] == [*in_window[:6], "row 7", "row 900"]
+
+
+def test_a_row_out_of_its_order_is_found_where_columns_too_say_only_the_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    _App(monkeypatch)
+    table = _table(400, -4000, range(205, 210), "AXTable")
+    table.frame = table.lists["AXColumns"][0].frame = Rect(0, 100, 400, 100)
+    rows = table.lists["AXRows"]
+    rows[212].frame, rows[20].frame = rows[20].frame, rows[212].frame
+    assert "row 20" in _labels(_walk(table, _WINDOW))
 
 
 def test_a_look_at_one_list_by_its_ref_still_has_every_row(monkeypatch: pytest.MonkeyPatch) -> None:
