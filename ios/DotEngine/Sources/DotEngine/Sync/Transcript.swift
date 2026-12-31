@@ -1197,7 +1197,15 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
             guard !holdCompanions.contains(event.id) else { continue }
             if let row: Built = steerRow(event, timeline: timeline) { items.append(row) }
         case "run_finished":
+            let before: [Built] = items
             items = finishedRunItems(items, event: event, run: run, stepOf: stepOf)
+            // The end takes rows away, and more can come after it, as the owner's answer to a question the run left: it
+            // finds its row where that stands now (item 4444).
+            let places: [String: Int] = Dictionary(items.enumerated().map { ($1.item.id, $0) }, uniquingKeysWith: { $1 })
+            func moved(_ at: Int) -> Int? { places[before[at].item.id] }
+            calls = calls.compactMapValues(moved)
+            asks = asks.compactMapValues(moved)
+            planAt = planAt.flatMap(moved)
         default:
             continue
         }
