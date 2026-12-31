@@ -90,11 +90,20 @@ final class ChatRowsDrawnTests: XCTestCase {
         let window: UIWindow = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
             rootView: NavigationStack { ChatScreen(thread: Self.thread, initialPanel: nil, editsFirstQueued: false, find: nil) }.environment(model))
+        RowMeter.drawn = [:]
         window.makeKeyAndVisible()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 2))
+        settle()
         return window
     }
 
-    /// Long enough for the passes of the follow at the chat's end, half a second.
-    private func settle() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.8)) }
+    /// Goes on once something was drawn and then nothing for 0.8 s, which is longer than the passes of the follow at the
+    /// chat's end take: on a busy Mac a fixed wait took what the change before it drew for this one's. Ten seconds at most.
+    private func settle() {
+        let limit: Date = Date(timeIntervalSinceNow: 10)
+        var last: (drawn: [String: Int]?, at: Date) = (RowMeter.drawn, Date())
+        while RowMeter.drawn == [:] || Date().timeIntervalSince(last.at) < 0.8, Date() < limit {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            if RowMeter.drawn != last.drawn { last = (RowMeter.drawn, Date()) }
+        }
+    }
 }
