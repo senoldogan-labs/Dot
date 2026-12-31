@@ -659,7 +659,11 @@ def _file_block(file: StoredAttachment, nonce: str) -> str:
         )
     text: str = (Path(file.path).parent / _TEXT).read_text(encoding="utf-8")
     if not text.strip():
-        body: str = "(no text could be read from it; a scanned PDF has none)" if file.kind == "pdf" else "(empty)"
+        body: str = (
+            "(it has no text of its own: read_file on the path above reads its pages from their pictures)"
+            if file.kind == "pdf"
+            else "(empty)"
+        )
     elif len(text) > _FILE_CHARS:
         body = (
             f"{truncate_middle(text, _FILE_CHARS)}\n(shortened: {len(text)} characters in all; read the whole file "

@@ -5,6 +5,9 @@ first part reads only the pages it needs, the second part of the same file reads
 is read again, and what is kept stays under its bound over 200 files. The shapes a real PDF comes in (columns, a
 table, no text layer, locked, broken in the middle, one page, Turkish) are page texts here; what PDFKit itself
 gives for them was compared on the Mac when the item was built (``roadmap/4280.md``).
+
+A page with no text of its own is read from its picture (item 4461). The stand-in's pages tell what stands on theirs;
+``test_scanned_pdf.py`` has macOS read made-up scans.
 """
 
 import os
@@ -14,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from dotagent.core.errors import ToolExecutionError
+from dotagent.core.errors import DesktopError, ToolExecutionError
 from dotagent.tools import files
 from dotagent.tools.base import ToolResult
 
@@ -28,7 +31,20 @@ class _Page:
 
     def string(self) -> str:
         self._document.reads += 1
+        return "" if isinstance(self._text, _Picture) else self._text
+
+    def pageRef(self) -> str:
+        self._document.looks += 1
         return self._text
+
+
+class _Picture(str):
+    """What stands on the picture of a page that has no text of its own."""
+
+
+def _words(page: str) -> str | None:
+    """:func:`dotagent.previews.scans.page_words` for the stand-in: a page with neither text nor picture is blank."""
+    return str(page) if isinstance(page, _Picture) else None
 
 
 class _Document:
@@ -38,6 +54,7 @@ class _Document:
         self.pages: list[str | None] = pages
         self.locked: bool = locked
         self.reads: int = 0
+        self.looks: int = 0
         self.page: type[_Page] = _Page
 
     def isLocked(self) -> bool:
@@ -59,6 +76,7 @@ def stand_in(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[bytes, _Document]
     documents: dict[bytes, _Document] = {}
     files._PDF_KEPT.clear()
     monkeypatch.setattr(files, "_open_pdf", lambda path, data: documents[data])
+    monkeypatch.setattr("dotagent.previews.scans.page_words", _words)
     yield documents
     files._PDF_KEPT.clear()
 
@@ -137,7 +155,7 @@ def test_the_shapes_a_pdf_comes_in_read_as_the_whole_document_does(
     shapes: dict[str, _Document] = {
         "columns.pdf": _Document(["left one\nleft two", "right one\nright two"]),
         "table.pdf": _Document(["name\tcount\napples\t3", "pears\t5"]),
-        "scanned.pdf": _Document(["", "", ""]),
+        "blank.pdf": _Document(["", "", ""]),
         "broken.pdf": _Document(["before the break", None, "after the break"]),
         "one.pdf": _Document(["the only page"]),
         "turkish.pdf": _Document(["Şenol'un oğlu Türkçe öğreniyor", "İkinci sayfa: ğüşiöç ĞÜŞİÖÇ"]),
@@ -146,7 +164,7 @@ def test_the_shapes_a_pdf_comes_in_read_as_the_whole_document_does(
         result: ToolResult = _read(_write(tmp_path, stand_in, name, document), 1, 2000)
         whole: str = document.string()
         if not whole:
-            # No text layer: no extractable text.
+            # Blank pages, with no text and nothing drawn on them.
             assert result.text == "(the PDF contains no extractable text)", (name, result.text)
             continue
         shown: list[str] = [line.split("\t", 1)[1] for line in result.text.splitlines()[:-1]]
@@ -216,3 +234,78 @@ def test_a_page_that_ends_in_a_return_adds_no_line_of_its_own(tmp_path: Path, st
     first: list[str] = _read(path, 1, 10).text.splitlines()
     assert first[9] == "    10\tline 10" and first[-1] == "[showing lines 1-10; pass offset=11 to continue]"
     assert _read(path, 30, 5).text.splitlines()[0] == "    30\tline 30"
+
+
+def test_a_page_that_is_a_picture_is_read_in_its_place_and_said_to_be(
+    tmp_path: Path, stand_in: dict[bytes, _Document]
+) -> None:
+    document: _Document = _Document(
+        ["its own words", _Picture("Hyvä asiakas\nMaksu\t6,00"), "", "own again", _Picture("")]
+    )
+    path: Path = _write(tmp_path, stand_in, "letter.pdf", document)
+    expected: list[str] = [
+        "its own words",
+        "[read from the picture of page 2: a letter may be wrong]",
+        "Hyvä asiakas",
+        "Maksu\t6,00",
+        "[own text of page 4]",
+        "own again",
+        "[page 5 is a picture with no words this Mac could read]",
+    ]
+    assert [line.split("\t", 1)[1] for line in _read(path, 1, 50).text.splitlines()[:-1]] == expected
+    # A part that begins within such a page says so too. It looks at no page again, and a part that ends before a
+    # picture does not look at it.
+    within: list[str] = ["[read from the picture of page 2: a letter may be wrong]", "     4\tMaksu\t6,00"]
+    assert _read(path, 4, 1).text.splitlines()[:2] == within
+    assert _read(path, 6, 1).text.splitlines()[0] == "     6\town again"
+    assert document.looks == 3  # the two pictures and the blank page
+    before: _Document = _Document(["one\ntwo\nthree\nfour", _Picture("not wanted yet")])
+    _read(_write(tmp_path, stand_in, "before.pdf", before), 1, 2)
+    assert before.looks == 0
+
+
+def test_a_long_scan_ends_within_its_time_and_goes_on_where_it_was(
+    tmp_path: Path, stand_in: dict[bytes, _Document], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock: list[float] = [0.0]
+
+    def slowly(page: str) -> str | None:
+        clock[0] += 10.0
+        return _words(page)
+
+    monkeypatch.setattr("dotagent.previews.scans.page_words", slowly)
+    monkeypatch.setattr(files.time, "monotonic", lambda: clock[0])
+    document: _Document = _Document([_Picture(f"scan {number}") for number in range(1, 8)])
+    path: Path = _write(tmp_path, stand_in, "scan.pdf", document)
+    # Two lines a page. Three pages are begun within the 25 seconds, and the last of them ends after 30.
+    assert _read(path, 1, 100).text.splitlines()[-1] == "[showing lines 1-6; pass offset=7 to continue]"
+    assert document.looks == 3
+    second: list[str] = _read(path, 7, 100).text.splitlines()
+    assert second[0] == "     7\t[read from the picture of page 4: a letter may be wrong]", second
+    assert second[-1] == "[showing lines 7-12; pass offset=13 to continue]", second
+    assert _read(path, 13, 100).text.splitlines()[-1] == "[lines 13-14; end of file]"
+    assert document.looks == 7
+    # A line far on is not said to be past the end while pages before it are still to be read.
+    files._PDF_KEPT.clear()
+    assert "line 13 is not reached yet" in _read(path, 13, 5).text
+    assert "scan 6" not in _read(path, 13, 5).text and "scan 7" in _read(path, 13, 5).text
+
+
+def test_no_more_pictures_are_read_than_the_part_can_show(tmp_path: Path, stand_in: dict[bytes, _Document]) -> None:
+    document: _Document = _Document([_Picture("\n".join(["a line of a letter " * 4] * 60)) for _ in range(40)])
+    first: str = _read(_write(tmp_path, stand_in, "book.pdf", document), 1, 2000).text
+    assert "to continue]" in first.splitlines()[-1]
+    # A page holds some 4,600 characters and a part 20,000.
+    assert document.looks == 5
+
+
+def test_a_picture_that_cannot_be_read_does_not_hide_the_other_pages(
+    tmp_path: Path, stand_in: dict[bytes, _Document], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(page: str) -> str | None:
+        raise DesktopError("Vision could not read the picture", {})
+
+    monkeypatch.setattr("dotagent.previews.scans.page_words", broken)
+    told: str = _read(_write(tmp_path, stand_in, "half.pdf", _Document([_Picture("lost"), "found"])), 1, 5).text
+    assert "[page 1 is a picture this Mac could not read: Vision could not read the picture]" in told
+    assert "found" in told

@@ -56,3 +56,14 @@ def test_a_text_file_a_browser_calls_a_video_is_read_as_text(tmp_path: Path) -> 
     stored: StoredAttachment = store_attachment(tmp_path, "app.ts", "video/mp2t", b"export const x = 1;\n")
     assert stored.kind == "text"
     assert "export const x = 1;" in attachments_text([stored])
+
+
+def test_an_attached_scan_is_told_what_reads_it(tmp_path: Path) -> None:
+    """Its pages are pictures (item 4461), so nothing of it is in the message: the run is told where it can be read."""
+    (tmp_path / "text.txt").write_text("", encoding="utf-8")
+    path: str = str(tmp_path / "scan.pdf")
+    scan: StoredAttachment = StoredAttachment(
+        id="att_1", name="scan.pdf", media_type="application/pdf", kind="pdf", size=1, chars=0, path=path
+    )
+    told: str = attachments_text([scan])
+    assert f'path="{path}"' in told and "read_file on the path above reads its pages" in told

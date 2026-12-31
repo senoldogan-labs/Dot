@@ -24,7 +24,7 @@ object there are most of (`daemon_memory_high`; names and counts, nothing they h
 the most that Dot and every program it started (its Chrome, the model's program of a run, the MCP servers) held
 together in those ten minutes, looked at twice a minute, and the largest by name (item 4350). The libraries only some
 tools need are loaded by their first use, not by the daemon's start (item 729): the Word, Excel and PowerPoint readers
-with numpy and macOS's Vision (the text of a screenshot).
+with numpy and macOS's Vision (the text of a screenshot or of a scanned page).
 
 At startup, Dot reads independent settings in parallel, and prepares memory and other local data while its MCP servers
 connect (item 2989). The daemon serves once its own services stand and does not wait for those servers (item 4260). No
