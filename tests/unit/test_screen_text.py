@@ -1,10 +1,16 @@
 """The text on a screenshot (item 701): macOS's Vision reads it on this Mac, each line at the x, y ``desktop_act``
 takes, in a full screenshot and in a zoomed region, and nothing of what the screenshot blacks out.
 
+The same frame looked at again within a run is read once (item 4430).
+
 The pictures are drawn here; nothing looks at the screen.
 """
 
 import threading
+import zlib
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -14,7 +20,9 @@ from dotagent.config import DesktopConfig, load_default_config
 from dotagent.core.errors import DesktopError
 from dotagent.desktop import ocr, shots
 from dotagent.desktop.capture import black_out
+from dotagent.desktop.pointer import PointerOverlay
 from dotagent.desktop.render import render_screenshot_caption
+from dotagent.desktop.session import DesktopSession, no_browser_chrome
 from dotagent.desktop.types import Rect, ScreenshotView, ScreenText
 
 _FONT: Path = Path("/System/Library/Fonts/Helvetica.ttc")
@@ -28,6 +36,22 @@ def _picture(scale: int, words: list[tuple[str, int, int]], size: tuple[int, int
     for text, x, y in words:
         draw.text((x * scale, y * scale), text, font=font, fill="black")
     return picture
+
+
+@pytest.fixture
+def reads(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[int, int]]]:
+    """The size of each picture Vision was given, from a start that remembers no frame."""
+    given: list[tuple[int, int]] = []
+    vision = ocr.read_lines
+
+    def counted(picture: Image.Image) -> tuple[ocr.TextLine, ...]:
+        given.append(picture.size)
+        return vision(picture)
+
+    monkeypatch.setattr(ocr, "read_lines", counted)
+    ocr.forget_frame()
+    yield given
+    ocr.forget_frame()
 
 
 def _near(found: ScreenText, x: int, y: int) -> bool:
@@ -127,6 +151,115 @@ def test_what_the_screenshot_blacks_out_is_not_read() -> None:
     assert count == 1
     found: tuple[ScreenText, ...] = shots._text_of(config, hidden, Rect(0, 0, 1366, 860))
     assert [line.text for line in found] == ["Visible label"]
+
+
+def test_the_same_frame_is_read_once_and_placed_where_it_is_now(reads: list[tuple[int, int]]) -> None:
+    """The same pixels at another place on the screen (a window that moved) give that place's coordinates."""
+    config: DesktopConfig = load_default_config().desktop
+    picture: Image.Image = _picture(1, [("Archive", 50, 60)], size=(300, 200))
+    first: tuple[ScreenText, ...] = shots._text_of(config, picture, Rect(0, 0, 300, 200))
+    moved: tuple[ScreenText, ...] = shots._text_of(config, picture.copy(), Rect(500, 400, 300, 200))
+    assert reads == [(300, 200)]
+    assert [line.text for line in first] == ["Archive"]
+    assert [(line.text, line.x, line.y) for line in moved] == [(first[0].text, first[0].x + 500, first[0].y + 400)]
+
+
+def test_a_frame_with_the_same_crc32_but_other_pixels_is_read_again(reads: list[tuple[int, int]]) -> None:
+    """The bits of CRC-32's own polynomial, flipped anywhere in the data, leave the checksum as it was."""
+    picture: Image.Image = _picture(1, [("Archive", 50, 60)], size=(300, 200))
+    pixels: bytearray = bytearray(picture.tobytes())
+    for at, flipped in enumerate(0x1DB710641.to_bytes(5, "little")):
+        pixels[at] ^= flipped
+    other: Image.Image = Image.frombytes("RGB", picture.size, bytes(pixels))
+    assert other.tobytes() != picture.tobytes()
+    assert zlib.crc32(other.tobytes()) == zlib.crc32(picture.tobytes())
+    ocr.read_frame(picture)
+    ocr.read_frame(other)
+    assert len(reads) == 2
+
+
+def test_the_same_bytes_in_another_shape_are_read_again(reads: list[tuple[int, int]]) -> None:
+    ocr.read_frame(_picture(1, [("Archive", 50, 60)], size=(300, 200)))
+    ocr.read_frame(Image.frombytes("RGB", (200, 300), _picture(1, [("Archive", 50, 60)], size=(300, 200)).tobytes()))
+    assert reads == [(300, 200), (200, 300)]
+
+
+def test_a_window_blacked_out_since_the_last_look_takes_its_text_with_it(reads: list[tuple[int, int]]) -> None:
+    config: DesktopConfig = load_default_config().desktop
+    screen: Rect = Rect(0, 0, 1366, 860)
+    picture: Image.Image = _picture(1, [("hunter2-secret", 200, 200), ("Visible label", 700, 500)])
+    assert len(shots._text_of(config, picture, screen)) == 2
+    hidden, _ = black_out(picture, screen, (Rect(150, 150, 300, 120),))
+    assert [line.text for line in shots._text_of(config, hidden, screen)] == ["Visible label"]
+    assert "hunter2" not in repr(ocr._frame)
+
+
+def test_a_read_that_failed_is_tried_again_and_leaves_no_older_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    config: DesktopConfig = load_default_config().desktop
+    area: Rect = Rect(0, 0, 300, 200)
+    ocr.read_frame(_picture(1, [("Older", 50, 60)], size=(300, 200)))
+    picture: Image.Image = _picture(1, [("Archive", 50, 60)], size=(300, 200))
+
+    def fails(picture: Image.Image) -> tuple[ocr.TextLine, ...]:
+        raise DesktopError("Vision could not read the screenshot", {})
+
+    with monkeypatch.context() as broken:
+        broken.setattr(ocr, "read_lines", fails)
+        assert shots._text_of(config, picture, area) == ()
+        assert ocr._frame is None
+    assert [line.text for line in shots._text_of(config, picture, area)] == ["Archive"]
+
+
+@pytest.mark.parametrize("meanwhile", ["forgotten", "another frame read"])
+def test_a_read_overtaken_in_another_thread_leaves_no_text(
+    monkeypatch: pytest.MonkeyPatch, reads: list[tuple[int, int]], meanwhile: str
+) -> None:
+    """The slot is emptied, or takes a newer frame, while Vision still reads: the older text does not come back."""
+    older: Image.Image = _picture(1, [("Older", 50, 60)], size=(300, 200))
+    newer: Image.Image = _picture(1, [("Newer", 50, 60)], size=(320, 200))
+    vision = ocr.read_lines
+    began, go_on = threading.Event(), threading.Event()
+
+    def held_up(picture: Image.Image) -> tuple[ocr.TextLine, ...]:
+        if picture.size == older.size:
+            began.set()
+            assert go_on.wait(30)
+        return vision(picture)
+
+    monkeypatch.setattr(ocr, "read_lines", held_up)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reading = pool.submit(ocr.read_frame, older)
+        assert began.wait(30)
+        if meanwhile == "forgotten":
+            ocr.forget_frame()
+        else:
+            ocr.read_frame(newer)
+        go_on.set()
+        assert [line.text for line in reading.result(30)] == ["Older"]
+    assert "Older" not in repr(ocr._frame)
+    assert (ocr._frame is None) == (meanwhile == "forgotten")
+
+
+def _read(picture: Image.Image) -> None:
+    ocr.read_frame(picture)
+
+
+async def test_the_end_of_a_run_forgets_the_text_even_of_a_read_still_going(
+    tmp_path: Path, reads: list[tuple[int, int]]
+) -> None:
+    """A stopped run's read goes on in the desktop's thread; what it leaves goes too."""
+    session: DesktopSession = DesktopSession(
+        load_default_config().desktop, tmp_path / "stop", no_browser_chrome, PointerOverlay(enabled=False)
+    )
+    picture: Image.Image = _picture(1, [("Archive", 50, 60)], size=(300, 200))
+    try:
+        session._queue(partial(_read, picture))
+        await session.end_of_run("chat")
+        await session._call(lambda: None)
+        assert reads == [(300, 200)]
+        assert ocr._frame is None
+    finally:
+        await session.close()
 
 
 def test_the_text_is_off_when_the_setting_is() -> None:

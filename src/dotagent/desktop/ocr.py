@@ -7,6 +7,8 @@ thread; the picture it is given is the one the model is shown, with what the scr
 nothing hidden there is read.
 """
 
+import hashlib
+import threading
 from dataclasses import dataclass
 
 import Quartz
@@ -93,3 +95,49 @@ def read_lines(picture: Image.Image, languages: tuple[str, ...] = ()) -> tuple[T
     lines.sort(key=lambda line: (round(line.y / 8), line.x))
     _log.debug("ocr_read", lines=len(lines), width=width, height=height)
     return tuple(lines)
+
+
+# The last frame read and its lines, in the picture's pixels (item 4430): a SHA-256 of the frame, never its pixels. One
+# slot, as the screen a run looks at again is the one it has just seen. A run's end empties it.
+_frame: tuple[bytes, tuple[TextLine, ...]] | None = None
+# Counts the reads begun and the times the slot was emptied: a read overtaken by either leaves its text nowhere.
+_turn: int = 0
+# Guards the two, and is never held while a frame is hashed or read.
+_frame_lock: threading.Lock = threading.Lock()
+
+
+def _identity(picture: Image.Image) -> bytes:
+    """What :func:`_cg_image` hands to Vision: the size, a colour profile if there is one, and every pixel."""
+    flat: Image.Image = picture if picture.mode == "RGB" else picture.convert("RGB")
+    digest = hashlib.sha256(repr((flat.size, flat.info)).encode())
+    digest.update(flat.tobytes())
+    return digest.digest()
+
+
+def read_frame(picture: Image.Image) -> tuple[TextLine, ...]:
+    """:func:`read_lines` of a screenshot, what it hides blacked out already. The very frame read last gives the lines
+    it gave then. A read that failed or found nothing is not kept, so the next look tries again."""
+    global _frame, _turn
+    with _frame_lock:
+        _turn += 1
+        turn: int = _turn
+    identity: bytes = _identity(picture)
+    with _frame_lock:
+        if _frame is not None and _frame[0] == identity:
+            return _frame[1]
+        if turn == _turn:
+            # The text of a screen that is gone does not outlive it, even when this read fails.
+            _frame = None
+    lines: tuple[TextLine, ...] = read_lines(picture)
+    with _frame_lock:
+        if lines and turn == _turn:
+            _frame = (identity, lines)
+    return lines
+
+
+def forget_frame() -> None:
+    """Drop the text of the last frame, and of one still being read."""
+    global _frame, _turn
+    with _frame_lock:
+        _turn += 1
+        _frame = None

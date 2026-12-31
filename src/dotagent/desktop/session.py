@@ -40,7 +40,7 @@ from dotagent.core.noted import noted_in_batch_text
 from dotagent.core.outcomes import Dispatch, OutcomeCheck, SightEnd, already_shown, holds_back, judge_sight
 from dotagent.core.text import fold_search
 from dotagent.core.types import FrozenModel
-from dotagent.desktop import actions, apps, ax, memory, perms, safety, screen, shots, views
+from dotagent.desktop import actions, apps, ax, memory, ocr, perms, safety, screen, shots, views
 from dotagent.desktop import input as hid
 from dotagent.desktop.actions import Effect, Inspection, SecureFieldCheck, StepEnv
 from dotagent.desktop.call_stop import WorkerStop, set_call_stop
@@ -1528,7 +1528,9 @@ class DesktopSession:
         that was in front before its first act comes forward again, when the one its last act left in front is still
         there. Nothing is done when the owner went to another application meanwhile, when that application has quit,
         while another run's acts on the desktop are under way (it would be pulled from under them), or while a batch
-        waits for the owner's answer. A failure is logged; the run has ended all the same."""
+        waits for the owner's answer. A failure is logged; the run has ended all the same. The text of the last
+        screenshot goes first (item 4430), in the desktop's thread, after a read that a stopped run left going."""
+        self._queue(ocr.forget_frame)
         if thread_id in self._pointing:
             self._pointing.discard(thread_id)
             if not self._pointing:

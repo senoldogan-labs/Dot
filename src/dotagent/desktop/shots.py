@@ -84,7 +84,7 @@ def _text_of(config: DesktopConfig, picture: Image.Image, area: Rect) -> tuple[S
     if not config.read_screen_text:
         return ()
     try:
-        lines: tuple[ocr.TextLine, ...] = ocr.read_lines(picture)
+        lines: tuple[ocr.TextLine, ...] = ocr.read_frame(picture)
     except DesktopError as error:
         _log.warning("screen_text_unread", error=error.message)
         return ()
