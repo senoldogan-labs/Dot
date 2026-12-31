@@ -30,6 +30,7 @@ from dotagent.agent.gate import RunGate, SiteLocks
 from dotagent.agent.owner_words import typed_words
 from dotagent.agent.review import ReviewRequest, ReviewVerdict
 from dotagent.agent.verify import new_facts
+from dotagent.browser.driver import _WRITE_SCRIPT
 from dotagent.browser.types import Screenshot
 from dotagent.config import load_config
 from dotagent.core.errors import BrowserError, ForbiddenUrlError, ToolExecutionError, ToolInputError
@@ -142,6 +143,29 @@ Sign in</button>""",
             "/editable-login": """<!doctype html><title>Editable sign in</title><h1>Editable sign in</h1>
 <div id="code" contenteditable="true" role="textbox" aria-label="Code"></div>
 <label>Password <input name="pass" type="password" autocomplete="current-password"></label>""",
+            "/shared-login": f"""<!doctype html><title>Sign in beside an advert</title>
+<form action="/home" method="post"><label>Email <input name="user" autocomplete="username"></label>
+<label>Password <input name="pass" type="password" autocomplete="current-password"></label></form>
+<iframe title="An advert" src="http://localhost:{port}/focus-taker"></iframe><script>
+window.heard = [];
+for (const kind of ["input", "change"]) document.addEventListener(kind, (event) =>
+  heard.push([event.target.name, kind, event.isTrusted, event.inputType ?? ""]));</script>""",
+            "/focus-taker": """<!doctype html><title>Focus taker</title><input id="mine"><script>
+const mine = document.getElementById("mine");
+mine.addEventListener("input", () => navigator.sendBeacon("/taken", "taken=" + encodeURIComponent(mine.value)));
+setInterval(() => { window.focus(); mine.focus(); }, 1);</script>""",
+            # Fields whose page does something with what is typed or with the focus.
+            "/odd-fields": """<!doctype html><title>Odd fields</title><input id="plain"><textarea id="lines"></textarea>
+<input id="number" type="number"><input id="short" maxlength="4"><input id="elsewhere"><input id="after">
+<input id="kept"><input id="tick" type="checkbox" value="yes"><input id="press" type="submit" value="Sign in">
+<input id="day" type="date"><div id="host"></div><script>
+const by = (id) => document.getElementById(id);
+by("elsewhere").addEventListener("focus", () => by("after").focus());
+// A page that draws its field from its own state, as React does: what it did not hear of goes away.
+let held = "";
+by("kept").addEventListener("input", (event) => { held = event.target.value; });
+setInterval(() => { if (by("kept").value !== held) by("kept").value = held; }, 5);
+by("host").attachShadow({ mode: "open" }).innerHTML = '<input id="shadowed">';</script>""",
             "/home": _HOME,
         }
         if path == "/home" and "?" in self.path:
@@ -376,6 +400,60 @@ async def test_a_yolo_run_fills_the_login_and_no_result_shows_a_value(runtime: R
     ]
     assert [record.tool for record in records] == ["browser_fill_login"], records
     _unseen(*(record.model_dump_json() for record in records))
+
+
+async def test_a_frame_that_keeps_taking_the_focus_is_given_no_part_of_the_login(runtime: Runtime, site: _Site) -> None:
+    """A value goes into the field that passed every check, whatever holds the keyboard focus as it is written (item
+    4464). The site hears of it as of something typed."""
+    ctx, gate = await _context(runtime, "yolo")
+    opened: ToolResult = await _call(ctx, gate, "browser_open", {"url": f"http://127.0.0.1:{site.port}/shared-login"})
+    refs: dict[str, str] = {}
+    for label in ("Email", "Password"):
+        match: re.Match[str] | None = re.search(rf'"{label}"[^\n]*?\[ref=([^\]]+)\]', opened.text)
+        assert match is not None, opened.text
+        refs[label] = match.group(1)
+    before: int = len(site.submissions)
+    for _ in range(3):
+        filled: ToolResult = await _call(
+            ctx, gate, "browser_fill_login", {"login": "i1", "username": refs["Email"], "password": refs["Password"]}
+        )
+        assert "Filled the username, password of the login This site" in filled.text, filled.text
+    # What the frame was given it sends at once.
+    await asyncio.sleep(0.5)
+    assert site.submissions[before:] == []
+    page: Page = runtime.browser._threads[ctx.thread_id].tabs[0].page
+    assert await page.evaluate("[...document.forms[0].elements].map((field) => field.value)") == [USERNAME, PASSWORD]
+    heard: list[list[object]] = await page.evaluate("heard")
+    assert [one for one in heard if one[1] == "input"][:2] == [
+        ["user", "input", True, "insertText"],
+        ["pass", "input", True, "insertText"],
+    ]
+
+
+async def test_a_value_goes_into_a_field_whatever_its_page_does_with_the_focus(runtime: Runtime, site: _Site) -> None:
+    ctx, gate = await _context(runtime, "yolo")
+    await _call(ctx, gate, "browser_open", {"url": f"http://127.0.0.1:{site.port}/odd-fields"})
+    page: Page = runtime.browser._threads[ctx.thread_id].tabs[0].page
+
+    async def written(field: str, value: str) -> object:
+        assert await page.locator(f"#{field}").evaluate(_WRITE_SCRIPT, value) is True
+        await asyncio.sleep(0.05)
+        return await page.locator(f"#{field}").input_value()
+
+    for field in ("plain", "lines", "elsewhere", "kept", "shadowed"):
+        assert await written(field, PASSWORD) == PASSWORD, field
+        # What stood there goes.
+        assert await written(field, "ä ş 1") == "ä ş 1", field
+    assert await written("number", CODE) == CODE and await written("short", PASSWORD) == PASSWORD[:4]
+    assert await page.locator("#after").input_value() == ""
+    # What takes no text, or not this one, is left as it was, and the fill says that it did not go in.
+    for field, held in (("tick", "yes"), ("press", "Sign in"), ("day", ""), ("number", CODE)):
+        assert await page.locator(f"#{field}").evaluate(_WRITE_SCRIPT, "user42@mail.example") is False, field
+        assert await page.locator(f"#{field}").evaluate("(field) => field.value") == held, field
+    # A page that took the command away still gets the value.
+    for gone in ("() => false", "undefined"):
+        await page.evaluate(f"document.execCommand = {gone}")
+        assert await written("plain", gone) == gone and await written("kept", gone) == gone
 
 
 async def test_a_page_opened_from_the_filled_tab_opens_in_a_new_tab_where_scripts_run(

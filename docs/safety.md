@@ -1345,11 +1345,13 @@ checks hold for such a run, and neither asks you:
     the page in every mode, `yolo` too. No script runs in the chat's tabs while the tab is open. A ref that names an
     element inside the label of a field (the snapshot gives a div or a span in a label a ref of its own) names that
     field: Dot finds the label's input once, and every check, the form it makes send by POST, the mark and the fill are
-    of it, so such a ref fills the input as the input's own does. Only an input, a textarea or a dropdown takes a
-    password or a one-time code: an element that is edited (`contenteditable`) or a box a script draws as a text box
-    (`role=textbox`) is hidden by no mark, has no autocomplete to keep Chrome from storing what it holds, and shows its
-    text in the text of the page, so it gets nothing, in a shadow root too. A page that removes the mark, or builds a
-    new field in place of the one that was filled, shows what it keeps of it; the masks by value are the second layer.
+    of it, so such a ref fills the input as the input's own does. The value is written from the field's own document into
+    that field, whatever holds the keyboard focus meanwhile: a frame of another site that takes the focus is given
+    nothing (item 4464). Only an input or a textarea that takes text takes a login: an element that is edited
+    (`contenteditable`) or a box a script draws as a text box (`role=textbox`) is hidden by no mark, has no autocomplete
+    to keep Chrome from storing what it holds, and shows its text in the text of the page, so it gets nothing, in a
+    shadow root too. A page that removes the mark, or builds a new field in place of the one that was filled, shows what
+    it keeps of it; the masks by value are the second layer.
     In your own Chrome (`attach`) Dot fills no password, as it fills no code there.
   - **Going back, and Chrome's profile.** Chrome gives a page's fields back what they held when a tab goes back or
     forward to it, in a new document with none of Dot's marks, and keeps what is typed into a form in the files of its
