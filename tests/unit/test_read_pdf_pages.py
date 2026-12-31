@@ -245,7 +245,7 @@ def test_a_page_that_is_a_picture_is_read_in_its_place_and_said_to_be(
     path: Path = _write(tmp_path, stand_in, "letter.pdf", document)
     expected: list[str] = [
         "its own words",
-        "[read from the picture of page 2: a letter may be wrong]",
+        "[read from the picture of page 2: a letter may be wrong, and so may what shares a row]",
         "Hyvä asiakas",
         "Maksu\t6,00",
         "[own text of page 4]",
@@ -255,8 +255,7 @@ def test_a_page_that_is_a_picture_is_read_in_its_place_and_said_to_be(
     assert [line.split("\t", 1)[1] for line in _read(path, 1, 50).text.splitlines()[:-1]] == expected
     # A part that begins within such a page says so too. It looks at no page again, and a part that ends before a
     # picture does not look at it.
-    within: list[str] = ["[read from the picture of page 2: a letter may be wrong]", "     4\tMaksu\t6,00"]
-    assert _read(path, 4, 1).text.splitlines()[:2] == within
+    assert _read(path, 4, 1).text.splitlines()[:2] == [expected[1], "     4\tMaksu\t6,00"]
     assert _read(path, 6, 1).text.splitlines()[0] == "     6\town again"
     assert document.looks == 3  # the two pictures and the blank page
     before: _Document = _Document(["one\ntwo\nthree\nfour", _Picture("not wanted yet")])
@@ -299,13 +298,16 @@ def test_no_more_pictures_are_read_than_the_part_can_show(tmp_path: Path, stand_
     assert document.looks == 5
 
 
-def test_a_picture_that_cannot_be_read_does_not_hide_the_other_pages(
+def test_a_picture_that_cannot_be_read_hides_no_other_page_and_is_tried_again(
     tmp_path: Path, stand_in: dict[bytes, _Document], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def broken(page: str) -> str | None:
         raise DesktopError("Vision could not read the picture", {})
 
-    monkeypatch.setattr("dotagent.previews.scans.page_words", broken)
-    told: str = _read(_write(tmp_path, stand_in, "half.pdf", _Document([_Picture("lost"), "found"])), 1, 5).text
+    path: Path = _write(tmp_path, stand_in, "half.pdf", _Document([_Picture("lost"), "its own words"]))
+    with monkeypatch.context() as patch:
+        patch.setattr("dotagent.previews.scans.page_words", broken)
+        told: str = _read(path, 1, 5).text
     assert "[page 1 is a picture this Mac could not read: Vision could not read the picture]" in told
-    assert "found" in told
+    assert "its own words" in told
+    assert "     2\tlost" in _read(path, 1, 5).text

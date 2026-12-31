@@ -107,12 +107,17 @@ def test_a_scanned_letter_comes_back_with_its_words(tmp_path: Path, language: st
     assert lost.total() <= 0.05 * meant.total(), (sorted(lost), read)
 
 
-@pytest.mark.parametrize("turned", [2.0, -2.0])
-def test_an_amount_stands_beside_its_words_on_a_turned_page(tmp_path: Path, turned: float) -> None:
-    """Vision gives a table column by column, and a page turned by two degrees has its amounts a row off."""
-    table: list[list[str]] = [[f"Maksu {number}", f"{number * 11},50 euroa"] for number in range(1, 13)]
+@pytest.mark.parametrize("later", [0, 1])
+@pytest.mark.parametrize("turned", [0.0, 2.0, -2.0])
+def test_an_amount_stands_beside_its_words_on_a_turned_page(tmp_path: Path, turned: float, later: int) -> None:
+    """Vision gives a table column by column, and a page turned by two degrees has its amounts a row off. Where they
+    begin a row ``later`` than the words, under a heading, and end a row after them, as many rows would fill if each
+    went up by one."""
+    words: list[str] = [*(f"Maksu {number}" for number in range(1, 13)), *[""] * later]
+    amounts: list[str] = [*[""] * later, *(f"{number * 11},50 euroa" for number in range(1, 13))]
+    table: list[list[str]] = [list(row) for row in zip(words, amounts, strict=True)]
     read: list[str] = _lines(_pdf(tmp_path / "table.pdf", 150, [_scan(table, 150, turned)]))
-    assert [re.findall(r"\d+", row) for row in read[1:]] == [[str(n), str(n * 11), "50"] for n in range(1, 13)], read
+    assert [re.findall(r"\d+", row) for row in read[1:]] == [re.findall(r"\d+", " ".join(row)) for row in table], read
 
 
 @pytest.mark.parametrize("quarters", [1, 2, 3])

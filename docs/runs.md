@@ -1228,11 +1228,12 @@ long file in pages of lines, including the text of a PDF, each page ending with 
 text in bounded chunks and refuses an image, PDF or Office file over 64 MB before handing it to its reader (item
 2512), and a PDF locked with a password, saying so (item 4455). A page of a PDF that has no text of its own, as every
 page of a scan, is read from its picture by macOS on this Mac (item 4461). The picture stays here; its words go to the
-model as any file's do: a line for each row, with a tab between what stands apart in it, so that an amount stays beside
-its words, from a page that went into the scanner askew, on its side or on its head too. They are headed by the page's
-number and by a warning that a letter may be wrong, and a page whose picture holds no words Dot could read is named. A
-page takes about half a second. A part of a long scan ends once it is full or after 25 seconds and names the line to go
-on from, and no page is read twice. An image goes to the model as an image, an iPhone's HEIC photo too, which macOS
+model as any file's do: a line for each row, with a tab between what stands apart in it, as an amount does from its
+words, from a page that went into the scanner askew, on its side or on its head too. They are headed by the page's
+number and by a warning that a letter may be wrong and, where a row holds what stands apart, that the row may be. A page
+whose picture holds no words Dot could read is named, and one that could not be read this time is tried again the next.
+A page takes about half a second. A part of a long scan ends once it is full or after 25 seconds and names the line to
+go on from, and no page is read twice. An image goes to the model as an image, an iPhone's HEIC photo too, which macOS
 draws first (item 556).
 A command may carry a few words of what it does in your language (`title`, item 4000): the phone's steps show them in its
 place; what is weighed, and what a card asks you about, is the command.

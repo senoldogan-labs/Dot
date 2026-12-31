@@ -28,6 +28,7 @@ from dotagent.agent.held_secrets import all_held_values
 from dotagent.core.errors import DesktopError, InvalidValueError, ToolExecutionError, ToolInputError
 from dotagent.core.held import held_folder, open_regular
 from dotagent.core.images import EncodedImage, encode_image
+from dotagent.core.logs import get_logger
 from dotagent.core.mac_pool import mac_pool
 from dotagent.core.photos import MACOS_IMAGE_SUFFIXES, drawn_by_macos
 from dotagent.core.text import bom_encoding, mask_held_at_cut, truncate_middle, truncate_middle_from_ends
@@ -64,6 +65,8 @@ from dotagent.tools.third_party import holds_third_party, lists_third_party, mat
 from dotagent.tools.write_turn import WriteStopped, WriteTurn, in_write_turn
 from dotagent.undo.journal import JournalTarget, note_change, run_journal
 from dotagent.web.pdf import PdfDocumentLike, PdfPageLike
+
+_log = get_logger("dotagent.tools.files")
 
 _IMAGE_SUFFIXES: frozenset[str] = frozenset(
     {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".heic", ".heif"}
@@ -201,13 +204,15 @@ _BREAK_ENDS: str = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 @dataclass(frozen=True)
 class _PdfKept:
-    """The texts of a PDF's first ``read`` of ``pages`` pages, those that have any, with their lines and bytes."""
+    """The texts of a PDF's first ``read`` of ``pages`` pages, those that have any, with their lines and bytes, and
+    whether a later read would find them the same: a picture that could not be read may be the next time."""
 
     pages: int
     read: int
     texts: tuple[str, ...]
     lines: int
     size: int
+    lasting: bool
 
 
 _PDF_KEPT: OrderedDict[tuple[str, int, int, int], _PdfKept] = OrderedDict()
@@ -242,7 +247,8 @@ def _pdf_part(handle: BinaryIO, path: Path, offset: int, limit: int, budget: int
             if document.isLocked():
                 raise ToolExecutionError("the PDF is password protected", {"path": str(path)})
             kept = _pdf_read_on(document, kept, offset, want, budget)
-        _keep_pdf(key, kept)
+        if kept.lasting:
+            _keep_pdf(key, kept)
     return "\n".join(kept.texts), kept.read >= kept.pages
 
 
@@ -253,6 +259,7 @@ def _pdf_read_on(document: PdfDocumentLike, kept: _PdfKept | None, offset: int, 
     texts: list[str] = [] if kept is None else list(kept.texts)
     read, lines, size = (0, 0, 0) if kept is None else (kept.read, kept.lines, kept.size)
     pages: int = document.pageCount()
+    lasting: bool = True
     in_hand: int = sum(len(line) for line in islice(_extracted_lines("\n".join(texts)), offset - 1, None))
     until: float = time.monotonic() + _PICTURES_S
     while lines < want and read < pages:
@@ -261,7 +268,8 @@ def _pdf_read_on(document: PdfDocumentLike, kept: _PdfKept | None, offset: int, 
         if page is not None and not text.strip():
             if in_hand >= budget or time.monotonic() > until:
                 break
-            text = _picture_text(page, read + 1)
+            text, known = _picture_text(page, read + 1)
+            lasting = lasting and known
         elif text and texts and texts[-1].startswith(_FROM_PICTURE):
             text = f"{_OWN_TEXT}{read + 1}]\n{text}"
         read += 1
@@ -273,24 +281,27 @@ def _pdf_read_on(document: PdfDocumentLike, kept: _PdfKept | None, offset: int, 
         lines += len(_EXTRACTED_BREAK.findall(text)) + (0 if text[-1] in _BREAK_ENDS else 1)
         texts.append(text)
         size += len(text.encode()) + 1
-    return _PdfKept(pages, read, tuple(texts), lines, size)
+    return _PdfKept(pages, read, tuple(texts), lines, size, lasting)
 
 
-def _picture_text(page: PdfPageLike, number: int) -> str:
-    """What stands on the picture of ``page``, headed by its ``number`` and by what that means for its letters; "" for
-    a page with nothing drawn on it."""
+def _picture_text(page: PdfPageLike, number: int) -> tuple[str, bool]:
+    """What stands on the picture of ``page``, headed by its ``number`` and by what may be wrong in it, "" for a page
+    with nothing drawn on it; and whether it is known now: Vision may read the next time what it failed to read."""
     # Core Graphics and Vision are macOS's: loaded when a page is a picture, as PDFKit is (item 1270).
     from dotagent.previews.scans import page_words
 
     try:
         words: str | None = page_words(page.pageRef())
     except (DesktopError, InvalidValueError) as error:
-        return f"[page {number} is a picture this Mac could not read: {error.message}]"
+        _log.warning("pdf_page_unread", page=number, error=str(error))
+        unread: str = f"[page {number} is a picture this Mac could not read: {error.message}]"
+        return unread, isinstance(error, InvalidValueError)
     if words is None:
-        return ""
+        return "", True
     if not words:
-        return f"[page {number} is a picture with no words this Mac could read]"
-    return f"{_FROM_PICTURE}{number}: a letter may be wrong]\n{words}"
+        return f"[page {number} is a picture with no words this Mac could read]", True
+    rows: str = ", and so may what shares a row" if "\t" in words else ""
+    return f"{_FROM_PICTURE}{number}: a letter may be wrong{rows}]\n{words}", True
 
 
 def _picture_begun_before(text: str, offset: int) -> str:
