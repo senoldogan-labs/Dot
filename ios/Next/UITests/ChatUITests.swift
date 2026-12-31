@@ -166,7 +166,7 @@ final class ChatUITests: XCTestCase {
     /// 2577 had it open on the message that was at the top). The app is sent to the background and launched again into the
     /// same chat: its last row stands over the composer, rows are drawn, and the way down is not offered.
     @MainActor
-    func testAChatLeftScrolledUpOpensAgainAtItsNewestMessage() {
+    func testAChatLeftScrolledUpOpensAgainAtItsNewestMessage() throws {
         expectChatFreezeBelowIOS27()
         let app: XCUIApplication = XCUIApplication()
         app.launchArguments = ["-DotNextScene", "n2-long", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + stepsShipped.flatMap { [$0.0, $0.1] }
@@ -185,10 +185,15 @@ final class ChatUITests: XCTestCase {
         sleep(2)
         let field: XCUIElement = app.descendants(matching: .any).matching(identifier: "composer.field").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the composer")
-        let bottom: CGFloat = min(field.frame.minY, transcript.frame.maxY)
-        let texts: [XCUIElement] = transcript.staticTexts.allElementsBoundByIndex.filter(\.exists)
-        let shown: Int = texts.filter { $0.frame.maxY > transcript.frame.minY && $0.frame.minY < bottom && $0.frame.height > 1 }.count
-        let lowest: CGFloat = texts.map(\.frame.maxY).max() ?? 0
+        // One picture of the whole tree: asked one by one, where the chat's 328 texts stand took ten minutes.
+        let tree: any XCUIElementSnapshot = try transcript.snapshot()
+        let (top, bottom): (CGFloat, CGFloat) = (tree.frame.minY, min(field.frame.minY, tree.frame.maxY))
+        func texts(in part: any XCUIElementSnapshot) -> [CGRect] {
+            (part.elementType == .staticText ? [part.frame] : []) + part.children.flatMap(texts)
+        }
+        let rows: [CGRect] = texts(in: tree)
+        let shown: Int = rows.filter { $0.maxY > top && $0.minY < bottom && $0.height > 1 }.count
+        let lowest: CGFloat = rows.map(\.maxY).max() ?? 0
         XCTAssertGreaterThanOrEqual(shown, 2, "the transcript is drawn, not blank")
         XCTAssertLessThanOrEqual(lowest, bottom + 1, "no row drawn below the composer: the newest stands in sight")
         XCTAssertFalse(app.buttons["chat.scrollToBottom"].exists, "at the newest message, the way down is not offered")
