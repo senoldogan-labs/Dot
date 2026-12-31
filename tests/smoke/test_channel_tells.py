@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from channel_stand_ins import PROVIDER, FakeMacos, Osascript, Replies, finish, own_places
+from channel_stand_ins import PROVIDER, FakeMacos, Osascript, Replies, finish, let_go, own_places
 from messages_db import URL_BALLOON, MessagesDb
 
 from dotagent.agent.manager import RunManager
@@ -91,6 +91,13 @@ async def manager(runtime: Runtime) -> AsyncIterator[RunManager]:
         yield built
     finally:
         await built.shutdown()
+
+
+@pytest_asyncio.fixture(autouse=True, loop_scope="module")
+async def _at_rest(manager: RunManager) -> AsyncIterator[None]:
+    """The tests share a chat: the run of one is let go before the next one's message comes (:func:`let_go`)."""
+    yield
+    await let_go(manager)
 
 
 class World:

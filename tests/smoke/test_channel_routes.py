@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from channel_stand_ins import PROVIDER, FakeMacos, Osascript, Replies, finish, own_places, stop_file
+from channel_stand_ins import PROVIDER, FakeMacos, Osascript, Replies, finish, let_go, own_places, stop_file
 from messages_db import URL_BALLOON, MessagesDb
 from picture_files import HEADS
 
@@ -78,6 +78,13 @@ async def manager(runtime: Runtime) -> AsyncIterator[RunManager]:
         yield built
     finally:
         await built.shutdown()
+
+
+@pytest_asyncio.fixture(autouse=True, loop_scope="module")
+async def _at_rest(manager: RunManager) -> AsyncIterator[None]:
+    """The tests share a chat: the run of one is let go before the next one's message comes (:func:`let_go`)."""
+    yield
+    await let_go(manager)
 
 
 @pytest.fixture(scope="module")
@@ -355,7 +362,7 @@ async def test_a_question_macos_has_not_had_answered_stays_asked_and_the_page_do
 
 
 async def test_an_answer_that_could_not_go_leaves_the_channel_saying_what_it_needs_until_one_does(
-    world: World, replies: Replies
+    world: World, replies: Replies, manager: RunManager
 ) -> None:
     replies.clear()
     own: int = world.messages.chat(PHONE)
@@ -372,6 +379,7 @@ async def test_an_answer_that_could_not_go_leaves_the_channel_saying_what_it_nee
     error: JsonObject = _part(_seen(await world.get("/api/channels")), "error")
     assert "Not authorized to send Apple events" in str(error["message"]) and isinstance(error["at"], float)
     world.osascript.error = None
+    await let_go(manager)
     replies.push(finish("This one goes."))
     sent_before: int = len(world.osascript.sent)
     world.messages.message(own, "and now it is allowed", at=time.time())

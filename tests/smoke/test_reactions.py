@@ -305,10 +305,11 @@ async def test_a_reaction_that_comes_as_the_run_ends_is_done_as_after_the_run(lo
         assert follow.goal == THUMB_DOWN.replace("answer", "message")
         assert (await session.ended(follow.id)).status == "done"
         added: list[EventRecord] = await session.heard(run.id, REACTION_ADDED_EVENT, 2)
-        assert [(event.data["effect"], event.data["follow_up_run_id"]) for event in added] == [
-            ("told", None),
-            ("follow_up", follow.id),
-        ]
+        told, came_to = [(event.data["effect"], event.data["follow_up_run_id"]) for event in added]
+        assert told == ("told", None)
+        # The run's end is stored a moment before the manager lets go of the run: the follow-up starts at once, or from
+        # the chat's queue when the press is settled in that moment (item 4452).
+        assert came_to in (("follow_up", follow.id), ("queued", None))
         standing: list[ReactionRecord] = await session.runtime.store.message_reactions(run.id, "step-1")
         assert [(record.reaction, record.follow_up_run_id) for record in standing] == [("wrong", follow.id)]
 

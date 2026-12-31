@@ -8,6 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotagent.agent.manager import RunManager
 from dotagent.channels.imessage import PICTURE_SCRIPT
 from dotagent.channels.service import Macos
 from dotagent.connections.mac import AutomationState
@@ -170,3 +171,12 @@ class FakeMacos(Macos):
 
     def program(self) -> str | None:
         return self.name
+
+
+async def let_go(manager: RunManager) -> None:
+    """Wait until the manager holds no run. A run's end is stored and its answer sent a moment before the manager lets
+    go of it, and a message that comes in that moment waits in the chat's queue behind it (item 4452)."""
+    while held := manager.active_run_ids():
+        for run_id in held:
+            await manager.wait(run_id)
+        await manager.finish_ended()  # starts the run of a message that waited
