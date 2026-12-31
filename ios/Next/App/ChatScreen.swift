@@ -22,6 +22,13 @@ final class RenderMeter {
     }
 }
 
+extension ScrollGeometry {
+    /// How many points of the content are still below what the bars leave in sight, 0 at the end. Read from the rect in
+    /// sight: on iOS 27 `containerSize` leaves out what the bars cover, and a chat measured with it never stood at its end
+    /// (item 4466).
+    var distanceFromEnd: Double { Double(contentSize.height + contentInsets.bottom - visibleRect.maxY) }
+}
+
 /// What the transcript's scroll says to the follow (item 2110): whether it is at its end, and where it stands, in whole points.
 struct ScrollFacts: Equatable {
     let atEnd: Bool
@@ -1126,7 +1133,7 @@ struct ChatScreen: View {
             // last change may be older than the chat, and a stale "at the end" would make the owner's first scroll start the
             // follow.
             let geometry: ScrollGeometry = context.geometry
-            atEnd = isAtEnd(distanceFromEnd: Double(geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height))
+            atEnd = isAtEnd(distanceFromEnd: geometry.distanceFromEnd)
             follow(moved: 0)
         }
         // Follow new words only while the owner is at the end (plan §13 S5, item 1848): their own move up stops it at once,
@@ -1134,7 +1141,7 @@ struct ChatScreen: View {
         // offset is read in whole points, so words that only grow the content call nothing here.
         .onScrollGeometryChange(for: ScrollFacts.self) { geometry in
             ScrollFacts(
-                atEnd: isAtEnd(distanceFromEnd: Double(geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height)),
+                atEnd: isAtEnd(distanceFromEnd: geometry.distanceFromEnd),
                 offset: Int(geometry.contentOffset.y.rounded()))
         } action: { before, now in
             atEnd = now.atEnd
@@ -2638,7 +2645,7 @@ private struct EndHoldFollow: ViewModifier {
             .onScrollGeometryChange(for: HeightFacts.self) { geometry in
                 HeightFacts(
                     height: Int(geometry.contentSize.height.rounded()), inset: Int(geometry.contentInsets.bottom.rounded()),
-                    atEnd: isAtEnd(distanceFromEnd: Double(geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height)))
+                    atEnd: isAtEnd(distanceFromEnd: geometry.distanceFromEnd))
             } action: { before, now in
                 if now.atEnd, hold.reaching { hold.reached() }
                 if keepsEndOverGrownInset(before: before, now: now, pinned: pinned, ownerScrolls: ownerScrolls) {
