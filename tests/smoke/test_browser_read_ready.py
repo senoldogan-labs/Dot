@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from playwright.async_api import BrowserContext
 
 from dotagent.browser.session import BrowserSession, PageReady, RenderedDocument, no_runs_at_work
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
@@ -65,6 +66,20 @@ async def browser(config: BrowserConfig, tmp_path_factory: pytest.TempPathFactor
     )
     yield session
     await session.aclose()
+
+
+async def test_the_read_that_starts_chrome_leaves_no_blank_tab_behind(browser: BrowserSession, site: str) -> None:
+    """Item 4446: the read opened a tab of its own beside the blank one Chrome starts with, and closed only its own: the
+    blank one stood in Dot's window until Chrome was closed for being idle."""
+    page: RenderedDocument = await browser.read_page(f"{site}/empty", public_only=False)
+    assert "nothing here" in page.html
+    context: BrowserContext | None = browser._context
+    assert context is not None and [tab.url for tab in context.pages] == []
+    # Chrome goes on without a tab: the next read and a chat's first page open.
+    assert "nothing here" in (await browser.read_page(f"{site}/empty", public_only=False)).html
+    await browser.open_url("thr_after_the_read", f"{site}/empty", True)
+    assert [tab.url for tab in context.pages] == [f"{site}/empty"]
+    await browser.release_thread("thr_after_the_read")
 
 
 async def test_a_read_that_waits_gets_what_the_page_draws_late_and_a_plain_read_does_not(
