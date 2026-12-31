@@ -10,8 +10,8 @@ final class AccessibilityAuditUITests: XCTestCase {
     /// One kind at a time: the audit of all kinds at once does not end within the system's own limit on a full chat.
     private static let kinds: [XCUIAccessibilityAuditType] = [.hitRegion, .sufficientElementDescription, .trait, .contrast, .textClipped, .dynamicType]
     private static let tapped: Set<XCUIElement.ElementType> = [.button, .link, .switch, .textField, .secureTextField, .textView, .cell]
-    /// Only these title leaves are one line by design; the chat's wrapped accessibility-size title is not one.
-    private static let oneLineTitles: Set<String> = ["home.botRowTitle", "home.teamRowTitle", "chats.oneLineTitle"]
+    /// Only these leaves are one line by design; what they become at the accessibility sizes, wrapped, is not one.
+    private static let oneLineTitles: Set<String> = ["home.botRowTitle", "home.teamRowTitle", "chats.oneLineTitle", "home.branchTitle", "helper.oneLine"]
     /// Appearance's small look preview caps its title at AX1 and offers the full name on long press. The system's bar holds
     /// the size of a title in it: the title of Settings, bare in a bar, has this finding and alone on a page none (run
     /// 51872561739).
@@ -106,6 +106,9 @@ final class AccessibilityAuditUITests: XCTestCase {
         }
         XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .staticText, identifier: ""))
         XCTAssertTrue(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: "chats.wrappedTitle"))
+        for wrapped in ["helper.wrappedLine", "home.branchWrappedTitle", "home.branchState"] {
+            XCTAssertTrue(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: wrapped))
+        }
 
         let lower = Self.isLowerBot
         let home: Fixture = ("n2-home-waiting", "tr", false)

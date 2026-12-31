@@ -484,7 +484,8 @@ you first, then those at work, those that wait for something in the background a
 most but for those that wait on you, which all stand, each with its owner's small face, its title and its state, a tap
 away. The row above them opens the main chat. When that is the only live chat the row shows its state, unless it
 waits on you, or works beside other chats: it is then a branch too, so that you see which one works (item 4414). A chat
-that waits on you always has a branch, which VoiceOver reads with what it wants.
+that waits on you always has a branch, which VoiceOver reads with what it wants. At the accessibility text sizes a
+branch shows its whole title (item 4453).
 
 Hold a branch to get the same menu as in **Chats** (item 4390). **Select** opens that bot's or group's list with
 the chat checked. **N more chats** unfolds the other conversations under the same row, even when none is live.
