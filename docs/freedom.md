@@ -217,6 +217,13 @@ or free run deny something it allowed is a regression too.
   the page's own handler then makes on a paying control is stopped in Safari; in Dot's Chrome it is stopped unless the
   control that was clicked reads as paying itself, whose one press more passes (*A page script presses no control that
   pays* in [Safety](safety.md#safety)).
+- A question that an MCP server asks in the middle of a call is declined in every mode when it names an amount of money
+  (item 4465, `_names_money` in `mcp/elicitation.py`): the gate knows a payment by the name of the tool, and a server
+  that named the price only there got Dot's own yes to it. Dot cannot tell whose money an amount is, so a question about
+  a record ("Delete invoice 12 of 40 EUR?") is declined too: the call does not go through, and the run gives the owner
+  the question. It is the owner's yes of 2026-12-31 in the lead's chat: told that yolo and free runs then lose such a
+  call, they answered "Önerilerini kabul ediyorum evet" ("I accept your recommendations, yes"; the recommendation was
+  to take the rule).
 - JavaScript put into a browser's page by Apple events is refused in every mode (item 4051, `page_script`,
   `page_script_guard` in `policy/engine.py`): Safari's `do JavaScript`, Chrome's `execute … javascript` and their
   JXA spellings, by the verb and not by the application's name. In another browser no guard of Dot's stops a
