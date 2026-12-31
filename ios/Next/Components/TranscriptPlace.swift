@@ -77,6 +77,11 @@ final class TranscriptPlace {
             stands.removeAll(keepingCapacity: true)
             ways = []
         }
+        // A scroll of the scroll view's own, to the top as the status bar is tapped, goes on over rows that change: a move ends it.
+        if scroll.isScrollAnimating {
+            if grown != 0 { join = .none }
+            return
+        }
         let place: CGFloat
         if endIsHeld {
             // The end's anchor follows a change by itself, but not each of two in one pass, nor one with the room under the rows.

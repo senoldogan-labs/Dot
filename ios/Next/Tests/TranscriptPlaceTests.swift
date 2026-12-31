@@ -301,6 +301,21 @@ final class TranscriptPlaceTests: XCTestCase {
         }
     }
 
+    private final class Animating: UIScrollView { override var isScrollAnimating: Bool { true } }
+
+    /// A tap on the status bar takes the chat to its top, over rows that are measured as it passes them. The page moved for one of
+    /// them ends that scroll: from the end the first one kept it where it was.
+    func testAScrollOfTheScrollViewsOwnGoesOn() {
+        for (endIsHeld, start): (Bool, CGFloat) in [(true, 5_200), (false, 3_600)] {
+            let (scroll, place) = laidOut([("a", 3_000), ("b", 3_000)], in: Animating(), endIsHeld: endIsHeld) { _ in start }
+            scroll.contentOffset.y = start - 4
+            place.pageWent(-4)
+            stand([("a", 5_000), ("b", 3_000)], in: scroll, place)
+            place.laidOut(in: scroll, from: start - 4, endIsHeld: endIsHeld)
+            XCTAssertEqual(scroll.contentOffset.y, start - 4, accuracy: 1, "the end is held: \(endIsHeld)")
+        }
+    }
+
     /// Nor should it ever follow older rows that join.
     func testAJoinTheScrollViewKeptIsNotMovedAgain() {
         let (scroll, place) = laidOut([("a", 700), ("b", 2_000)], in: Gliding(), endIsHeld: false) { _ in 605 }
