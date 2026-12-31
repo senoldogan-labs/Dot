@@ -6,8 +6,11 @@ two files, 574 MB, are fetched once by the daemon (:func:`keep_own_model`) from 
 their size and SHA-256 are the pinned ones, and lie in ``models/`` of Dot's home, which a run may not change
 (``runtime._dot_paths``). Nothing of the owner's is sent for it. Until they are there notes are found by their words.
 
-:class:`OwnEmbedder` asks a process of its own (:mod:`dotagent.memory.model_worker`), started with the first text and
-ended once nobody asked for :data:`IDLE_S`: the model holds more than a gigabyte while it is loaded.
+:class:`OwnEmbedder` asks a process of its own. The daemon makes a packed copy of the model once
+(:func:`keep_packed_copy`, item 4441), and a process on it (:mod:`dotagent.memory.packed_model`) holds some sixty
+megabytes, so it stays and no message waits for the model to load. Without a copy the process reads the pinned file
+(:mod:`dotagent.memory.model_worker`), holds half a gigabyte and more, and is ended once nobody asked for
+:data:`IDLE_S`.
 """
 
 import array
@@ -15,13 +18,18 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import ctypes
+import functools
 import hashlib
 import json
 import os
 import platform
+import re
+import shutil
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Sequence
+from importlib.metadata import version
 from pathlib import Path
 from typing import IO
 
@@ -29,6 +37,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from dotagent.core.errors import (
+    DotError,
     EmbedderNotReadyError,
     ProviderError,
     ProviderProtocolError,
@@ -38,6 +47,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import models_dir
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.memory.ranking import Vector, unit_vector
+from dotagent.store.space import ensure_space
 
 log = get_logger(__name__)
 
@@ -78,13 +88,18 @@ BATCH: int = 4
 # The process reads the owner's notes, so it reaches no network: the model's runtime reports its use to its maker unless
 # it is told not to.
 _NO_NETWORK: tuple[str, ...] = ("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)")
-_ENVIRONMENT: dict[str, str] = {"PATH": "/usr/bin:/bin", "ORT_DISABLE_TELEMETRY": "1"}
+# macOS keeps the large blocks a process gives back for its next ones, 270 MB after four long texts, unless it is told
+# that the process is to stay small.
+_ENVIRONMENT: dict[str, str] = {"PATH": "/usr/bin:/bin", "ORT_DISABLE_TELEMETRY": "1", "MallocSpaceEfficient": "1"}
 _COMPLAINT_LINES: int = 3
 _COMPLAINT_CHARS: int = 300
 _LINE_BYTES: int = 4 * 1024 * 1024
 _FETCH_TIMEOUT: httpx.Timeout = httpx.Timeout(60.0, connect=15.0)
 _PIECE_BYTES: int = 1024 * 1024
 RETRY_AFTER_S: float = 3600.0
+_PACKED: str = "bge-m3-packed-"
+_PACKED_BYTES: int = 872_200_000
+_PACKING_S: float = 300.0
 
 
 def runs_here() -> bool:
@@ -180,6 +195,77 @@ async def keep_own_model(
     return False
 
 
+@functools.cache
+def _processor() -> str:
+    """The processor the weights are laid out for, "Apple M4"; only its kind where macOS does not say."""
+    name: ctypes.Array[ctypes.c_char] = ctypes.create_string_buffer(64)
+    if sys.platform == "darwin":
+        size: ctypes.c_size_t = ctypes.c_size_t(len(name))
+        ctypes.CDLL(None).sysctlbyname(b"machdep.cpu.brand_string", name, ctypes.byref(size), None, ctypes.c_size_t(0))
+    return name.value.decode() or platform.machine()
+
+
+def packed_copy(folder: Path) -> Path:
+    """Where the packed copy of the model in ``folder`` lies (item 4441). Its name says what it was made of and for, the
+    pinned file, the runtime's version and the processor, so that no other is taken for it."""
+    made_for: str = f"{WEIGHTS.sha256[:12]}-{version('onnxruntime')}-{_processor()}"
+    return folder / f"{_PACKED}{re.sub('[^a-z0-9.]+', '-', made_for.lower())}"
+
+
+def _drop_other_copies(folder: Path, copy: Path) -> None:
+    """Remove what was packed for another runtime, processor or model, and what a making that was cut off left."""
+    for other in folder.glob(f"{_PACKED}*"):
+        if other != copy:
+            shutil.rmtree(other)
+
+
+async def _pack(folder: Path, copy: Path) -> None:
+    """Make ``copy`` in a folder of its own, which gets its name once a process has written, proven and ended."""
+    with tempfile.TemporaryDirectory(dir=folder, prefix=f"{copy.name}-part-", ignore_cleanup_errors=True) as part:
+        process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
+            *_NO_NETWORK,
+            # A few seconds of work, beside whatever the Mac does now.
+            "/usr/bin/nice",
+            *(sys.executable, "-I", "-m", "dotagent.memory.packed_model", "make"),
+            *(str(folder / WEIGHTS.name), str(folder / VOCABULARY.name), part),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+            cwd="/",
+            env=_ENVIRONMENT,
+        )
+        try:
+            _, said = await asyncio.wait_for(process.communicate(), _PACKING_S)
+        finally:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+        if process.returncode != 0:
+            why: str = said.decode("utf-8", errors="replace").strip()[-_COMPLAINT_CHARS:]
+            raise ProviderProtocolError(f"its process ended with {process.returncode}: {why}", {})
+        await asyncio.to_thread(Path(part).rename, copy)
+
+
+async def keep_packed_copy(folder: Path, floor: int) -> bool:
+    """Make the packed copy of the model in ``folder`` unless it is there (item 4441), and drop any other. Whether it
+    is there now: it is not made where that would leave the disk less than ``floor`` bytes, and a failure is logged. The
+    pinned file then answers alone, and the daemon's next start tries again."""
+    if not await asyncio.to_thread(files_ready, folder):
+        return False
+    try:
+        copy: Path = await asyncio.to_thread(packed_copy, folder)
+        await asyncio.to_thread(_drop_other_copies, folder, copy)
+        if await asyncio.to_thread(copy.is_dir):
+            return True
+        await asyncio.to_thread(ensure_space, folder, _PACKED_BYTES, floor, "the packed copy of the memory's model")
+        await _pack(folder, copy)
+    except (DotError, OSError, TimeoutError) as error:
+        log.warning("memory_model_not_packed", error_type=type(error).__name__, error=str(error))
+        return False
+    log.info("memory_model_packed", copy=copy.name)
+    return True
+
+
 class _Answer(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: int
@@ -204,11 +290,15 @@ def _rows(answer: _Answer, expected: int, context: JsonObject) -> list[Vector]:
 
 
 class OwnEmbedder:
-    """The memory's own model behind a process that lives only while it is asked."""
+    """The memory's own model behind a process: one on the packed copy stays, one on the pinned file lives only while it
+    is asked."""
 
     def __init__(self, folder: Path) -> None:
         self._folder: Path = folder
         self._process: asyncio.subprocess.Process | None = None
+        # Whether the process answers from the packed copy, and whether the last one on it failed a text.
+        self._packed: bool = False
+        self._copy_failed: bool = False
         self._asking: asyncio.Lock = asyncio.Lock()
         self._asked: int = 0
         self._starting: asyncio.Task[None] | None = None
@@ -228,7 +318,16 @@ class OwnEmbedder:
             raise EmbedderNotReadyError("the memory's model is not on this Mac yet", {"model": OWN_MODEL})
         vectors: list[Vector] = []
         for at in range(0, len(texts), BATCH):
-            vectors.extend(await self._ask(list(texts[at : at + BATCH])))
+            batch: list[str] = list(texts[at : at + BATCH])
+            try:
+                vectors.extend(await self._ask(batch))
+            except ProviderTransportError as error:
+                if not self._packed:
+                    raise
+                # What is wrong with the copy fails no lookup: a process on the pinned file answers, until it rests.
+                log.warning("memory_model_copy_failed", error=error.message)
+                self._copy_failed = True
+                vectors.extend(await self._ask(batch))
         return vectors
 
     async def _ask(self, texts: list[str]) -> list[Vector]:
@@ -291,13 +390,19 @@ class OwnEmbedder:
     async def _start(self) -> None:
         await asyncio.to_thread(self._last_words)
         self._complaints = await asyncio.to_thread(tempfile.TemporaryFile)
+        copy: Path = await asyncio.to_thread(packed_copy, self._folder)
+        self._packed = not self._copy_failed and await asyncio.to_thread(copy.is_dir)
+        self._copy_failed = False
         self._process = await asyncio.create_subprocess_exec(
             *_NO_NETWORK,
             sys.executable,
             "-I",
             "-m",
-            "dotagent.memory.model_worker",
-            str(self._folder / WEIGHTS.name),
+            *(
+                ("dotagent.memory.packed_model", "answer", str(copy))
+                if self._packed
+                else ("dotagent.memory.model_worker", str(self._folder / WEIGHTS.name))
+            ),
             str(self._folder / VOCABULARY.name),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
@@ -317,9 +422,12 @@ class OwnEmbedder:
         self._resting = asyncio.get_running_loop().call_later(IDLE_S, self._rest)
 
     def _rest(self) -> None:
-        """End the idle process by ending its input; one that is being asked again is left alone."""
+        """End the idle process by ending its input; one that is being asked again is left alone, and one on the packed
+        copy, which holds little."""
         self._resting = None
-        if self._process is not None and self._process.stdin is not None and not self._asking.locked():
+        if self._packed or self._asking.locked():
+            return
+        if self._process is not None and self._process.stdin is not None:
             self._process.stdin.close()
             self._process = None
 

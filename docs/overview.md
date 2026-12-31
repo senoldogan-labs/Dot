@@ -42,7 +42,8 @@ The screen is real, the chat is made up.
     once.
   - an API key for OpenAI, OpenCode Go, Anthropic or OpenRouter
   - [OpenCode](https://opencode.ai), for Zen's free models (no key)
-- Nothing for the memory: Dot fetches the model that finds notes by meaning itself (`bge-m3`, 574 MB, once; item 4420).
+- Nothing for the memory: Dot fetches the model that finds notes by meaning itself (`bge-m3`, 574 MB, once; item 4420)
+  and keeps a packed copy of it, 872 MB, that answers at once (item 4441).
   A Mac with an Intel processor cannot run it: there Ollama's `bge-m3` is asked (Ollama running, and
   `ollama pull bge-m3`), or the notes are found by their words alone.
 

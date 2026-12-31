@@ -4,7 +4,8 @@
 vocabulary, then answers each line of its standard input with one of its standard output, both JSON: ``{"id": 1,
 "texts": [...]}`` with ``{"id": 1, "width": 1024, "vectors": "<base64 of 32-bit floats, row after row>"}``, or with
 ``{"id": 1, "error": "..."}``. It ends when its input does. It is a process of its own (:mod:`dotagent.memory.own_model`
-starts and ends it) because the model holds more than a gigabyte of memory, which only a process that ends gives back.
+starts and ends it) because the model holds half a gigabyte of memory and more, which only a process that ends gives
+back. From a packed copy of the model :mod:`dotagent.memory.packed_model` answers in its place (item 4441).
 """
 
 import base64
@@ -12,6 +13,7 @@ import json
 import sys
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -33,15 +35,14 @@ class Model(Protocol):
     def run(self, wanted: Sequence[str], given: Mapping[str, NDArray[np.int64]]) -> list[NDArray[np.float32]]: ...
 
 
-def _model(path: str) -> Model:
-    options = onnxruntime.SessionOptions()
+def open_model(path: Path, options: onnxruntime.SessionOptions) -> Model:
     options.intra_op_num_threads = _THREADS
-    model: Model = onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
+    model: Model = onnxruntime.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
     return model
 
 
-def _vocabulary(path: str) -> Vocabulary:
-    vocabulary: Vocabulary = sentencepiece.SentencePieceProcessor(model_file=path)
+def open_vocabulary(path: Path) -> Vocabulary:
+    vocabulary: Vocabulary = sentencepiece.SentencePieceProcessor(model_file=str(path))
     return vocabulary
 
 
@@ -71,14 +72,20 @@ def answer(model: Model, vocabulary: Vocabulary, line: str) -> dict[str, object]
     return {"id": asked["id"], "width": vectors.shape[1], "vectors": base64.b64encode(vectors.tobytes()).decode()}
 
 
-def main(model_path: str, vocabulary_path: str) -> None:
-    with ThreadPoolExecutor(2) as pool:
-        loading, reading = pool.submit(_model, model_path), pool.submit(_vocabulary, vocabulary_path)
-        model, vocabulary = loading.result(), reading.result()
+def serve(model: Model, vocabulary: Vocabulary) -> None:
+    """Answer the lines of the standard input until it ends."""
     for line in sys.stdin:
         sys.stdout.write(json.dumps(answer(model, vocabulary, line)) + "\n")
         sys.stdout.flush()
 
 
+def main(model_path: Path, vocabulary_path: Path) -> None:
+    with ThreadPoolExecutor(2) as pool:
+        loading = pool.submit(open_model, model_path, onnxruntime.SessionOptions())
+        reading = pool.submit(open_vocabulary, vocabulary_path)
+        model, vocabulary = loading.result(), reading.result()
+    serve(model, vocabulary)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(Path(sys.argv[1]), Path(sys.argv[2]))

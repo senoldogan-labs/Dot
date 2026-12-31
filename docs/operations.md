@@ -84,7 +84,7 @@ What happens to each path in Dot's home:
 | `meetings-profile/` | kept | the retired meetings feature may have left a signed-in profile; Dot no longer opens it |
 | `plugins/`, `plugins-data/`, `claude_code/`, `opencode/`, `voice/`, `updates/`, `bin/`, `runtime/`, `Dot.app`, `.dot-app-build`, `prompt/` | kept | installed plugins, Dot's own programs and caches of them, and the owner's prompt words |
 | `prices.json`, `watchdog.json`, `backups/`, `backups-*/` | kept | the price list, the watchdog's record and every earlier copy of the database |
-| `models/` | kept | the model that finds notes by meaning (item 4420): 574 MB, and nothing of yours |
+| `models/` | kept | the model that finds notes by meaning (item 4420), 574 MB, and its packed copy (item 4441), 872 MB: nothing of yours |
 | `skills/` except `skills/learned-*` | kept | the owner's own skills; the learned ones are reset |
 | `hooks.json`, `hooks.json.lock` | kept | the file the removed webhook routines left (item 3260; nothing reads it, and only the owner deletes it, since it holds their secrets) |
 | `looks/`, `themes/`, `vapid-key.pem` | kept | leftovers from the removed web interface: its appearance files and web push key; the iPhone uses none of them |

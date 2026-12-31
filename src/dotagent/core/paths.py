@@ -226,7 +226,8 @@ def checks_dir() -> Path:
 
 
 def models_dir() -> Path:
-    """Where Dot keeps the model that finds the notes by meaning (item 4420): 574 MB, fetched once."""
+    """Where Dot keeps the model that finds the notes by meaning (item 4420): 574 MB, fetched once, and the packed copy
+    of it that it answers from (item 4441), made on this Mac."""
     return dot_home() / "models"
 
 

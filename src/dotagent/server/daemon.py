@@ -28,7 +28,7 @@ from dotagent.browser import kept
 from dotagent.browser.ready_copy import keep_copy_ready
 from dotagent.channels.service import Channels
 from dotagent.config import ApnsConfig, AppConfig
-from dotagent.core.errors import ConfigError, DotError, RunConflict
+from dotagent.core.errors import ConfigError, DotError, ProviderError, RunConflict
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import db_path, dot_home, models_dir, phones_path, pid_path, running_mark_path, token_path
 from dotagent.doctor import run_quick_checks
@@ -45,8 +45,8 @@ from dotagent.launchd import inspect_job, service_runs
 from dotagent.llm.price_list import keep_prices
 from dotagent.loop_watch import LoopWatch
 from dotagent.mcp.hub import rest_unused
-from dotagent.memory.embedder import embeds_with
-from dotagent.memory.own_model import keep_own_model
+from dotagent.memory.embedder import Embedder, embeds_with
+from dotagent.memory.own_model import keep_own_model, keep_packed_copy
 from dotagent.memory.watch import tell_not_fetched
 from dotagent.memory_watch import watch_memory
 from dotagent.notify.apns import ApnsSender, HttpTransport, apns_set, read_key
@@ -298,9 +298,15 @@ def _log_watch_end(watcher: asyncio.Task[None]) -> None:
 
 async def _find_by_meaning(runtime: Runtime, stopping: asyncio.Event) -> None:
     """Bring what finds notes and skills by meaning in place: the memory's own model, fetched once where Dot runs it
-    itself (item 4420), then the skills' embeddings (item 404), so that the first run finds them."""
-    if runtime.memory.embedder is not None and embeds_with(runtime.config.memory) == "builtin":
+    itself (item 4420) and loaded from its packed copy before a message needs it (item 4441), then the skills'
+    embeddings (item 404), so that the first run finds them."""
+    embedder: Embedder | None = runtime.memory.embedder
+    if embedder is not None and embeds_with(runtime.config.memory) == "builtin":
         await keep_own_model(models_dir(), stopping, partial(tell_not_fetched, runtime.bus))
+        if await keep_packed_copy(models_dir(), floor_bytes(runtime.config.store.min_free_gb)):
+            # The runtime's embedder logs a failure and tells the owner itself (WatchedEmbedder, item 1308).
+            with contextlib.suppress(ProviderError):
+                await embedder.embed(["ready"])
     await warm_help_vectors(runtime)
 
 

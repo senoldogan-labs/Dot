@@ -217,12 +217,19 @@ dotx memory reindex      # embed every note again, for example after changing [m
 - Dot runs the embedding model itself (item 4420, `[memory] embed_provider = "builtin"`), with nothing else installed.
   The daemon fetches `bge-m3` once from huggingface.co (two files, 574 MB, of one pinned revision) into `models/` of
   its home, uses a file only when its SHA-256 is the pinned one, and tries again every hour after a failure; until it
-  is there, notes and skills are found by their words. The model runs in a process of its own, `model_worker`, which
-  starts with the first text (some two seconds) and ends after five minutes without one, because it holds about a
-  gigabyte. That process reaches no network (`sandbox-exec`). Its vectors are those Ollama's `bge-m3` gives to within a hundredth or two, so notes embedded before stay
-  as they are. `embed_provider = "ollama"` asks the Ollama of this Mac as before; so does any other `embed_model`, and a
-  Mac with an Intel processor, which cannot run the model. `DOT_MEMORY_MODEL_URL` names another place to fetch it from,
-  and an empty one fetches nothing (the tests do so).
+  is there, notes and skills are found by their words. The model runs in a process of its own, which reaches no network
+  (`sandbox-exec`) and ends with the daemon. The daemon makes a packed copy of the model once (item 4441): some five
+  seconds of work in the background and 872 MB of the disk. The process that answers from it, `packed_model`, starts
+  with the daemon, holds about 60 MB and stays, so no message waits for the model to load. A copy is for one version of
+  the model's runtime and one processor: when either changes, the next start makes another from the fetched file and
+  removes the old one. Where there is no copy (none is made that would leave the disk less than `[store] min_free_gb`;
+  `memory_model_not_packed` in the log says why) or it is found damaged, the process reads the fetched file, as
+  `model_worker`: it starts with the first text (some two seconds), holds half a gigabyte and more, and ends after five
+  minutes without one. So does the one that answers for a copy that failed a text (`memory_model_copy_failed`). The
+  vectors are the same either way, and those Ollama's `bge-m3` gives to within a hundredth or two, so notes embedded
+  before stay as they are. `embed_provider = "ollama"` asks the Ollama of this Mac as before; so does any other
+  `embed_model`, and a Mac with an Intel processor, which cannot run the model. `DOT_MEMORY_MODEL_URL` names another
+  place to fetch it from, and an empty one fetches nothing (the tests do so).
 - `dotx setup` writes `[memory] embed_enabled = false` when Ollama embeds the notes, it sets up the models of another
   provider and the Ollama of this Mac does not serve the embedding model (item 558): `dotx doctor` then passes, and no run waits
   out an embedder that is not there. It says how to switch the embeddings on again.
