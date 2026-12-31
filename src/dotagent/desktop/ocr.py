@@ -4,14 +4,15 @@ A window that shows nothing to accessibility (a canvas, a game, an Electron app 
 and clicked: each line of text comes with its box in the picture's own pixels, which the caller turns into the
 coordinates ``desktop_act`` takes. Nothing leaves the Mac. Everything here blocks and runs on the session's worker
 thread; the picture it is given is the one the model is shown, with what the screenshot hides already blacked out, so
-nothing hidden there is read.
+nothing hidden there is read. :func:`read_lines` also reads the pages of a scan (item 4461), on the threads that read
+files.
 """
 
 import hashlib
+import math
 import threading
 from dataclasses import dataclass
 
-import Quartz
 from Foundation import NSData
 from PIL import Image
 
@@ -22,40 +23,55 @@ _log = get_logger("dotagent.desktop.ocr")
 
 # Lines Vision is less sure of than this are left out: on a screen they are mostly icons read as letters.
 _MIN_CONFIDENCE: float = 0.3
+# Held while the names of Quartz and Vision are imported: a screen and a scan may be read at once, and PyObjC resolves a
+# name safely in one thread alone (:mod:`dotagent.previews.pdfpages`).
+_IMPORTING: threading.Lock = threading.Lock()
 
 
 @dataclass(frozen=True, slots=True)
 class TextLine:
-    """One line of text Vision read, with its box in the picture's pixels (origin top left)."""
+    """One line of text Vision read, with its box in the picture's pixels (origin top left), and how many quarter turns
+    to the left it is from standing upright."""
 
     text: str
     x: float
     y: float
     width: float
     height: float
+    quarters: int
 
 
 def _cg_image(picture: Image.Image) -> object:
     """``picture`` as the image Vision reads, over a copy of its pixels in memory: 4 bytes each, the last one unused."""
+    with _IMPORTING:
+        from Quartz import (
+            CGColorSpaceCreateWithName,
+            CGDataProviderCreateWithCFData,
+            CGImageCreate,
+            kCGColorSpaceSRGB,
+            kCGImageAlphaNoneSkipLast,
+            kCGRenderingIntentPerceptual,
+        )
+
     width, height = picture.size
     pixels: bytes = picture.convert("RGB").tobytes("raw", "RGBX")
     # Owned, not autoreleased: the worker thread drains no pool, and every screenshot's pixels would stay (item 4431).
     data = NSData.alloc().initWithBytes_length_(pixels, len(pixels))
-    image = Quartz.CGImageCreate(
+    image = CGImageCreate(
         width,
         height,
         8,
         32,
         width * 4,
-        Quartz.CGColorSpaceCreateWithName(Quartz.kCGColorSpaceSRGB),
-        Quartz.kCGImageAlphaNoneSkipLast,
-        Quartz.CGDataProviderCreateWithCFData(data),
+        CGColorSpaceCreateWithName(kCGColorSpaceSRGB),
+        kCGImageAlphaNoneSkipLast,
+        CGDataProviderCreateWithCFData(data),
         None,
         True,
-        Quartz.kCGRenderingIntentPerceptual,
+        kCGRenderingIntentPerceptual,
     )
     if image is None:
-        raise DesktopError("the screenshot could not be handed to Vision", {"width": width, "height": height})
+        raise DesktopError("the picture could not be handed to Vision", {"width": width, "height": height})
     return image
 
 
@@ -63,20 +79,21 @@ def read_lines(picture: Image.Image, languages: tuple[str, ...] = ()) -> tuple[T
     """The lines of text in ``picture``, top to bottom and then left to right, read at Vision's accurate level without
     its language correction (names, codes and addresses stay as they are written). ``languages`` are the ones Vision
     tries first; empty, it chooses."""
-    # Vision is loaded by the first screenshot read, not by the daemon's start (item 729).
-    import Vision
+    # Vision is loaded by the first picture read, not by the daemon's start (item 729).
+    with _IMPORTING:
+        from Vision import VNImageRequestHandler, VNRecognizeTextRequest, VNRequestTextRecognitionLevelAccurate
 
-    request = Vision.VNRecognizeTextRequest.alloc().init()
-    request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
+    request = VNRecognizeTextRequest.alloc().init()
+    request.setRecognitionLevel_(VNRequestTextRecognitionLevelAccurate)
     request.setUsesLanguageCorrection_(False)
     if languages:
         request.setRecognitionLanguages_(list(languages))
     else:
         request.setAutomaticallyDetectsLanguage_(True)
-    handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(_cg_image(picture), {})
+    handler = VNImageRequestHandler.alloc().initWithCGImage_options_(_cg_image(picture), {})
     done, error = handler.performRequests_error_([request], None)
     if not done:
-        raise DesktopError("Vision could not read the screenshot", {"error": str(error)})
+        raise DesktopError("Vision could not read the picture", {"error": str(error)})
     width, height = picture.size
     lines: list[TextLine] = []
     for observation in request.results() or ():
@@ -91,7 +108,18 @@ def read_lines(picture: Image.Image, languages: tuple[str, ...] = ()) -> tuple[T
         # Vision's box is a share of the picture, its origin at the bottom left.
         left: float = box.origin.x * width
         top: float = (1.0 - box.origin.y - box.size.height) * height
-        lines.append(TextLine(text=text, x=left, y=top, width=box.size.width * width, height=box.size.height * height))
+        begins, ends = observation.topLeft(), observation.topRight()
+        runs: float = math.atan2((ends.y - begins.y) * height, (ends.x - begins.x) * width)
+        lines.append(
+            TextLine(
+                text=text,
+                x=left,
+                y=top,
+                width=box.size.width * width,
+                height=box.size.height * height,
+                quarters=round(runs / (math.pi / 2)) % 4,
+            )
+        )
     lines.sort(key=lambda line: (round(line.y / 8), line.x))
     _log.debug("ocr_read", lines=len(lines), width=width, height=height)
     return tuple(lines)

@@ -979,7 +979,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   the photo library or Files, [Phone](phone.md)): at most 10, of 20 MB each, a video or a sound up to 200 MB, sent as
   the raw body of `PUT /api/attachments/stream` and written to disk as it arrives, as is any file over 2 MB (item
   1933). A video is played from `GET /api/attachments/{id}/media` (item 1992). Text, code, PDF, Word, Excel and
-  PowerPoint files are put into the message as text (a long one shortened, with its path to read the rest), images go
+  PowerPoint files are put into the message as text (a long one shortened, with its path to read the rest; of a scan,
+  which has no text of its own, the run is told that `read_file` reads it, item 4461), images go
   to the model as images or, for a model that cannot see, as the main model's description. A Word document (`.docx`)
   reads as its paragraphs and tables in order, headings and list items marked as Markdown marks them; a workbook
   (`.xlsx`, `.xlsm`) sheet by sheet, each cell after its address and a formula with the value Excel last worked out for
@@ -1225,8 +1226,15 @@ the text from what it read rather than reading the file again. A file the file t
 any program's new file gets (`0666` less your umask), and a file that was there keeps its own. `read_file` reads a
 long file in pages of lines, including the text of a PDF, each page ending with the line to go on from. It consumes
 text in bounded chunks and refuses an image, PDF or Office file over 64 MB before handing it to its reader (item
-2512), and a PDF locked with a password, saying so (item 4455). An image goes to the model as an image, an iPhone's
-HEIC photo too, which macOS draws first (item 556).
+2512), and a PDF locked with a password, saying so (item 4455). A page of a PDF that has no text of its own, as every
+page of a scan, is read from its picture by macOS on this Mac (item 4461). The picture stays here; its words go to the
+model as any file's do: a line for each row, with a tab between what stands apart in it, as an amount does from its
+words, from a page that went into the scanner askew, on its side or on its head too. They are headed by the page's
+number and by a warning that a letter may be wrong and, where a row holds what stands apart, that the row may be. A page
+whose picture holds no words Dot could read is named, and so is one macOS failed on twice. A page takes about half a
+second. A part of a long scan ends once it is full or after 25 seconds and names the line to go on from, and the next
+part reads none of its pages again. An image goes to the model as an image, an iPhone's HEIC photo too, which macOS
+draws first (item 556).
 A command may carry a few words of what it does in your language (`title`, item 4000): the phone's steps show them in its
 place; what is weighed, and what a card asks you about, is the command.
 A shell command runs with the `PATH` of your login shell, in its own process

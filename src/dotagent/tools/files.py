@@ -13,6 +13,7 @@ import secrets
 import shutil
 import stat
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -24,9 +25,10 @@ from weakref import WeakValueDictionary
 from pydantic import AliasChoices, Field, JsonValue
 
 from dotagent.agent.held_secrets import all_held_values
-from dotagent.core.errors import ToolExecutionError, ToolInputError
+from dotagent.core.errors import DesktopError, InvalidValueError, ToolExecutionError, ToolInputError
 from dotagent.core.held import held_folder, open_regular
 from dotagent.core.images import EncodedImage, encode_image
+from dotagent.core.logs import get_logger
 from dotagent.core.mac_pool import mac_pool
 from dotagent.core.photos import MACOS_IMAGE_SUFFIXES, drawn_by_macos
 from dotagent.core.text import bom_encoding, mask_held_at_cut, truncate_middle, truncate_middle_from_ends
@@ -62,7 +64,9 @@ from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.third_party import holds_third_party, lists_third_party, matches_third_party
 from dotagent.tools.write_turn import WriteStopped, WriteTurn, in_write_turn
 from dotagent.undo.journal import JournalTarget, note_change, run_journal
-from dotagent.web.pdf import PdfDocumentLike
+from dotagent.web.pdf import PdfDocumentLike, PdfPageLike
+
+_log = get_logger("dotagent.tools.files")
 
 _IMAGE_SUFFIXES: frozenset[str] = frozenset(
     {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".heic", ".heif"}
@@ -189,6 +193,14 @@ def write_action(
 
 # PDF text kept for the next part of the same file (item 4280), keyed by path, size, mtime in ns and inode.
 _PDF_KEPT_BYTES: int = 32 * 1024 * 1024
+# How long a part goes on to the next page that is a picture (item 4461), well inside the time ``read_file`` has: one
+# takes half a second, and many times that on a busy Mac.
+_PICTURES_S: float = 25.0
+# What heads the words of such a page, those of the next one that has a text of its own, and what is said of a picture
+# that gave none.
+_FROM_PICTURE: str = "[read from the picture of page "
+_OWN_TEXT: str = "[own text of page "
+_NO_WORDS: re.Pattern[str] = re.compile(r"\[page \d+ is a picture ")
 _BREAK_ENDS: str = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
@@ -218,7 +230,7 @@ def _open_pdf(path: Path, data: bytes) -> PdfDocumentLike:
     return cast(PdfDocumentLike, document)
 
 
-def _pdf_part(handle: BinaryIO, path: Path, offset: int, limit: int) -> tuple[str, bool]:
+def _pdf_part(handle: BinaryIO, path: Path, offset: int, limit: int, budget: int) -> tuple[str, bool]:
     """The PDF's text from its first page to past the part asked for, and whether that is the whole of it: pages
     are read one at a time and kept, so the next part reads none again (item 4280). Nothing is held while a file is
     read, so a PDF on a dead disk holds up no other. Blocking."""
@@ -234,28 +246,77 @@ def _pdf_part(handle: BinaryIO, path: Path, offset: int, limit: int) -> tuple[st
             document: PdfDocumentLike = _open_pdf(path, _bounded_payload(handle, path))
             if document.isLocked():
                 raise ToolExecutionError("the PDF is password protected", {"path": str(path)})
-            kept = _pdf_read_on(document, kept, want)
+            kept = _pdf_read_on(document, kept, offset, want, budget)
         _keep_pdf(key, kept)
     return "\n".join(kept.texts), kept.read >= kept.pages
 
 
-def _pdf_read_on(document: PdfDocumentLike, kept: _PdfKept | None, want: int) -> _PdfKept:
-    """``kept`` with the pages of ``document`` after it read until it holds ``want`` lines or the document ends."""
+def _pdf_read_on(document: PdfDocumentLike, kept: _PdfKept | None, offset: int, want: int, budget: int) -> _PdfKept:
+    """``kept`` with the pages of ``document`` after it read until it holds ``want`` lines or the document ends. A page
+    with no text of its own is read from its picture (item 4461), and none is begun once the part from ``offset`` has
+    the ``budget`` characters it can show or ``_PICTURES_S`` have passed."""
     texts: list[str] = [] if kept is None else list(kept.texts)
     read, lines, size = (0, 0, 0) if kept is None else (kept.read, kept.lines, kept.size)
     pages: int = document.pageCount()
+    in_hand: int = sum(len(line) for line in islice(_extracted_lines("\n".join(texts)), offset - 1, None))
+    until: float = time.monotonic() + _PICTURES_S
     while lines < want and read < pages:
         page = document.pageAtIndex_(read)
         text: str = "" if page is None else str(page.string() or "")  # not the NSString behind it
+        if page is not None and not text.strip():
+            if in_hand >= budget or time.monotonic() > until:
+                break
+            text = _picture_text(page, read + 1)
+        elif text and texts and texts[-1].startswith(_FROM_PICTURE):
+            text = f"{_OWN_TEXT}{read + 1}]\n{text}"
         read += 1
         if not text:
             continue
+        in_hand += len(text) if lines >= offset - 1 else 0
         # The join after a page that ends in a break is a blank line, but for a return, which makes one with it.
         lines += 1 if texts and texts[-1][-1] in _BREAK_ENDS and texts[-1][-1] != "\r" else 0
         lines += len(_EXTRACTED_BREAK.findall(text)) + (0 if text[-1] in _BREAK_ENDS else 1)
         texts.append(text)
         size += len(text.encode()) + 1
     return _PdfKept(pages, read, tuple(texts), lines, size)
+
+
+def _picture_text(page: PdfPageLike, number: int) -> str:
+    """What stands on the picture of ``page``, headed by its ``number`` and by what may be wrong in it; "" for a page
+    with nothing drawn on it."""
+    try:
+        words: str | None = _picture_words(page, number)
+    except (DesktopError, InvalidValueError) as error:
+        _log.warning("pdf_page_unread", page=number, error=str(error))
+        return f"[page {number} is a picture this Mac could not read: {error.message}]"
+    if words is None:
+        return ""
+    if not words:
+        return f"[page {number} is a picture with no words this Mac could read]"
+    rows: str = ", and so may what shares a row" if "\t" in words else ""
+    return f"{_FROM_PICTURE}{number}: a letter may be wrong{rows}]\n{words}"
+
+
+def _picture_words(page: PdfPageLike, number: int) -> str | None:
+    """:func:`dotagent.previews.scans.page_words` of ``page``, asked for once more when Vision fails: what is known of
+    the page then is kept as long as the file stands."""
+    # Core Graphics and Vision are macOS's: loaded when a page is a picture, as PDFKit is (item 1270).
+    from dotagent.previews.scans import page_words
+
+    try:
+        return page_words(page.pageRef())
+    except DesktopError as error:
+        _log.warning("pdf_page_tried_again", page=number, error=str(error))
+        return page_words(page.pageRef())
+
+
+def _picture_begun_before(text: str, offset: int) -> str:
+    """The line that heads the page a part from line ``offset`` begins within, when that page was read from its picture:
+    the part before it has it, and what may be wrong here is said here too."""
+    head, line = "", ""
+    for line in islice(_extracted_lines(text), offset):
+        head = line if line.startswith((_FROM_PICTURE, _OWN_TEXT)) or _NO_WORDS.match(line) else head
+    return f"{head}\n" if head.startswith(_FROM_PICTURE) and line != head else ""
 
 
 def _keep_pdf(key: tuple[str, int, int, int], kept: _PdfKept) -> None:
@@ -330,6 +391,8 @@ def _numbered(lines: Iterator[str], path: Path, offset: int, limit: int, budget:
     else:
         more = more_beyond or next(lines, None) is not None
     if not shown:
+        if more_beyond:
+            return f"(line {offset} is not reached yet: the same call again goes on with the pages before it) {path}"
         return f"(empty file or offset {offset} is past the end) {path}"
     last: int = offset + len(shown) - 1
     if more:
@@ -414,10 +477,11 @@ def _read_held(
         return ok_with_images(f"Image {path.name}: {encoded.source_width}x{encoded.source_height}px", (encoded.image,))
     if suffix == ".pdf":
         # A PDF is paged by its lines like a text file's; only a part's pages are read (item 4280).
-        text, whole = _pdf_part(handle, path, offset, limit)
-        if not text:
+        text, whole = _pdf_part(handle, path, offset, limit, budget)
+        if not text and whole:
             return ok("(the PDF contains no extractable text)")
-        return ok(_numbered(_extracted_lines(text), path, offset, limit, budget, not whole))
+        shown: str = _numbered(_extracted_lines(text), path, offset, limit, budget, not whole)
+        return ok(f"{_picture_begun_before(text, offset)}{shown}")
     if names_office_file(path.name):
         # A Word, Excel or PowerPoint file reads as its text (dotagent.office), paged by its lines like a PDF's.
         head: bytes = handle.read(8)
