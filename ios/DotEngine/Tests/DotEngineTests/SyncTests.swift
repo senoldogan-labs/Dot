@@ -59,6 +59,52 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(bytes, 600 * 13)
     }
 
+    /// Item 4456: the older steps of a long task come after its newest ones and are shown once all are there. Each of them
+    /// drew the whole chat again though nothing on it changed; now the store tells of them once.
+    func testTheOlderStepsOfALongTaskAreToldTogether() async throws {
+        actor Told {
+            private(set) var count: Int = 0
+            private(set) var last: EngineSnapshot?
+            func took(_ next: EngineSnapshot) { (count, last) = (count + 1, next) }
+        }
+        let store: SyncStore = rig.store
+        await store.chatOpened("thr_1")
+        let connection: Int = await store.chatOpening("thr_1").0
+        await store.chatOpened("thr_1", connection: connection)
+        let told: Told = Told()
+        let reading: Task<Void, Never> = Task { for await next in await store.updates() { await told.took(next) } }
+        defer { reading.cancel() }
+        func sent(to id: Int?) async { _ = await store.chatFrame("thr_1", .historySent(HistorySent(runId: "run_1", sentTo: id)), connection: connection) }
+        func step(_ id: Int) async {
+            let event: EventRecord = EventRecord(id: id, runId: "run_1", ts: Double(id), kind: "assistant", data: ["step": .int(id)])
+            _ = await store.chatFrame("thr_1", .event(event), connection: connection)
+        }
+        /// How often the screens were told, once they were told all there is.
+        func tellings() async -> Int {
+            await settle()
+            return await told.count
+        }
+        await sent(to: 0)
+        for id in 101...105 { await step(id) }
+        let opened: Int = await tellings()
+        for id in 1...100 {
+            await step(id)
+            if id == 50 { await sent(to: id) }
+            await settle()
+        }
+        await step(105)
+        let filled: Int = await tellings()
+        XCTAssertEqual(filled, opened, "nothing on the chat changed")
+        await step(106)
+        let news: Int = await tellings()
+        XCTAssertEqual(news, opened + 1, "a new step is told at once")
+        await sent(to: nil)
+        let whole: Int = await tellings()
+        XCTAssertEqual(whole, opened + 2, "and the older ones once none is missing")
+        let last: EngineSnapshot? = await told.last
+        XCTAssertEqual(last?.chats["thr_1"]?.runs["run_1"]?.events.map(\.id), Array(1...106))
+    }
+
     /// Item 1849: the chat a new chat's first message started is kept by its outbox key for the session, and its words
     /// stay the chat's overlay even when the list already holds its row as the daemon's answer comes (that dropped them,
     /// and the chat opened on "Syncing…" until its picture was read).
