@@ -24,10 +24,11 @@ from dotagent.browser.network import KEPT_CALLS, Fetched, note_call
 from dotagent.browser.pdfs import FetchedPdf
 from dotagent.browser.safety import dialog_is_financial, safe_download_name
 from dotagent.browser.snapshot import SnapshotLine
-from dotagent.browser.types import HeldValue, Viewport
+from dotagent.browser.types import HeldValue, LoginHeld, Viewport
 from dotagent.core.errors import BrowserError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import short_address, truncate_middle
+from dotagent.vault.hosts import SameOrigin
 
 _log = get_logger("dotagent.browser.pages")
 
@@ -116,14 +117,27 @@ class Tab:
     # a tab still loading is still Dot's, and its question is still Dot's to answer. It is let go of when the
     # tab is taken in or destroyed.
     unreported: set[str] = field(default_factory=set)
-    # A login of the password manager was filled into a page of the tab (item 493): no script runs in the tabs of its
-    # thread while the tab is open. Going on to another page does not end it: going back can bring the filled page
-    # back whole, from Chrome's cache of pages, without loading it again.
+    # A login was filled into a page of the tab (items 493 and 621): its views hide the fields Dot marked, and the chat
+    # masks the values, for as long as the tab is open.
     vault_held: bool = False
+    # Whether what the tab shows may hold a login typed into it (item 4459): from the moment one is, whatever page the
+    # tab goes on to by itself, until Dot opens an address there (``BrowserSession._leave_login``). No script of the run
+    # gets into it meanwhile. A window that such a tab opens holds it too.
+    holds_login: bool = False
+    # The origins for which the tab's session storage may keep a copy: those of the pages it showed since that were
+    # given the value (``filled_values``), until Dot looked there and found none.
+    kept_in: set[SameOrigin] = field(default_factory=set)
+    # The name its window had before the login was typed: a later one may be a copy.
+    window_name: str = ""
+    # Whether the tab opened another or was opened by one: such windows can hold one another, and Chrome lets a page
+    # into the documents of its origin in all of them, frames included. A tab with no such tie is out of their reach.
+    kin: bool = False
     # What was filled into the tab that is secret and can be told from other text (item 621): a field of a later
     # document of the tab that holds one of them is marked again, as the field it was filled into (``remark_held``),
-    # in the documents of the origin it was filled into and in no other. The same values are kept out of the addresses
-    # this tab's pages send by the session, which holds them by tab (``BrowserSession._kept_out``).
+    # in the documents of the origin it was typed into and in no other. With them stand the origins that a page sent one
+    # on to (item 4459), where Dot looks for a copy and marks nothing. Both end as a script of the run is let into such
+    # an origin. The same values are kept out of the addresses this tab's pages send by the session, which holds them by
+    # tab (``BrowserSession._kept_out``).
     filled_values: set[HeldValue] = field(default_factory=set)
     # When a call of the thread last ended with this tab current (``time.monotonic``): a tab in the background unused
     # for ``[browser] background_tab_idle_s`` is closed (item 696).
@@ -151,13 +165,14 @@ class ThreadTabs:
     active: int = 0
     last_used: float = 0.0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    # A script of the run ran in a tab of the thread (item 493): no login is filled into any of its tabs while one is
-    # open, since the script may have left a listener that copies what is typed, in its page, in a tab it opened, or
-    # in a page Chrome brings back from its cache. Once the thread has no tab left, nothing it touched is left either.
-    scripted: bool = False
-    # A script ran in a tab of the thread since its tabs were last made clean, also once that tab is gone: a tab it
-    # opened may still be on its way to the thread (item 3993), and marks it scripted again as it comes.
-    ran_script: bool = False
+    # The origins the scripts of the run ran in, in the thread's tabs, and those of the pages around their frames,
+    # ``None`` for a page of no origin (item 4459): no login is filled into a page of one while the thread has a tab.
+    # Such a script may have left a listener that copies what is typed, in a page or in a tab it opened, or something in
+    # what a tab keeps for the site. With no tab left, nothing of it is left.
+    scripted: set[SameOrigin | None] = field(default_factory=set)
+    # The same since the thread's tabs were last made clean, also once they are gone: a tab one of them opened may still
+    # be on its way to the thread (item 3993), and brings it back as it comes.
+    ever_scripted: set[SameOrigin | None] = field(default_factory=set)
     # How often the thread's tabs were made clean (:meth:`made_clean`).
     cleaned: int = 0
     # The tabs that closed without the run closing them, newest last, each as its address and what closed it (item
@@ -186,22 +201,24 @@ class ThreadTabs:
             self.active -= 1
         self.active = max(0, min(self.active, len(self.tabs) - 1))
         if not self.tabs:
-            self.scripted = False
+            self.scripted.clear()
 
     def made_clean(self) -> None:
         """No script ran in the tabs the thread has now (items 554 and 697): a tab an earlier one opened, which may
         still be on its way, does not join them (item 3993)."""
         self.cleaned += 1
-        self.scripted = False
-        self.ran_script = False
+        self.scripted.clear()
+        self.ever_scripted.clear()
 
 
 @dataclass(frozen=True, slots=True)
 class Lineage:
-    """The thread a tab of Dot's was of, and how often its tabs had been made clean by then (item 3993)."""
+    """The thread a tab of Dot's was of, how often its tabs had been made clean by then (item 3993), and what the tab
+    that opened it held of a login (item 4459)."""
 
     thread: ThreadTabs
     cleaned: int
+    login: LoginHeld | None = None
 
 
 class Lineages:

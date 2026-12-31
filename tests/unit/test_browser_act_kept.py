@@ -82,7 +82,7 @@ class _Browser:
         )
         return ActOutcome(steps=(report,), stopped=None, view=_view())
 
-    async def run_script(self, *args: object) -> ScriptRun:
+    async def press_again(self, *args: object) -> ScriptRun:
         return ScriptRun(end="value", text="true", url=_URL, surprise=None, seconds=0.1)
 
     async def snapshot(self, thread_id: str, hide_secrets: bool) -> PageView:

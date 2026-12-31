@@ -1,7 +1,7 @@
 """A login of the owner's 1Password filled into a page (item 493), through the browser tools and the gate, with a
 stand-in for ``op`` and a real headless Chrome; no model is called. A yolo run fills it and no result shows a value:
-not the fill's, not the view of the filled form. Scripts stay off in the chat's tabs while the filled tab is open, and
-run again once it is closed. A login of another site is refused before anything is asked, a password goes into a
+not the fill's, not the view of the filled form. Scripts stay off in the page that was filled, and run again once the
+tab has gone on. A login of another site is refused before anything is asked, a password goes into a
 password field alone, a frame of another site gets nothing, a form that would send what is typed in its address
 sends it by POST (item 775), and a page a script ran in gets no login. In auto the owner answers the fill, not the
 review model.
@@ -381,7 +381,7 @@ async def test_a_yolo_run_fills_the_login_and_no_result_shows_a_value(runtime: R
     seen: ToolResult = await _call(ctx, gate, "browser_snapshot", {})
     _unseen(seen.text)
     assert seen.text.count("[hidden]") == 3, seen.text
-    # No script runs in the chat's tabs while the filled tab is open.
+    # No script runs in the page that was filled.
     with pytest.raises(BrowserError, match="scripts stay off"):
         await _call(ctx, gate, "browser_eval", {"script": "document.querySelector('input[type=password]').value"})
     # The form goes with the values, and the page it lands on shows none of them.
@@ -390,12 +390,12 @@ async def test_a_yolo_run_fills_the_login_and_no_result_shows_a_value(runtime: R
     )
     _unseen(sent.text)
     assert site.submissions and quote_plus(PASSWORD) in site.submissions[-1], site.submissions
-    # Another page of the same tab: still no script, since going back could bring the filled page back whole.
+    # The answer to the form counts as that page: a site may give the form back as it was filled (item 4459).
     with pytest.raises(BrowserError, match="scripts stay off"):
         await _call(ctx, gate, "browser_eval", {"script": "location.href"})
-    # A new tab beside it runs none either, and the refusal names the tab to close by its number (item 1100).
+    # A new tab of the same site beside it runs none either, and the refusal names the tab by its number (item 1100).
     await _call(ctx, gate, "browser_new_tab", {"url": f"http://127.0.0.1:{site.port}/home"})
-    with pytest.raises(BrowserError, match=r"filled into tab 1 of .* \(browser_close_tab with index 1\)"):
+    with pytest.raises(BrowserError, match=r"scripts stay off in tab 1, .*\(http://127"):
         await _call(ctx, gate, "browser_eval", {"script": "document.title"})
     # Closed, the tab holds them no more: the new one runs scripts again.
     await _call(ctx, gate, "browser_close_tab", {"index": 1})
@@ -476,33 +476,31 @@ async def test_a_value_goes_into_a_field_whatever_its_page_does_with_the_focus(r
     assert await written("code", CODE) == "" and await page.locator("#codes").inner_text() == f"{CODE};{CODE};"
 
 
-async def test_a_page_opened_from_the_filled_tab_opens_in_a_new_tab_where_scripts_run(
+async def test_a_page_opened_from_the_filled_tab_opens_in_it_and_scripts_run_there(
     runtime: Runtime, site: _Site
 ) -> None:
-    """A page opened in the tab a login was filled into, the chat's only tab, opens in a new tab in its place (item
-    2076): the filled page is in no tab's history, so a script runs at once, with no tab to close first."""
+    """A page opened in the tab a login was filled into opens in that tab (item 4459; item 2076 opened it in a new one
+    in its place), and a script runs there at once, with no tab to close first: the filled page is in no history then.
+    """
     ctx, gate = await _context(runtime, "yolo")
     refs: dict[str, str] = await _form(ctx, gate, site)
     await _call(ctx, gate, "browser_fill_login", {"login": "i1", "username": refs["user"], "password": refs["pass"]})
     with pytest.raises(BrowserError, match="scripts stay off"):
         await _call(ctx, gate, "browser_eval", {"script": "document.title"})
+    filled: Page = runtime.browser._threads[ctx.thread_id].tabs[0].page
     opened: ToolResult = await _call(ctx, gate, "browser_open", {"url": f"http://127.0.0.1:{site.port}/home"})
-    assert "in a new tab in its place" in opened.text and "Tab 1 of 1" in opened.text, opened.text
-    # Its history is that of a tab opened at the page, which never held the filled one.
-    replaced: ToolResult = await _call(ctx, gate, "browser_eval", {"script": "`history ${history.length}`"})
-    await _call(ctx, gate, "browser_new_tab", {"url": f"http://127.0.0.1:{site.port}/home"})
-    fresh: ToolResult = await _call(ctx, gate, "browser_eval", {"script": "`history ${history.length}`"})
-    length: re.Match[str] | None = re.search(r'"history (\d+)"', fresh.text)
-    assert length is not None, fresh.text
-    assert f'"history {length.group(1)}"' in replaced.text, (replaced.text, fresh.text)
+    assert "Tab 1 of 1" in opened.text and runtime.browser._threads[ctx.thread_id].tabs[0].page is filled, opened.text
+    # The tab forgets its history as the script is let in, the filled page with it.
+    read: ToolResult = await _call(ctx, gate, "browser_eval", {"script": "`history ${history.length}`"})
+    assert '"history 1"' in read.text, read.text
     assert PASSWORD in runtime.browser.vault_values(ctx.thread_id)
 
 
 async def test_another_filled_tab_keeps_scripts_off_and_a_refused_address_leaves_the_filled_tab(
     runtime: Runtime, site: _Site
 ) -> None:
-    """With a login filled into two tabs, a page opened from the first takes its number in a new tab, and the second
-    still keeps scripts off (item 2076). An address the rules refuse, opened from the filled tab, changes no tab."""
+    """With a login filled into two tabs of a site, a page opened in the first leaves its filled page, and the second's
+    still keeps scripts off that site. An address the rules refuse, opened from a filled tab, changes no tab."""
     ctx, gate = await _context(runtime, "yolo")
     first: dict[str, str] = await _form(ctx, gate, site)
     await _call(ctx, gate, "browser_fill_login", {"login": "i1", "username": first["user"], "password": first["pass"]})
@@ -515,13 +513,12 @@ async def test_another_filled_tab_keeps_scripts_off_and_a_refused_address_leaves
     # before the filled tab is touched.
     with pytest.raises(ForbiddenUrlError):
         await runtime.browser.open_url(ctx.thread_id, f"http://127.0.0.1:{runtime.config.server.port}/", False)
-    with pytest.raises(BrowserError, match=r"filled into tabs 1, 2 of"):
+    with pytest.raises(BrowserError, match="scripts stay off in tab 2"):
         await _call(ctx, gate, "browser_eval", {"script": "document.title"})
     await _call(ctx, gate, "browser_switch_tab", {"index": 1})
     opened: ToolResult = await _call(ctx, gate, "browser_open", {"url": f"http://127.0.0.1:{site.port}/home"})
-    assert "in a new tab in its place" in opened.text, opened.text
     assert "Tab 1 of 2" in opened.text and "[1]*" in opened.text, opened.text
-    with pytest.raises(BrowserError, match=r"filled into tab 2 of .* \(browser_close_tab with index 2\)"):
+    with pytest.raises(BrowserError, match="scripts stay off in tab 2"):
         await _call(ctx, gate, "browser_eval", {"script": "document.title"})
 
 
@@ -542,18 +539,20 @@ async def test_a_login_of_another_site_a_password_in_a_text_field_and_a_frame_ge
         await _call(ctx, gate, "browser_fill_login", {"login": "i1", "password": refs["widget"]})
     assert "tell the owner, in one line, that this site signs in in a frame of localhost" in framed.value.message
     # A script of the run ran in the page: it may have left a listener that copies what is typed, in its page or in a
-    # tab it opened, so no tab of the chat gets a login while one of them is open. The fill makes them new itself
-    # (item 697): every tab of the chat closes, the page opens again in a new tab, and nothing is filled until the
-    # run fills again with the refs of that page.
+    # tab it opened, so no page of the site gets a login while a tab of the chat is open. The fill makes them new itself
+    # when told to (items 697 and 4459): every tab of the chat closes, the page opens again in a new tab, and nothing is
+    # filled until the run fills again with the refs of that page.
     await _call(ctx, gate, "browser_new_tab", {"url": f"http://127.0.0.1:{site.port}/login"})
     await _call(ctx, gate, "browser_eval", {"script": "1 + 1"})
     # A fill that would be refused on that page anyway closes no tab first.
     with pytest.raises(BrowserError, match="not one of the sites the fill was asked for"):
         await ctx.browser.fresh_for_login(ctx.thread_id, lambda address: False, ["password"])
     assert len((await ctx.browser.snapshot(ctx.thread_id, True)).tabs) == 2
-    reset: ToolResult = await _call(ctx, gate, "browser_fill_login", {"login": "i1", "password": refs["pass"]})
+    reset: ToolResult = await _call(
+        ctx, gate, "browser_fill_login", {"login": "i1", "password": refs["pass"], "reopen": True}
+    )
     assert reset.text.startswith("Nothing was filled yet"), reset.text
-    assert "Tab 1 of 1" in reset.text and "closed them and opened this page again" in reset.text, reset.text
+    assert "Tab 1 of 1" in reset.text and "closed the chat's tabs and opened this page again" in reset.text, reset.text
     _unseen(reset.text)
     fresh: re.Match[str] | None = re.search(r'"Password"[^\n]*?\[ref=([^\]]+)\]', reset.text)
     assert fresh is not None, reset.text

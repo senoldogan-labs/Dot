@@ -10,6 +10,7 @@ from dotagent.core.outcomes import EXPECT_MAX_CHARS, EXPECT_MIN_CHARS
 from dotagent.core.outcomes import StepReport as StepReport
 from dotagent.core.types import FrozenModel
 from dotagent.policy.elements import Element
+from dotagent.vault.hosts import SameOrigin
 
 type StepAction = Literal[
     "click",
@@ -450,18 +451,31 @@ class VaultFill(FrozenModel):
 @dataclass(frozen=True, slots=True)
 class HeldValue:
     """A value Dot filled into a page (item 621) and the documents it may be in: those whose address ``covers`` accepts,
-    the origin of the document that holds the field it went into (:class:`dotagent.vault.hosts.SameOrigin`). Whatever
-    Dot does to a document by what the value is (keeps it out of the addresses its requests ask for, marks its fields
-    again) it does to such documents alone, in the tab the value was typed into (the session holds it by tab), and it
-    does not look into any other: a page that was never given the value would otherwise learn it from how Dot acts,
-    and a page of the same origin in another tab is not given it when its script is the run's own (``browser_eval``,
-    which stays off in the tab the value is in). Two fills of the same value into the same origin are equal."""
+    the origin of the document that holds the field it went into (:class:`dotagent.vault.hosts.SameOrigin`), or one a
+    page sent it on to. Whatever Dot does to a document by what the value is (keeps it out of the addresses its requests
+    ask for, marks its fields again) it does to such documents alone, in the tab the value was typed into (the session
+    holds it by tab), and it does not look into any other: a page that was never given the value would otherwise learn
+    it from how Dot acts, and so would a script of the run's own (``browser_eval``), which gets into the tab only once
+    Dot does nothing by the value there any more (item 4459). Two fills of the same value into the same origin are
+    equal."""
 
     value: str
-    covers: Callable[[str], bool]
+    covers: SameOrigin
+    # Whether Dot typed it there. On an origin a page sent it on to (item 4459) Dot looks for a copy and marks no field:
+    # a page sees the mark, and one that wrote words into its fields would read which of them is the value.
+    typed: bool = True
 
     def __repr__(self) -> str:
         return "HeldValue(<hidden>)"
+
+
+class LoginHeld(NamedTuple):
+    """What a tab may hold of a login typed into it as it opens a window, which gets a copy (item 4459):
+    ``Tab.holds_login``, ``Tab.kept_in`` and ``Tab.filled_values``."""
+
+    shown: bool
+    kept_in: frozenset[SameOrigin]
+    values: frozenset[HeldValue]
 
 
 class SecretField(FrozenModel):

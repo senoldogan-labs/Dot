@@ -11,7 +11,14 @@ from dotagent.store.models import VaultRecord
 from dotagent.tools.browser import LOGIN_TOOLS, VAULT_TOOLS, _login, build_browser_tools, withheld_vault_tools
 from dotagent.tools.contacts import CONTACTS_TOOL, _line
 from dotagent.vault.choices import find_login, login_choices
-from dotagent.vault.hosts import USERINFO_PROBLEM, SameOrigin, fills_on, site_label, website_hosts, website_problem
+from dotagent.vault.hosts import (
+    USERINFO_PROBLEM,
+    SameOrigin,
+    fills_on,
+    site_label,
+    website_hosts,
+    website_problem,
+)
 from dotagent.vault.onepassword import Login, VaultError
 
 UNREADABLE: str = "This does not look like the address of a site: write it like github.com."

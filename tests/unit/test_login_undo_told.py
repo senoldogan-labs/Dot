@@ -38,7 +38,7 @@ class _Browser:
     def mask_held(self, thread_id: str, error: DotError) -> None:
         return None
 
-    async def fresh_for_login(self, *args: object) -> None:
+    def before_login(self, thread_id: str, fills_on: object) -> None:
         return None
 
     async def fill_from_vault(self, *args: object) -> None:
