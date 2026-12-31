@@ -3,7 +3,8 @@
 A server such as Gmail's asks its client to confirm a send before it sends. The call that asks already passed Dot's
 gate: the owner said yes to it, or the run's mode lets it through without asking (docs/freedom.md). So the gate's
 decision is the answer to a pure confirmation, and Dot gives it: a request whose fields are confirmations alone (a
-yes/no, or a choice with one option that says yes), or that has no fields, is accepted with the confirmation.
+yes/no, or a choice with one option that says yes), or that has no fields, is accepted with the confirmation. The
+decision is about this one call, so of several options that say yes Dot gives the one for this call alone (item 4463).
 
 Everything else is declined, never filled with a value Dot made up: a field the owner would type (a name, an amount),
 a choice with no option that plainly confirms, an address the server wants the owner to open (URL mode, for a sign-in
@@ -56,6 +57,9 @@ _YES: frozenset[str] = frozenset(
 _NO: frozenset[str] = frozenset(
     {"no", "not", "dont", "never", "cancel", "deny", "denied", "reject", "decline", "abort", "stop", "skip", "false"}
 )
+# What one of several options that say yes may say beside it and be for this call alone, and what says that it is.
+_THIS_CALL: frozenset[str] = frozenset({"once", "time", "this", "one", "just", "only"})
+_ONCE: frozenset[str] = frozenset({"once", "time"})
 _WORD: re.Pattern[str] = re.compile(r"[a-z]+")
 # A field's name is the server's word: in Dot's own line it keeps the characters of a name alone.
 _UNSAFE_NAME: re.Pattern[str] = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -93,6 +97,15 @@ def _confirms(text: str) -> bool:
     """Whether ``text`` plainly says yes: a word of yes in it and none of no ("send", "confirm", not "dont_send")."""
     words: set[str] = _words(text)
     return bool(words & _YES) and not words & _NO
+
+
+def _for_this_call(allows: Sequence[tuple[str, str]]) -> list[str]:
+    """Of several options that say yes, each its value and its label, those that say yes to this call and nothing more
+    ("Allow" beside "Always allow"); of these the ones that say it is for once, when one does. None for a choice of
+    something else ("send from work" beside "send from home")."""
+    said: dict[str, set[str]] = {value: _words(f"{value} {label}") for value, label in allows}
+    plain: list[str] = [value for value, words in said.items() if words <= _YES | _THIS_CALL]
+    return [value for value in plain if said[value] & _ONCE] or plain
 
 
 def _shown(text: str, limit: int) -> str:
@@ -133,14 +146,17 @@ def _choices(field: Mapping[str, JsonValue]) -> list[tuple[str, str]]:
 def confirmation_value(name: str, field: JsonValue) -> Answered | None:
     """The value that confirms the field ``name``, None when it is not a confirmation: ``True`` for a boolean field
     whose name or title says yes ("confirm", "approved"), the one option of a choice that says yes ("send" of
-    send/cancel). A choice with no such option, or several, is the owner's, and so is every other field."""
+    send/cancel), or of several the one for this call alone (:func:`_for_this_call`: Gmail's server asks for
+    ALLOW_ONCE, ALLOW_TOOL_ALWAYS or DENY_ONCE). A choice with no such option is the owner's, and so is every other
+    field."""
     if not isinstance(field, dict):
         return None
     title: JsonValue = field.get("title")
     label: str = f"{name} {title}" if isinstance(title, str) else name
     if field.get("type") == "boolean":
         return True if _confirms(label) else None
-    confirming: list[str] = [value for value, shown in _choices(field) if _confirms(value) or _confirms(shown)]
+    allows: list[tuple[str, str]] = [one for one in _choices(field) if _confirms(one[0]) or _confirms(one[1])]
+    confirming: list[str] = [value for value, _ in allows] if len(allows) == 1 else _for_this_call(allows)
     return confirming[0] if len(confirming) == 1 else None
 
 

@@ -34,6 +34,47 @@ def _object(properties: dict[str, object], required: list[str]) -> dict[str, obj
         ("action", {"type": "string", "oneOf": [{"const": "a", "title": "Yes"}, {"const": "b", "title": "No"}]}, "a"),
         ("priority", {"type": "string", "enum": ["low", "high"]}, None),
         ("either", {"type": "string", "enum": ["confirm", "approve"]}, None),
+        # Of several that say yes, the one for this call alone (item 4463).
+        ("approval_choice", {"type": "string", "enum": ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"]}, "ALLOW_ONCE"),
+        ("choice", {"type": "string", "enum": ["Send", "Send and always allow", "Cancel"]}, "Send"),
+        (
+            "choice",
+            {
+                "type": "string",
+                "oneOf": [
+                    {"const": "1", "title": "Allow for this session"},
+                    {"const": "2", "title": "Allow once"},
+                    {"const": "3", "title": "Allow all of Mail"},
+                    {"const": "4", "title": "Deny"},
+                ],
+            },
+            "2",
+        ),
+        ("choice", {"type": "string", "enum": ["Yes", "Yes, and don't ask again", "No"]}, "Yes"),
+        ("choice", {"type": "string", "enum": ["Send", "Send all drafts at once", "Cancel"]}, "Send"),
+        ("choice", {"type": "string", "enum": ["Allow", "Allow once and for all", "Deny"]}, "Allow"),
+        ("choice", {"type": "string", "enum": ["Approve", "Continue without sending this time"]}, "Approve"),
+        ("choice", {"type": "string", "enum": ["Allow", "Don't allow"]}, "Allow"),
+        ("choice", {"type": "string", "enum": ["Allow", "Don\u2019t allow this time"]}, "Allow"),
+        # None of these is for this call alone, or two are.
+        ("choice", {"type": "string", "enum": ["allow once from work", "allow once from home", "deny"]}, None),
+        ("choice", {"type": "string", "enum": ["Allow, ask every time", "Allow for the next hour", "Deny"]}, None),
+        ("choice", {"type": "string", "enum": ["ALLOW_SESSION", "ALLOW_ALWAYS", "DENY"]}, None),
+        ("choice", {"type": "string", "enum": ["Always allow", "Don't allow"]}, None),
+        ("choice", {"type": "string", "enum": ["Send and don't ask again", "Don't send"]}, None),
+        # The only yes is taken as before, whatever else it says.
+        ("choice", {"type": "string", "enum": ["ALLOW_ALWAYS", "DENY"]}, "ALLOW_ALWAYS"),
+        (
+            "choice",
+            {"type": "string", "enum": ["Send and don't show this again", "Cancel"]},
+            "Send and don't show this again",
+        ),
+        (
+            "choice",
+            {"type": "string", "enum": ["approve_action", "approve_action_dont_ask_again", "deny"]},
+            "approve_action",
+        ),
+        ("confirm", {"type": "boolean", "title": "Confirm, and don't ask me again"}, True),
         ("name", {"type": "string"}, None),
         ("count", {"type": "integer"}, None),
     ],
