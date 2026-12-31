@@ -4463,13 +4463,13 @@ class BrowserSession:
             self._strays.discard(page)
 
     async def _close_page(self, page: Page) -> None:
-        """Close ``page``: the one way a tab closes. Chrome is asked by its own ``Target.closeTarget``, and asked again
-        until Playwright sees the tab closed. It drops a request that comes while the tab's next page takes the place
-        of the one before, a moment that lasts as long as the page is busy, and ``page.close()`` asks once and waits
-        for ever: a page busy for 0.4 s as its next one came was closed by it in none of 15 tries, by one request of
-        Dot's in none, and by a request each 0.25 s in every one, half a second after the first (item 4460, measured
-        2026-12-31; item 960 had met it on the error page of a failed navigation). A tab with no browser at hand, or
-        one closed already, is closed by ``page.close()``."""
+        """Close ``page``: the one way a chat's tab, its popup and a quiet read's tab close. Chrome is asked by its own
+        ``Target.closeTarget``, and asked again until Playwright sees the tab closed. It drops a request that comes
+        while the tab's next page takes the place of the one before, a moment that lasts as long as the page is busy,
+        and ``page.close()`` asks once and waits for ever: a page busy for 0.4 s as its next one came was closed by it
+        in none of 15 tries, by one request of Dot's in none, and by a request each 0.25 s in every one, half a second
+        after the first (item 4460, measured 2026-12-31; item 960 had met it on the error page of a failed navigation).
+        A tab with no browser at hand, or one closed already, is closed by ``page.close()``."""
         self._refusals.pop(page, None)
         try:
             async with asyncio.timeout(self._config.action_timeout_s):

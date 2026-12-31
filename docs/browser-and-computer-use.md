@@ -747,12 +747,12 @@ Both modes share what follows.
   which is never named: in the owner's Chrome it may be a tab of the owner's; item 1160). The cause of such a tab is
   not known yet, and these tell the browser's side of the handover from the page's the next time. The blank tab Chrome
   starts with is taken by what is opened first, a chat's page or a quiet read, so none is left in the window (item
-  4446). Every tab of Dot's closes one way: through Chrome's own `Target.closeTarget`, asked again each quarter of a
-  second until the tab is closed. Chrome drops a request that comes while the tab's next page, or the error page of a
-  failed navigation (item 960), takes the place of the one before, a moment that lasts as long as the page is busy, and
-  Playwright's close asks once and waits for ever (item 4460). A close that fails is logged; it neither holds up the
-  chat nor replaces the page a quiet read brought with an error (item 1297), and the tab is closed again at the next
-  round of the idle reaper.
+  4446). A chat's tab, its popup and the tab of a quiet read close one way: through Chrome's own `Target.closeTarget`,
+  asked again each quarter of a second until the tab is closed. Chrome drops a request that comes while the tab's next
+  page, or the error page of a failed navigation (item 960), takes the place of the one before, a moment that lasts as
+  long as the page is busy, and Playwright's close asks once and waits for ever (item 4460). A tab still open after
+  `action_timeout_s` is logged; it neither holds up the chat nor replaces the page a quiet read brought with an error
+  (item 1297), and is closed again at the next round of the idle reaper.
   macOS can bring a newly started Chrome to the front, and Chrome can do the same when a page opens its own tab.
   With Accessibility, Dot gives focus back to the earlier app only while that Chrome is still in front. This explicit
   restoration yields to a pending or live signed Mac hold; a skipped or stale restoration is never replayed, and the
