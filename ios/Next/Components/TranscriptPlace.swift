@@ -27,9 +27,12 @@ final class TranscriptPlace {
     private var moved: CGFloat = 0
     fileprivate weak var probe: UIView?
 
-    /// Older rows join above what is on the screen. The lazy stack makes its rows anew then, in a pass or two, so no row tells
-    /// how far it moved: for that moment what is read keeps its way to the transcript's end, but for what is written there.
-    func olderRowsJoin() { joining = true }
+    /// Another row is the first of `rows` than `before` was. With that one still among them older rows joined above what is on the
+    /// screen. The lazy stack makes its rows anew then, in a pass or two, so no row tells how far it moved: for that moment what
+    /// is read keeps its way to the transcript's end, but for the rows that grow below it.
+    func first(was before: String?, of rows: [String]) {
+        if let before, rows.dropFirst().contains(before) { joining = true }
+    }
 
     /// How far the offset was moved here since the last call, so that it is not taken for the owner's scroll.
     func takeMoved() -> Int {
@@ -47,15 +50,18 @@ final class TranscriptPlace {
         stands[id] = nil
     }
 
-    /// `offset` is where the page stood before the content's size changed: a scroll view at rest is first pulled back to the end
-    /// of a content that got shorter.
+    /// `offset` is where the page stood as the content's size changed.
     fileprivate func laidOut(in scroll: UIScrollView, from offset: CGFloat, endIsHeld: Bool) {
         let grown: CGFloat = scroll.contentSize.height - height
         if joining, grown != 0 { (joining, joinedUntil) = (false, CACurrentMediaTime() + 0.1) }
         let screen: ClosedRange<CGFloat> = offset...(offset + scroll.bounds.height)
         let top = stood.filter { $0.value.maxY > screen.lowerBound && $0.value.minY < screen.upperBound }.min { $0.value.minY < $1.value.minY }
-        let written: CGFloat = stands.reduce(0) { sum, row in sum + row.value.height - (stood[row.key] ?? row.value).height }
-        let shift: CGFloat = CACurrentMediaTime() < joinedUntil ? grown - written : top.map { (stands[$0.key] ?? $0.value).minY - $0.value.minY } ?? 0
+        // What grew below the row being read, words being written among them.
+        let below: CGFloat = stands.reduce(0) { sum, row in
+            guard let before = stood[row.key], before.minY > top?.value.minY ?? screen.lowerBound else { return sum }
+            return sum + row.value.height - before.height
+        }
+        let shift: CGFloat = CACurrentMediaTime() < joinedUntil ? grown - below : top.map { (stands[$0.key] ?? $0.value).minY - $0.value.minY } ?? 0
         height = scroll.contentSize.height
         stood.merge(stands) { _, now in now }
         stands.removeAll(keepingCapacity: true)
@@ -63,6 +69,9 @@ final class TranscriptPlace {
         // The end's anchor follows by itself, but for a second change in one pass: the page stands where the end was then.
         let end: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
         guard !endIsHeld || abs(scroll.contentOffset.y + shift - end) < 1 else { return }
+        // A scroll view at rest is pulled back to the end of a content that got shorter; any other move in this pass was meant, a
+        // scroll to a row: Find in chat draws every row and goes to a match in one go.
+        guard abs(scroll.contentOffset.y - offset) < 1 || offset > end && abs(scroll.contentOffset.y - end) < 1 else { return }
         scroll.contentOffset.y = max(offset + shift, -scroll.adjustedContentInset.top)
         moved += scroll.contentOffset.y - offset
     }

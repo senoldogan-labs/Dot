@@ -13,6 +13,7 @@ final class TranscriptPlaceTests: XCTestCase {
         /// The rows' heights, by their ids in their order.
         var rows: [Row]
         var endIsHeld: Bool = false
+        var position: ScrollPosition = ScrollPosition()
         let place: TranscriptPlace = TranscriptPlace()
 
         init(_ heights: [CGFloat]) { rows = heights.enumerated().map { Row(id: 100 + $0.offset, height: $0.element) } }
@@ -24,7 +25,7 @@ final class TranscriptPlaceTests: XCTestCase {
     }
 
     private struct Transcript<Stack: View>: View {
-        let page: Page
+        @Bindable var page: Page
         @ViewBuilder let stack: (AnyView) -> Stack
 
         var body: some View {
@@ -32,8 +33,9 @@ final class TranscriptPlaceTests: XCTestCase {
                 stack(AnyView(ForEach(page.rows) { row in Color.gray.frame(height: row.height).stands(in: page.place, as: String(row.id)).id(row.id) }))
                     .background { HoldsTranscriptPlace(place: page.place, endIsHeld: { page.endIsHeld }) }
                     .coordinateSpace(.named(TranscriptPlace.space))
-                    .onChange(of: page.rows.first?.id) { before, _ in if page.rows.dropFirst().contains(where: { $0.id == before }) { page.place.olderRowsJoin() } }
+                    .onChange(of: page.rows.first.map { String($0.id) }) { before, _ in page.place.first(was: before, of: page.rows.map { String($0.id) }) }
             }
+            .scrollPosition($page.position)
         }
     }
 
@@ -82,7 +84,8 @@ final class TranscriptPlaceTests: XCTestCase {
         XCTAssertEqual(scroll.contentOffset.y, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height, accuracy: 1)
     }
 
-    /// Older rows join a lazy stack above the first one, which is on the screen: it stays where it stood.
+    /// Older rows join a lazy stack above the first one, which is on the screen: it stays where it stood, also as the last row,
+    /// on the screen with it, gets longer in that moment.
     func testWhatIsReadStaysAsOlderRowsJoin() throws {
         let page: Page = Page(Array(repeating: 90, count: 30))
         let (window, scroll) = try shown(page) { rows in LazyVStack(spacing: 0) { rows } }
@@ -95,9 +98,20 @@ final class TranscriptPlaceTests: XCTestCase {
         XCTAssertEqual(scroll.contentSize.height - scroll.contentOffset.y, read, accuracy: 1)
     }
 
-    /// Find in chat draws every row, and closing it the newest alone: what left above a match the owner went to is no join, and
-    /// the page stays on the rows that are left.
-    func testRowsThatLeaveTheTopLeaveThePageOnTheRest() throws {
+    /// Find in chat draws every row and scrolls to a match in one go: the scroll is what the owner asked for.
+    func testAScrollMadeAsRowsJoinIsNotTakenBack() throws {
+        let page: Page = Page(Array(repeating: 90, count: 30))
+        let (window, scroll) = try shown(page) { rows in LazyVStack(spacing: 0) { rows } }
+        defer { window.isHidden = true }
+        page.rows.insert(contentsOf: (0..<100).map { Row(id: $0, height: 90) }, at: 0)
+        page.position.scrollTo(y: 2_000)
+        laidOut(page, scroll)
+        XCTAssertEqual(scroll.contentOffset.y, 2_000 - scroll.adjustedContentInset.top, accuracy: 1)
+    }
+
+    /// Find in chat draws every row, and closing it the newest alone: rows that left above a match the owner went to are no join,
+    /// which would take the page to the top of those that are left. The scroll view pulls it back to their end, as it did.
+    func testRowsThatLeaveTheTopAreNoJoin() throws {
         let page: Page = Page(Array(repeating: 90, count: 130))
         let (window, scroll) = try shown(page) { rows in LazyVStack(spacing: 0) { rows } }
         defer { window.isHidden = true }
@@ -105,8 +119,7 @@ final class TranscriptPlaceTests: XCTestCase {
         laidOut(page, scroll)
         page.rows.removeFirst(100)
         laidOut(page, scroll)
-        XCTAssertGreaterThanOrEqual(scroll.contentOffset.y, -scroll.adjustedContentInset.top)
-        XCTAssertLessThanOrEqual(scroll.contentOffset.y, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height + 1)
+        XCTAssertEqual(scroll.contentOffset.y, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height, accuracy: 1)
     }
 
     private func shown(_ page: Page, @ViewBuilder stack: @escaping (AnyView) -> some View) throws -> (UIWindow, UIScrollView) {
