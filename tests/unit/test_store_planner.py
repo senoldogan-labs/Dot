@@ -3,6 +3,7 @@ through that run's events, not through the events of that kind of every run, whi
 
 import asyncio
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from dotagent.store import stats
+from dotagent.store.backup import make_backup, unpack_backup
 from dotagent.store.db import Store
 
 RUNS: int = 60
@@ -160,6 +162,76 @@ async def test_the_library_s_chats_are_told_from_the_indexes_of_their_own_runs(t
         assert plan[helper - 1].startswith("LIST SUBQUERY"), (filled, plan)  # Once, not for each run.
         if not filled:
             _fill(path)
+
+
+async def test_whether_a_chat_read_outside_content_is_read_from_its_marked_events_alone(tmp_path: Path) -> None:
+    """Item 4429: a chat that read none was told so only after every result of all its runs was parsed, once for each
+    hit of a search. Without statistics and with them, the read goes through the index of the marked events."""
+    path: Path = tmp_path / "dot.sqlite3"
+    await (await Store.open(path, tmp_path / "screenshots")).close()
+    _fill(path)
+    for _ in range(2):
+        store: Store = await Store.open(path, tmp_path / "screenshots")
+        asked: list[str] = []
+        try:
+            await store._db.set_trace_callback(asked.append)
+            assert not await store.chat_ever_tainted("thr_1")
+            await store._db.set_trace_callback(None)
+            (read,) = asked
+            plan: list[str] = [str(row["detail"]) for row in await store._all(f"EXPLAIN QUERY PLAN {read}", ())]
+            # A newer SQLite calls the index a covering one.
+            assert any("INDEX events_read_outside (run_id=?)" in step for step in plan), plan
+        finally:
+            await store.close()
+
+
+async def test_an_event_that_is_no_json_opens_the_store_and_marks_its_chat_as_having_read_outside(
+    tmp_path: Path,
+) -> None:
+    """Item 4429: the index of the marked events is made over every stored row at the open. A broken one must not keep
+    Dot from starting, and what cannot be read is never told as clean."""
+    path: Path = tmp_path / "dot.sqlite3"
+    await (await Store.open(path, tmp_path / "screenshots")).close()
+    _fill(path)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("DROP INDEX IF EXISTS events_read_outside")
+        connection.execute("INSERT INTO events(run_id, ts, kind, data) VALUES('run_007', 1, 'tool_result', '{\"tai')")
+        connection.execute("UPDATE runs SET thread_id = 'thr_2' WHERE id = 'run_008'")
+    store: Store = await Store.open(path, tmp_path / "screenshots")
+    try:
+        assert await store.chat_ever_tainted("thr_1")
+        assert not await store.chat_ever_tainted("thr_2")
+    finally:
+        await store.close()
+
+
+async def test_a_file_without_the_index_answers_once_opened_and_a_lost_index_is_never_told_as_clean(
+    tmp_path: Path,
+) -> None:
+    """Item 4429: the question names its index, which an older Dot's file and a copy of one lack. Opening either makes
+    it before anything can ask. Taken away under an open store, the question fails; it does not say "clean"."""
+    older: Path = tmp_path / "dot.sqlite3"
+    await (await Store.open(older, tmp_path / "screenshots")).close()
+    _fill(older)
+    with closing(sqlite3.connect(older)) as connection, connection:
+        connection.execute("DROP INDEX events_read_outside")
+        connection.execute("UPDATE runs SET thread_id = 'thr_2' WHERE id = 'run_008'")
+        connection.execute(
+            "INSERT INTO events(run_id, ts, kind, data) VALUES('run_007', 1, 'tool_result', '{\"tainted\":true}')"
+        )
+    restored: Path = tmp_path / "restored.sqlite3"
+    unpack_backup(Path(make_backup(older, tmp_path / "backups", tmp_path / "partial", time.time()).path), restored)
+    for path in (older, restored):
+        store: Store = await Store.open(path, tmp_path / "screenshots")
+        try:
+            assert await store.chat_ever_tainted("thr_1")
+            assert not await store.chat_ever_tainted("thr_2")
+            await store._db.execute("DROP INDEX events_read_outside")
+            for chat in ("thr_1", "thr_2"):
+                with pytest.raises(sqlite3.OperationalError, match="no such index"):
+                    await store.chat_ever_tainted(chat)
+        finally:
+            await store.close()
 
 
 async def test_statistics_that_fail_at_the_close_are_logged_and_the_store_closes(

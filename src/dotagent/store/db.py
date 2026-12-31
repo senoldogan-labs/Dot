@@ -494,6 +494,13 @@ _FILE_SUCCESSES: str = (
     "kind = 'tool_result' AND CASE WHEN json_valid(data)"
     f" THEN json_extract(data, '$.tool') IN ({FILE_WRITE_TOOLS_SQL}) AND json_extract(data, '$.ok') = 1 ELSE 0 END"
 )
+# The events that say their run read content third parties can author, as the index ``events_read_outside`` holds them
+# (item 4429). Data that is no JSON counts as one: it stops neither the store's opening nor an insert, and what cannot
+# be read is not told as clean.
+_READ_OUTSIDE: str = (
+    "kind IN ('tool_result', 'run_queued', 'steer') AND CASE WHEN json_valid(data)"
+    " THEN json_extract(data, '$.tainted') = 1 ELSE 1 END"
+)
 _ATTACHED_FILES: str = (
     "SELECT events.run_id AS run_id, events.ts AS ts, json_extract(file.value, '$.name') AS name,"
     " json_extract(file.value, '$.id') AS attachment_id FROM (SELECT run_id, ts, data FROM events WHERE kind = ?"
@@ -2223,6 +2230,8 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     # What the files search reads (item 4226). They begin with ``kind``, as ``events_kind_ts`` would be taken otherwise.
     f"CREATE INDEX IF NOT EXISTS events_file_write_calls ON events(kind, ts) WHERE {_FILE_WRITES}",
     f"CREATE INDEX IF NOT EXISTS events_file_write_results ON events(kind, ts) WHERE {_FILE_SUCCESSES}",
+    # What :meth:`Store.chat_ever_tainted` reads (item 4429).
+    f"CREATE INDEX IF NOT EXISTS events_read_outside ON events(run_id) WHERE {_READ_OUTSIDE}",
     # What the Usage page reads the plan's windows by (item 4257).
     PLAN_WINDOW_INDEX,
 )
@@ -4161,11 +4170,12 @@ class Store:
         runs says it was tainted (a step's result, its start, a note of Dot's that carried such content: item 974), or
         ``dotx prune`` recorded that one ended so (item 556).
         The owner's later words clear a run's taint, not what it read, which the chat's history keeps (item 893), nor
-        the mark the chat kept of a run deleted since whose words it holds (item 952)."""
+        the mark the chat kept of a run deleted since whose words it holds (item 952).
+        The index is named, as SQLite would take ``events_run_kind_id`` and parse every result of the chat (item
+        4429)."""
         row = await self._one(
-            "SELECT 1 FROM events JOIN runs ON runs.id = events.run_id"
-            " WHERE runs.thread_id = ? AND events.kind IN ('tool_result', 'run_queued', 'steer')"
-            " AND json_extract(events.data, '$.tainted') = 1"
+            "SELECT 1 FROM runs CROSS JOIN events INDEXED BY events_read_outside ON events.run_id = runs.id"
+            f" WHERE runs.thread_id = ? AND {_READ_OUTSIDE}"
             " UNION ALL SELECT 1 FROM run_taints JOIN runs ON runs.id = run_taints.run_id WHERE runs.thread_id = ?"
             " UNION ALL SELECT 1 FROM thread_taints WHERE thread_id = ?"
             " LIMIT 1",
