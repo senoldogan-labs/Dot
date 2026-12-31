@@ -25,7 +25,7 @@ final class TranscriptPlace {
     private var join: Join = .none
     /// How far the offset was moved since it was last asked for, which no finger did, in the whole points it is read in.
     private var moved: Int = 0
-    /// The first of the rows that are never lazy; `nil` for a transcript of those alone.
+    /// The first of the rows that are never lazy; `nil` while no row is drawn.
     var neverLazy: String?
     fileprivate weak var probe: UIView?
 

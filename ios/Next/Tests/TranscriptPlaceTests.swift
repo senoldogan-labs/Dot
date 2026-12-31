@@ -39,6 +39,59 @@ final class TranscriptPlaceTests: XCTestCase {
         }
     }
 
+    /// The chat screen's two stacks, the lower one never lazy, with rows whose heights no stack can tell before it makes them.
+    private struct TwoStacks: View {
+        let place: TranscriptPlace
+        let neverLazy: Int
+        let seen: Seen
+
+        /// Where the rows stand on the screen.
+        @MainActor final class Seen { var tops: [Int: CGFloat] = [:] }
+
+        var body: some View {
+            ScrollView {
+                VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) { ForEach(0..<neverLazy, id: \.self) { row($0) } }
+                    VStack(spacing: 0) { ForEach(neverLazy..<(neverLazy + 20), id: \.self) { row($0) } }
+                }
+                .background { HoldsTranscriptPlace(place: place, neverLazy: String(neverLazy), endIsHeld: { false }) }
+                .coordinateSpace(.named(TranscriptPlace.space))
+            }
+        }
+
+        private func row(_ id: Int) -> some View {
+            Text(String(repeating: "Line \(id) of the list is paid. ", count: [1, 9, 2, 24][id % 4])).frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { seen.tops[id] = $0 }
+                .onDisappear { seen.tops[id] = nil }
+                .stands(in: place, as: String(id))
+        }
+    }
+
+    /// As the first lazy row comes into sight, the stack measures its last ones, with none on the screen that it would keep in place:
+    /// the page leapt by the whole correction there.
+    func testAScrollUpIntoTheLazyRowsMovesByItselfAlone() throws {
+        let seen: TwoStacks.Seen = TwoStacks.Seen()
+        let scene: UIWindowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window: UIWindow = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: TwoStacks(place: TranscriptPlace(), neverLazy: 200, seen: seen))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        func scrolls(in view: UIView) -> [UIScrollView] { ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let scroll: UIScrollView = try XCTUnwrap(scrolls(in: window).first)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        scroll.contentOffset.y = scroll.contentSize.height - scroll.bounds.height
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        for step in 1...80 {
+            let before: [Int: CGFloat] = seen.tops.filter { $0.value > 0 && $0.value < scroll.bounds.height - 100 }
+            scroll.contentOffset.y -= 60
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+            let went: [CGFloat] = before.compactMap { id, top in seen.tops[id].map { $0 - top } }
+            XCTAssertEqual(went.max() ?? 0, 60, accuracy: 2, "step \(step)")
+            XCTAssertEqual(went.min() ?? 0, 60, accuracy: 2, "step \(step)")
+        }
+    }
+
     /// Rows above the screen measured far taller, then shorter, as the chat of the report's were: the row read stays.
     func testWhatIsReadStaysAsRowsAboveAreMeasured() throws {
         let page: Page = Page([3_000, 3_000] + Array(repeating: 200, count: 12))
