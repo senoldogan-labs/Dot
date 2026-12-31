@@ -906,7 +906,10 @@ async def test_a_wait_for_text_that_does_not_come_fails_and_still_shows_the_page
     assert not wait.appeared
     assert 1.4 < wait.waited_s < 3.0, wait.waited_s
     # A slow Mac still answers the click as the words come: they are in that answer, and nothing changed since.
-    assert "Order placed" in clicked.view.body + wait.view.body
+    if "Order placed" in clicked.view.body:
+        assert "no change since the last observation" in wait.view.body
+    else:
+        assert "Order placed" in wait.view.body
     result: ToolResult = wait_text_result(wait, "n0nce", 20_000)
     assert result.is_error
     assert result.untrusted  # the gate counts no failed result as a read, and this one shows the page
