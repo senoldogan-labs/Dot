@@ -989,7 +989,8 @@ final class ChatUITests: XCTestCase {
             XCTAssertTrue(row.waitForExistence(timeout: 5))
             row.tap()
             XCTAssertTrue(app.staticTexts["The booking page lists two free afternoons next week."].waitForExistence(timeout: 5))
-            let step: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "dentist.example")).firstMatch
+            // The step's own row: the helper's row in the chat under the sheet names the page too (item 4407).
+            let step: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'tools.row' AND label CONTAINS %@", "dentist.example")).firstMatch
             // The helper's answer above is present: the hidden setting has no step to wait for.
             let stepShown = parentShows ? step.waitForExistence(timeout: 2) : step.exists
             XCTAssertEqual(stepShown, parentShows, "the helper's steps follow its parent's Show steps (\(parentShows))")
@@ -2398,6 +2399,8 @@ final class ChatUITests: XCTestCase {
         guard transcript.waitForExistence(timeout: 10) else { return nil }
         let newest: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "the dentist shows two slots")).firstMatch
         guard newest.waitForExistence(timeout: 10) else { return nil }
+        // At the largest text size the row of a helper at work (item 4407) fills the screen at the chat's end: they stand above.
+        for _ in 0..<8 where !transcript.frame.intersects(newest.frame) { transcript.swipeDown(velocity: .slow) }
         var previous: CGRect?
         let settled = holds(within: 5) {
             guard newest.exists else { previous = nil; return false }

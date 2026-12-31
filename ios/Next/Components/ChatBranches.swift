@@ -66,24 +66,22 @@ private struct BranchLine: Shape {
 }
 
 /// A branch's title and state after its face. At the accessibility sizes the title shows whole, as every name on Home does
-/// (item 4268), with the state under it; at the usual ones it is one line. The texts have names, by which the system's
-/// audit says which one it means.
+/// (item 4268), with the state under it; at the usual ones it is one line. One title through both: with a view of its own
+/// for each, the system's audit, which grows the text and looks for it again, found it gone and called it clipped.
 struct BranchWords: View {
     let chat: ChatRowModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(chat.title).textRole(.body).foregroundStyle(Tone.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("home.branchWrappedTitle")
-                BranchState(chat: chat).accessibilityIdentifier("home.branchState")
-            }
-        } else {
-            Text(chat.title).textRole(.body).foregroundStyle(Tone.text).lineLimit(1)
-                .accessibilityIdentifier("home.branchTitle")
-            Spacer(minLength: Space.xs)
+        let large: Bool = dynamicTypeSize.isAccessibilitySize
+        let layout: AnyLayout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xs))
+        layout {
+            Text(chat.title).textRole(.body).foregroundStyle(Tone.text)
+                .lineLimit(large ? nil : 1)
+                .fixedSize(horizontal: false, vertical: large)
+                .accessibilityIdentifier(large ? "home.branchWrappedTitle" : "home.branchTitle")
+            if !large { Spacer(minLength: Space.xs) }
             BranchState(chat: chat).layoutPriority(1).accessibilityIdentifier("home.branchState")
         }
     }
