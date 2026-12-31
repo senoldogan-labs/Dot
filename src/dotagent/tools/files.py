@@ -196,23 +196,23 @@ _PDF_KEPT_BYTES: int = 32 * 1024 * 1024
 # How long a part goes on to the next page that is a picture (item 4461), well inside the time ``read_file`` has: one
 # takes half a second, and many times that on a busy Mac.
 _PICTURES_S: float = 25.0
-# What heads the words of such a page, and those of the next one that has a text of its own.
+# What heads the words of such a page, those of the next one that has a text of its own, and what is said of a picture
+# that gave none.
 _FROM_PICTURE: str = "[read from the picture of page "
 _OWN_TEXT: str = "[own text of page "
+_NO_WORDS: str = "[page "
 _BREAK_ENDS: str = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
 @dataclass(frozen=True)
 class _PdfKept:
-    """The texts of a PDF's first ``read`` of ``pages`` pages, those that have any, with their lines and bytes, and
-    whether a later read would find them the same: a picture that could not be read may be the next time."""
+    """The texts of a PDF's first ``read`` of ``pages`` pages, those that have any, with their lines and bytes."""
 
     pages: int
     read: int
     texts: tuple[str, ...]
     lines: int
     size: int
-    lasting: bool
 
 
 _PDF_KEPT: OrderedDict[tuple[str, int, int, int], _PdfKept] = OrderedDict()
@@ -247,8 +247,7 @@ def _pdf_part(handle: BinaryIO, path: Path, offset: int, limit: int, budget: int
             if document.isLocked():
                 raise ToolExecutionError("the PDF is password protected", {"path": str(path)})
             kept = _pdf_read_on(document, kept, offset, want, budget)
-        if kept.lasting:
-            _keep_pdf(key, kept)
+        _keep_pdf(key, kept)
     return "\n".join(kept.texts), kept.read >= kept.pages
 
 
@@ -259,7 +258,6 @@ def _pdf_read_on(document: PdfDocumentLike, kept: _PdfKept | None, offset: int, 
     texts: list[str] = [] if kept is None else list(kept.texts)
     read, lines, size = (0, 0, 0) if kept is None else (kept.read, kept.lines, kept.size)
     pages: int = document.pageCount()
-    lasting: bool = True
     in_hand: int = sum(len(line) for line in islice(_extracted_lines("\n".join(texts)), offset - 1, None))
     until: float = time.monotonic() + _PICTURES_S
     while lines < want and read < pages:
@@ -268,8 +266,7 @@ def _pdf_read_on(document: PdfDocumentLike, kept: _PdfKept | None, offset: int, 
         if page is not None and not text.strip():
             if in_hand >= budget or time.monotonic() > until:
                 break
-            text, known = _picture_text(page, read + 1)
-            lasting = lasting and known
+            text = _picture_text(page, read + 1)
         elif text and texts and texts[-1].startswith(_FROM_PICTURE):
             text = f"{_OWN_TEXT}{read + 1}]\n{text}"
         read += 1
@@ -281,27 +278,36 @@ def _pdf_read_on(document: PdfDocumentLike, kept: _PdfKept | None, offset: int, 
         lines += len(_EXTRACTED_BREAK.findall(text)) + (0 if text[-1] in _BREAK_ENDS else 1)
         texts.append(text)
         size += len(text.encode()) + 1
-    return _PdfKept(pages, read, tuple(texts), lines, size, lasting)
+    return _PdfKept(pages, read, tuple(texts), lines, size)
 
 
-def _picture_text(page: PdfPageLike, number: int) -> tuple[str, bool]:
-    """What stands on the picture of ``page``, headed by its ``number`` and by what may be wrong in it, "" for a page
-    with nothing drawn on it; and whether it is known now: Vision may read the next time what it failed to read."""
+def _picture_text(page: PdfPageLike, number: int) -> str:
+    """What stands on the picture of ``page``, headed by its ``number`` and by what may be wrong in it; "" for a page
+    with nothing drawn on it."""
+    try:
+        words: str | None = _picture_words(page, number)
+    except (DesktopError, InvalidValueError) as error:
+        _log.warning("pdf_page_unread", page=number, error=str(error))
+        return f"{_NO_WORDS}{number} is a picture this Mac could not read: {error.message}]"
+    if words is None:
+        return ""
+    if not words:
+        return f"{_NO_WORDS}{number} is a picture with no words this Mac could read]"
+    rows: str = ", and so may what shares a row" if "\t" in words else ""
+    return f"{_FROM_PICTURE}{number}: a letter may be wrong{rows}]\n{words}"
+
+
+def _picture_words(page: PdfPageLike, number: int) -> str | None:
+    """:func:`dotagent.previews.scans.page_words` of ``page``, asked for once more when Vision fails: what is known of
+    the page then is kept as long as the file stands."""
     # Core Graphics and Vision are macOS's: loaded when a page is a picture, as PDFKit is (item 1270).
     from dotagent.previews.scans import page_words
 
     try:
-        words: str | None = page_words(page.pageRef())
-    except (DesktopError, InvalidValueError) as error:
-        _log.warning("pdf_page_unread", page=number, error=str(error))
-        unread: str = f"[page {number} is a picture this Mac could not read: {error.message}]"
-        return unread, isinstance(error, InvalidValueError)
-    if words is None:
-        return "", True
-    if not words:
-        return f"[page {number} is a picture with no words this Mac could read]", True
-    rows: str = ", and so may what shares a row" if "\t" in words else ""
-    return f"{_FROM_PICTURE}{number}: a letter may be wrong{rows}]\n{words}", True
+        return page_words(page.pageRef())
+    except DesktopError as error:
+        _log.warning("pdf_page_tried_again", page=number, error=str(error))
+        return page_words(page.pageRef())
 
 
 def _picture_begun_before(text: str, offset: int) -> str:
@@ -309,7 +315,7 @@ def _picture_begun_before(text: str, offset: int) -> str:
     the part before it has it, and what may be wrong here is said here too."""
     head, line = "", ""
     for line in islice(_extracted_lines(text), offset):
-        head = line if line.startswith((_FROM_PICTURE, _OWN_TEXT)) else head
+        head = line if line.startswith((_FROM_PICTURE, _OWN_TEXT, _NO_WORDS)) else head
     return f"{head}\n" if head.startswith(_FROM_PICTURE) and line != head else ""
 
 

@@ -257,6 +257,8 @@ def test_a_page_that_is_a_picture_is_read_in_its_place_and_said_to_be(
     # picture does not look at it.
     assert _read(path, 4, 1).text.splitlines()[:2] == [expected[1], "     4\tMaksu\t6,00"]
     assert _read(path, 6, 1).text.splitlines()[0] == "     6\town again"
+    after: _Document = _Document([_Picture("seen"), _Picture(""), "its own\nand more"])
+    assert _read(_write(tmp_path, stand_in, "after.pdf", after), 5, 1).text.splitlines()[0] == "     5\tand more"
     assert document.looks == 3  # the two pictures and the blank page
     before: _Document = _Document(["one\ntwo\nthree\nfour", _Picture("not wanted yet")])
     _read(_write(tmp_path, stand_in, "before.pdf", before), 1, 2)
@@ -298,16 +300,26 @@ def test_no_more_pictures_are_read_than_the_part_can_show(tmp_path: Path, stand_
     assert document.looks == 5
 
 
-def test_a_picture_that_cannot_be_read_hides_no_other_page_and_is_tried_again(
+def test_a_picture_is_tried_twice_and_one_that_is_never_read_holds_up_no_other(
     tmp_path: Path, stand_in: dict[bytes, _Document], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(page: str) -> str | None:
-        raise DesktopError("Vision could not read the picture", {})
+    """Were nothing kept of a scan with such a page, each part would begin at its first page again and a long one would
+    never be read to its end."""
+    failures: dict[str, int] = {"always": 99, "once": 1}
+    tried: list[str] = []
 
-    path: Path = _write(tmp_path, stand_in, "half.pdf", _Document([_Picture("lost"), "its own words"]))
-    with monkeypatch.context() as patch:
-        patch.setattr("dotagent.previews.scans.page_words", broken)
-        told: str = _read(path, 1, 5).text
-    assert "[page 1 is a picture this Mac could not read: Vision could not read the picture]" in told
-    assert "its own words" in told
-    assert "     2\tlost" in _read(path, 1, 5).text
+    def failing(page: str) -> str | None:
+        tried.append(page)
+        if failures.get(page, 0) > 0:
+            failures[page] -= 1
+            raise DesktopError("Vision could not read the picture", {})
+        return _words(page)
+
+    monkeypatch.setattr("dotagent.previews.scans.page_words", failing)
+    pages: list[str | None] = [_Picture("always"), _Picture("once"), *(_Picture(f"scan {n}") for n in range(3, 8))]
+    path: Path = _write(tmp_path, stand_in, "scan.pdf", _Document(pages))
+    first: str = _read(path, 1, 3).text
+    assert "[page 1 is a picture this Mac could not read: Vision could not read the picture]" in first
+    assert "     3\tonce" in first and first.endswith("pass offset=4 to continue]")
+    assert "scan 7" in _read(path, 4, 50).text
+    assert tried == ["always", "always", "once", "once", *(f"scan {n}" for n in range(3, 8))]
