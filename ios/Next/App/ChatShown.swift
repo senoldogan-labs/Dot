@@ -49,6 +49,8 @@ final class ChatShown {
     private var key: ShownKey?
     private var drawn: ChatDrawn = .empty
     private var decided: (version: Int, asks: [String: String])?
+    /// The first row of the newest steps the chat was opened with while older ones were still to come (item 4445).
+    private var seam: String?
     private let decisions: RunFacts<(ask: String, status: String)> = RunFacts { event in
         guard event.kind == "approval_decided", let ask: String = event.data["approval_id"]?.string else { return nil }
         return (ask, event.data["status"]?.string ?? "")
@@ -62,7 +64,7 @@ final class ChatShown {
     func drawn(of chat: ChatProjection, key next: ShownKey) -> ChatDrawn {
         if key == next { return drawn }
         let items: [TranscriptItem] = placingOrders(transcript(of: chat, key: next), in: chat)
-        let blocks: [TranscriptBlock] = TranscriptBlock.of(streamItems(items), sources: memo.fileSources)
+        let blocks: [TranscriptBlock] = joined(streamItems(items), run: chat.runOpenedAtItsEnd)
         var ended: [String: String] = [:]
         for run in (chat.view.map(DotEngine.ownRuns(of:)) ?? []) + chat.taskRuns where !run.isActive {
             ended[run.threadId] = run.id
@@ -73,9 +75,16 @@ final class ChatShown {
         return drawn
     }
 
+    /// The blocks of `items`, the newest steps of `run`, whose older ones are still to come, in blocks of their own.
+    private func joined(_ items: [TranscriptItem], run: String?) -> [TranscriptBlock] {
+        if let run, let message = items.firstIndex(where: { $0.id == "u:\(run)" }), message + 1 < items.count { seam = items[message + 1].id }
+        return TranscriptBlock.of(items, sources: memo.fileSources, seam: seam)
+    }
+
     /// The chat's transcript told as `key` says, its runs' rows taken from the memo while they are the same.
-    func transcript(of chat: ChatProjection, key: ShownKey) -> [TranscriptItem] {
-        switch key.telling {
+    func transcript(of held: ChatProjection, key: ShownKey) -> [TranscriptItem] {
+        let chat: ChatProjection = held.readable
+        return switch key.telling {
         case .steps(let mode):
             DotEngine.transcript(
                 of: chat, pending: key.pending, mode: mode, streaming: key.streaming, context: key.context, lines: key.lines, memo: memo)

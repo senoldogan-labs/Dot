@@ -43,6 +43,17 @@ enum TranscriptWindow: Equatable {
         return following && ids.count - at > 3 * tail ? last : at
     }
 
+    /// The window a chat opens with: its newest blocks, and of a run whose older steps still come (`run`, item 4445) those
+    /// after its message, so that the steps that come go before the window and move nothing in it. `nil` with no block to
+    /// begin at. Pure.
+    static func opening(_ blocks: [TranscriptBlock], run: String?) -> TranscriptWindow? {
+        let newest: ArraySlice<TranscriptBlock> = Self.newest(blocks)
+        guard let run, let message = blocks.firstIndex(where: { $0.id == "u:\(run)" }), message + 1 < blocks.count else {
+            return newest.first.map { .from($0.id) }
+        }
+        return .from(blocks[max(message + 1, newest.startIndex)].id)
+    }
+
     private static func newest(_ blocks: [TranscriptBlock]) -> ArraySlice<TranscriptBlock> {
         blocks.count <= whole ? blocks[...] : blocks.suffix(first)
     }
