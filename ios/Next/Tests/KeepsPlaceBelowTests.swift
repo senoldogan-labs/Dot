@@ -15,10 +15,11 @@ final class KeepsPlaceBelowTests: XCTestCase {
         var written: CGFloat = 2_100
         var first: String = "u:run_a"
         var endIsHeld: Bool = false
+        var position: ScrollPosition = ScrollPosition()
     }
 
     private struct Transcript: View {
-        let page: Page
+        @Bindable var page: Page
 
         var body: some View {
             ScrollView {
@@ -28,6 +29,7 @@ final class KeepsPlaceBelowTests: XCTestCase {
                     Color.blue.frame(height: page.written)
                 }
             }
+            .scrollPosition($page.position)
         }
     }
 
@@ -66,6 +68,17 @@ final class KeepsPlaceBelowTests: XCTestCase {
         page.endIsHeld = false
         scroll.contentOffset.y = 3_000
         stays("a row of the stack on the screen") { page.above += 500 }
+    }
+
+    /// Find in chat draws every row and scrolls to a match in one go: the scroll is what the owner asked for.
+    func testAScrollMadeAsTheRowsChangeIsNotTakenBack() throws {
+        let page: Page = Page()
+        let (window, scroll) = try shown(page)
+        defer { window.isHidden = true }
+        page.above += 9_000
+        page.position.scrollTo(y: 2_000)
+        laidOut(scroll, page.above + page.written)
+        XCTAssertEqual(scroll.contentOffset.y, 2_000 - scroll.adjustedContentInset.top, accuracy: 1)
     }
 
     private func shown(_ page: Page) throws -> (UIWindow, UIScrollView) {

@@ -29,7 +29,7 @@ struct KeepsPlaceBelow: UIViewRepresentable {
         fileprivate var below: String?
         fileprivate var height: CGFloat?
         private weak var scroll: UIScrollView?
-        /// The offset as the content's size changes, before a scroll view at rest is pulled back to the end of a shorter one.
+        /// The offset as the content's size changes.
         private var offset: CGFloat?
         private var sizes: NSKeyValueObservation?
 
@@ -52,6 +52,11 @@ struct KeepsPlaceBelow: UIViewRepresentable {
             defer { (height, offset) = (bounds.height, nil) }
             guard let height, height != bounds.height, !endIsHeld(), let scroll else { return }
             let stood: CGFloat = offset ?? scroll.contentOffset.y
+            // A scroll view at rest is pulled back to the end of a content that got shorter; any other move in this pass was
+            // meant, a scroll to a row.
+            let end: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+            let pulledBack: Bool = stood > end && abs(scroll.contentOffset.y - end) < 1
+            guard pulledBack || abs(scroll.contentOffset.y - stood) < 1 else { return }
             // With a row of the stack on the screen the scroll view keeps that row in its place itself.
             guard convert(bounds.origin, to: scroll).y + height <= stood else { return }
             scroll.contentOffset.y = stood + bounds.height - height
