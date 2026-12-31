@@ -257,8 +257,10 @@ def test_a_page_that_is_a_picture_is_read_in_its_place_and_said_to_be(
     # picture does not look at it.
     assert _read(path, 4, 1).text.splitlines()[:2] == [expected[1], "     4\tMaksu\t6,00"]
     assert _read(path, 6, 1).text.splitlines()[0] == "     6\town again"
-    after: _Document = _Document([_Picture("seen"), _Picture(""), "its own\nand more"])
-    assert _read(_write(tmp_path, stand_in, "after.pdf", after), 5, 1).text.splitlines()[0] == "     5\tand more"
+    after: _Document = _Document([_Picture("[page 1 of 3]\nseen"), _Picture(""), "its own\nand more"])
+    later: Path = _write(tmp_path, stand_in, "after.pdf", after)
+    assert _read(later, 3, 1).text.splitlines()[0] == "[read from the picture of page 1: a letter may be wrong]"
+    assert _read(later, 6, 1).text.splitlines()[0] == "     6\tand more"
     assert document.looks == 3  # the two pictures and the blank page
     before: _Document = _Document(["one\ntwo\nthree\nfour", _Picture("not wanted yet")])
     _read(_write(tmp_path, stand_in, "before.pdf", before), 1, 2)

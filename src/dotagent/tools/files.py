@@ -200,7 +200,7 @@ _PICTURES_S: float = 25.0
 # that gave none.
 _FROM_PICTURE: str = "[read from the picture of page "
 _OWN_TEXT: str = "[own text of page "
-_NO_WORDS: str = "[page "
+_NO_WORDS: re.Pattern[str] = re.compile(r"\[page \d+ is a picture ")
 _BREAK_ENDS: str = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
@@ -288,11 +288,11 @@ def _picture_text(page: PdfPageLike, number: int) -> str:
         words: str | None = _picture_words(page, number)
     except (DesktopError, InvalidValueError) as error:
         _log.warning("pdf_page_unread", page=number, error=str(error))
-        return f"{_NO_WORDS}{number} is a picture this Mac could not read: {error.message}]"
+        return f"[page {number} is a picture this Mac could not read: {error.message}]"
     if words is None:
         return ""
     if not words:
-        return f"{_NO_WORDS}{number} is a picture with no words this Mac could read]"
+        return f"[page {number} is a picture with no words this Mac could read]"
     rows: str = ", and so may what shares a row" if "\t" in words else ""
     return f"{_FROM_PICTURE}{number}: a letter may be wrong{rows}]\n{words}"
 
@@ -315,7 +315,7 @@ def _picture_begun_before(text: str, offset: int) -> str:
     the part before it has it, and what may be wrong here is said here too."""
     head, line = "", ""
     for line in islice(_extracted_lines(text), offset):
-        head = line if line.startswith((_FROM_PICTURE, _OWN_TEXT, _NO_WORDS)) else head
+        head = line if line.startswith((_FROM_PICTURE, _OWN_TEXT)) or _NO_WORDS.match(line) else head
     return f"{head}\n" if head.startswith(_FROM_PICTURE) and line != head else ""
 
 
