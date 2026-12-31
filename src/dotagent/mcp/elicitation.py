@@ -20,13 +20,12 @@ A rejection that names a capability the client did not provide is turned into Do
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Literal
 
 from mcp.types import ElicitRequestParams, ElicitRequestURLParams, ElicitResult
 from pydantic import JsonValue
 
-from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import redact_secrets, truncate_middle
 from dotagent.core.types import FrozenModel
 from dotagent.policy.spend import find_amounts
@@ -67,11 +66,12 @@ _THIS_CALL: frozenset[str] = frozenset({"once", "time", "this", "one", "just", "
 _ONCE: frozenset[str] = frozenset({"once", "time"})
 _WORD: re.Pattern[str] = re.compile(r"[a-z]+")
 # How a question writes money that :func:`find_amounts` reads by its sign or its code alone: the currency written out
-# after the number ("40 euros"). And what it would take for a code that is none: the word "try" before a number.
+# after the number ("40 euros", not "3 European" or "2 pounds of flour"). And what it takes for a code that is a word:
+# "try 3 more", "30 sek".
 _SPELLED_OUT: re.Pattern[str] = re.compile(
-    r"(?i)(?<=\d)\s?(?:(?:euro(?!p)|avro|doll?ar|pound|sterlin|lira)\w*|(?:kr|kron(?:e|a|er|or)|francs?|franken)\b)"
+    r"(?i)(?<=\d)\s?(?:(?:euro(?!p)|doll?ar|sterlin|lira)\w*|pounds?\b(?!\s+of\b)|(?:kr|kron(?:e|a|er|or)|francs?|franken)\b)"
 )
-_TRY: re.Pattern[str] = re.compile(r"\b[Tt]ry\b")
+_NO_CODE: re.Pattern[str] = re.compile(r"\b(?:[Tt]ry|[Ss]ek)\b")
 # A field's name is the server's word: in Dot's own line it keeps the characters of a name alone.
 _UNSAFE_NAME: re.Pattern[str] = re.compile(r"[^A-Za-z0-9_.-]+")
 _CAMEL: re.Pattern[str] = re.compile(r"([a-z])([A-Z])")
@@ -190,12 +190,25 @@ def confirmation_content(schema: Mapping[str, JsonValue]) -> tuple[dict[str, Ans
     return content, tuple(missing)
 
 
+def _said(value: JsonValue) -> Iterator[str]:
+    """Every text and number in ``value``, the names of its fields too."""
+    if isinstance(value, dict):
+        for name, part in value.items():
+            yield name
+            yield from _said(part)
+    elif isinstance(value, list):
+        for part in value:
+            yield from _said(part)
+    else:
+        yield str(value)
+
+
 def _names_money(message: str, schema: Mapping[str, JsonValue]) -> bool:
     """Whether a form names an amount of money, in its ``message`` or in whatever its fields say (item 4465): a price,
     the total of an invoice, or an amount it repeats from the words of the call. Dot does not tell these apart: no list
     of words does, and the words of a call are the run's, no yes of the owner's."""
-    asked: str = _TRY.sub(" ", _SPELLED_OUT.sub(" EUR", f"{message}\n{dumps_compact(dict(schema))}"))
-    return any(amount.value for amount in find_amounts(asked))
+    asked: str = "\n".join((message, *_said(dict(schema))))
+    return any(amount.value for amount in find_amounts(_NO_CODE.sub(" ", _SPELLED_OUT.sub(" EUR", asked))))
 
 
 def _field_names(names: Sequence[str]) -> tuple[str, ...]:

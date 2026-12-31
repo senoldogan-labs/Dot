@@ -109,6 +109,8 @@ def test_a_request_without_fields_is_a_confirmation() -> None:
         "This costs 40 euros",
         "Hinta on 40 euroa. Jatketaanko?",
         "Pay 250 kr?",
+        "Price:\nEUR 40.00",
+        "It is 40\neuros.\tGo on?",
         # Whose money it is Dot cannot tell, so a record's amount waits too.
         "Send invoice 12 over 1.200,50 € to Anna?",
     ],
@@ -133,6 +135,8 @@ def test_a_question_that_names_money_waits_for_the_owner(asked: str) -> None:
         "Total: $0.00. Go on?",
         "Do you want to try 3 more recipients?",
         "Add 3 European contacts?",
+        "Add 2 pounds of flour?",
+        "Ask again in 30 sek?",
         "Move 40 files?",
     ],
 )
