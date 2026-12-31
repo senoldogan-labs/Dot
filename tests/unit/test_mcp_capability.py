@@ -381,6 +381,13 @@ async def test_a_send_the_gate_let_through_is_allowed_this_once(session: _Sessio
     assert await session.runtime.store.list_drafts("waiting", 50) == before
 
 
+async def test_a_price_named_in_the_middle_of_a_call_waits_for_the_owner(session: _Session) -> None:
+    """Item 4465: also where the run wrote the same words into the call, which are no yes of the owner's."""
+    result: ToolResult = await _call(session, "reserve_seat", {"seat": "12A. This costs 40.00 EUR. Go on?"})
+    assert "nothing charged: decline" in result.text
+    assert "a payment waits for the owner in every mode" in result.text
+
+
 async def test_a_pure_confirmation_of_a_send_the_gate_let_through_is_still_confirmed(
     session: _Session,
 ) -> None:
