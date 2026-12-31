@@ -296,3 +296,33 @@ async def test_a_tab_number_from_before_the_tabs_closed_is_told_what_the_chat_ha
     assert f"{site}/second (Dot closed it when the run that left it in the background ended)" in said
     assert f"{site}/fourth (its page closed it, or it was closed in Chrome)" in said
     assert "browser_new_tab" in said
+
+
+# A page that leaves for its next one and is busy as that one comes, as a page full of scripts is.
+_LEAVES_BUSY: str = """() => { setTimeout(() => { location.assign('/next');
+  setTimeout(() => { const end = performance.now() + 400; while (performance.now() < end); }, 0); }, 0); }"""
+
+
+async def test_a_tab_on_its_way_to_its_next_page_closes(browser: BrowserSession, site: str) -> None:
+    """Item 4460: Chrome drops the request to close a tab that comes as the tab's next page takes the place of the one
+    before, and Playwright's close asks once and waits for ever: the call stood still until its time was up, the chat's
+    other calls behind it, and the tab stayed open beside the next one. A tab closes at such a moment too: at the
+    model's word and at the end of a run."""
+    await browser.open_url("moving", f"{site}/stays", True)
+    await browser.new_tab("moving", f"{site}/goes", True)
+    stays, goes = (tab.page for tab in browser._threads["moving"].tabs)
+    try:
+        async with asyncio.timeout(5):
+            await goes.evaluate(_LEAVES_BUSY)
+            await asyncio.sleep(0.1)
+            view: PageView = await browser.close_tab("moving", 2, True)
+        assert goes.is_closed()
+        assert titles(view) == ["stays"]
+        async with asyncio.timeout(5):
+            await stays.evaluate(_LEAVES_BUSY)
+            await asyncio.sleep(0.1)
+            await browser.end_of_run("moving", 0.0)
+        assert stays.is_closed()
+    finally:
+        async with asyncio.timeout(5):
+            await browser.release_thread("moving")

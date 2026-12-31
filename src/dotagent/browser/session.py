@@ -354,6 +354,8 @@ async def _landing_after[T](landing: Awaitable[T], done: str | None) -> T:
 
 
 _REAP_INTERVAL_S: float = 60.0
+# How long a tab that was asked to close is waited for before Chrome is asked again (item 4460).
+_CLOSE_AGAIN_S: float = 0.25
 # The longest one part of the reaper's round may take: a hold of the Mac asked for meanwhile waits for it (item 3773).
 _TIDY_MOST_S: float = 60.0
 # The screencast of a tab (``screencast``): JPEG quality, the longest edge, and how often a silent cast says so.
@@ -1573,8 +1575,8 @@ class BrowserSession:
         self._uses: int = 0
         self._used_at: float = time.monotonic()
         self._closed: bool = False
-        # Tabs of quiet reads that could not be closed (item 1297): the reaper's round tries them again.
-        self._stray_scratch: set[Page] = set()
+        # Tabs of Dot's that could not be closed (items 1297 and 4460): the reaper's round tries them again.
+        self._strays: set[Page] = set()
         # Pages of Dot's own Chrome that no thread holds and Chrome names no opener of ours for (item 3971), by page:
         # registered as a tab is, so their downloads and dialogs are held as a tab's are, and forgotten as they close.
         # They are not closed: the owner may have opened one there, or had it handed to that Chrome.
@@ -2761,10 +2763,10 @@ class BrowserSession:
         if early is not None:
             await early.drop()
         try:
-            with self._owner_hold.unless_held(), contextlib.suppress(PlaywrightError):
-                await page.close()
+            with self._owner_hold.unless_held():
+                await self._discard(page)
         except DesktopInputPaused:
-            self._stray_scratch.add(page)  # closed by the reaper once the hold is over
+            self._strays.add(page)  # closed by the reaper once the hold is over
 
     async def _leave_refused_popup(self, opener: Tab, tab: Tab) -> None:
         """Reset ``tab``, a popup taken in on a URL the rules forbid, to a blank page, and say so on its opener (item
@@ -2977,8 +2979,7 @@ class BrowserSession:
         theirs, and the next landing asks again."""
         try:
             with self._owner_hold.unless_held():
-                # Not ``page.close()``, which may never come back for a page on Chrome's error page (item 960).
-                await self._close_scratch(page)
+                await self._close_page(page)
         except DesktopInputPaused:
             return
         except (BrowserError, PlaywrightError) as error:
@@ -3177,8 +3178,7 @@ class BrowserSession:
                 downloads: list[Download] = await self._register(tab)
             except BaseException:
                 # No thread holds the tab yet: closed here, it is not left open in Chrome (the review of every module).
-                with contextlib.suppress(Exception):
-                    await page.close()
+                await self._discard(page)
                 raise
             self._save_held(tab, downloads, thread)
             if page.is_closed():
@@ -3212,12 +3212,7 @@ class BrowserSession:
     async def _close_tab_object(self, thread: ThreadTabs, tab: Tab) -> None:
         if tab in thread.tabs:
             thread.remove(tab)
-        try:
-            await tab.page.close()
-        except Exception as error:
-            if not browser_gone(error):
-                raise
-            _log.warning("browser_tab_close_failed", error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS))
+        await self._discard(tab.page)
 
     @asynccontextmanager
     async def _locked(self, thread_id: str, *, opens: bool = False) -> AsyncIterator[ThreadTabs]:
@@ -4295,7 +4290,7 @@ class BrowserSession:
             html: str = await _read_page_html(page, url)
         finally:
             self._public_only_pages.discard(page)
-            await self._discard_scratch(page)
+            await self._discard(page)
         return _rendered_document(url, landed, html, first, statuses)
 
     async def render_image(self, html: str, width: int, height: int) -> bytes:
@@ -4330,7 +4325,7 @@ class BrowserSession:
                 {"width": width, "height": height, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
             ) from error
         finally:
-            await self._discard_scratch(page)
+            await self._discard(page)
 
     async def _background_tab(self, context: BrowserContext) -> Page:
         """A new tab created in the background through CDP. Playwright's ``new_page`` opens in the foreground, which
@@ -4433,74 +4428,87 @@ class BrowserSession:
                 await page.emulate_media(color_scheme=color_scheme(self._config.appearance))
             except BaseException:
                 # No thread holds the tab yet: it is closed rather than left open in Chrome.
-                with contextlib.suppress(Exception):
-                    await page.close()
+                await self._discard(page)
                 raise
         return page
 
-    async def _discard_scratch(self, page: Page) -> None:
-        """Close the tab of a quiet read at the end of the read, in a ``finally``: a close that fails must not raise
-        there, where it would replace the page already read (or the error that ended the read) with "closing a tab
-        failed" (item 1297). It is logged, and the tab is left to the reaper, whose next round closes it again
+    async def _discard(self, page: Page) -> None:
+        """Close a tab Dot is done with: a chat's, or a quiet read's in the read's ``finally``, where a close that
+        fails must not replace the page already read, or the error that ended the read, with "closing a tab failed"
+        (item 1297). A failure is logged, and the tab is left to the reaper, whose next round closes it again
         (:meth:`_close_strays`). Only the failures a closing tab has are kept out of the way (Chrome's refusal to
         close in time, a target already gone); anything else is a bug and is raised."""
         try:
-            await self._close_scratch(page)
+            await self._close_page(page)
         except (BrowserError, PlaywrightError) as error:
-            self._stray_scratch.add(page)
+            self._strays.add(page)
             _log.warning(
-                "browser_scratch_not_closed",
-                url=truncate_middle(self._shown_to(page, page.url), _SHOWN_URL_CHARS),
+                "browser_tab_not_closed",
+                url=truncate_middle(self._shown(page.url), _SHOWN_URL_CHARS),
                 error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS),
             )
 
     async def _close_strays(self) -> None:
-        """Try again to close the tabs of quiet reads that could not be closed; a tab that closed meanwhile (Chrome
-        quit, the page itself) is forgotten, one that still cannot be closed waits for the next round."""
-        for page in list(self._stray_scratch):
+        """Try again to close the tabs that could not be closed; a tab that closed meanwhile (Chrome quit, the page
+        itself) is forgotten, one that still cannot be closed waits for the next round."""
+        for page in list(self._strays):
             if page.is_closed():
-                self._stray_scratch.discard(page)
+                self._strays.discard(page)
                 continue
             try:
-                await self._close_scratch(page)
+                await self._close_page(page)
             except (BrowserError, PlaywrightError) as error:
-                _log.warning("browser_stray_scratch_not_closed", error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS))
+                _log.warning("browser_stray_tab_not_closed", error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS))
                 continue
-            self._stray_scratch.discard(page)
+            self._strays.discard(page)
 
-    async def _close_scratch(self, page: Page) -> None:
-        """Close the tab of a quiet read the way it was made, through Chrome's own ``Target.closeTarget``, and wait for
-        Playwright to see it closed. ``page.close()`` never came back for a tab whose failed navigation Chrome was still
-        committing its error page in (item 960: measured 2026-11-03, a second read that met ``ERR_EMPTY_RESPONSE`` or
-        ``ERR_CONNECTION_CLOSED`` three times hung each time; closed this way it took 0.02 s). A tab with no browser at
-        hand, or one closed already, is closed by ``page.close()``."""
+    async def _close_page(self, page: Page) -> None:
+        """Close ``page``: the one way a chat's tab, its popup and a quiet read's tab close. Chrome is asked by its own
+        ``Target.closeTarget``, and asked again until Playwright sees the tab closed. It drops a request that comes
+        while the tab's next page takes the place of the one before, a moment that lasts as long as the page is busy,
+        and ``page.close()`` asks once and waits for ever: a page busy for 0.4 s as its next one came was closed by it
+        in none of 15 tries, by one request of Dot's in none, and by a request each 0.25 s in every one, half a second
+        after the first (item 4460, measured 2026-12-31; item 960 had met it on the error page of a failed navigation).
+        A tab with no browser at hand, or one closed already, is closed by ``page.close()``."""
         self._refusals.pop(page, None)
         try:
-            browser: Browser | None = page.context.browser
-            target: str | None = await page_target_id(page) if browser is not None and not page.is_closed() else None
-            if browser is None or target is None:
-                await page.close()
-                return
-            closed: asyncio.Event = asyncio.Event()
-            page.once("close", lambda _: closed.set())
-            cdp: CDPSession = await browser.new_browser_cdp_session()
-            try:
-                await cdp.send("Target.closeTarget", {"targetId": target})
-            finally:
-                with contextlib.suppress(PlaywrightError):
-                    await cdp.detach()
-            try:
-                async with asyncio.timeout(self._config.action_timeout_s):
-                    await closed.wait()
-            except TimeoutError as error:
-                raise BrowserError(
-                    "closing a tab failed",
-                    {"error": f"Chrome did not close the tab within {self._config.action_timeout_s:g} s"},
-                ) from error
+            async with asyncio.timeout(self._config.action_timeout_s):
+                browser: Browser | None = page.context.browser
+                asks: bool = browser is not None and not page.is_closed()
+                target: str | None = await page_target_id(page) if asks else None
+                if browser is None or target is None:
+                    await page.close()
+                    return
+                await self._ask_to_close(browser, page, target)
+        except TimeoutError as error:
+            raise BrowserError(
+                "closing a tab failed",
+                {"error": f"Chrome did not close the tab within {self._config.action_timeout_s:g} s"},
+            ) from error
         except Exception as error:
             if not browser_gone(error):
                 raise
             _log.warning("browser_tab_close_failed", error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS))
+
+    async def _ask_to_close(self, browser: Browser, page: Page, target: str) -> None:
+        """Ask Chrome to close the tab ``target`` of ``page``, again and again until it is closed."""
+        closed: asyncio.Event = asyncio.Event()
+        page.once("close", lambda _: closed.set())
+        cdp: CDPSession = await browser.new_browser_cdp_session()
+        try:
+            while not page.is_closed():
+                try:
+                    await cdp.send("Target.closeTarget", {"targetId": target})
+                except PlaywrightError:
+                    if page.is_closed():
+                        return  # closed since it was last asked: Chrome has no such tab any more
+                    raise
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(_CLOSE_AGAIN_S):
+                        await closed.wait()
+        finally:
+            with contextlib.suppress(PlaywrightError):
+                await cdp.detach()
 
     async def read_text(self, thread_id: str, ref: str | None, offset: int, max_chars: int) -> TextView:
         async with self._locked(thread_id) as thread:
