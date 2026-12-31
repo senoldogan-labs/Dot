@@ -313,7 +313,9 @@ struct ChatScreen: View {
     @State private var dismissedAsks: Set<String> = []
     /// The cards that stood open before the owner, each once it was the one shown: a typed yes may answer them (item 3620).
     @State private var seenAsks: Set<String> = []
-    @State private var position: ScrollPosition = ScrollPosition()
+    /// Where the app takes the transcript: to a message that was found, to its end.
+    @State private var scroll: TranscriptScroll = TranscriptScroll()
+    @State private var rows: TranscriptRows = TranscriptRows()
     /// Where the owner reads while the steps show, for "Show steps" going off under them (item 4009).
     @State private var readingPlace: ReadingPlace = ReadingPlace()
     /// The transcript follows new words (the owner is at its end, or went back to it).
@@ -900,7 +902,7 @@ struct ChatScreen: View {
             Task {
                 // Once the rows are in the stack, as the home search's find waits.
                 do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-                position.scrollTo(id: row, anchor: .center)
+                scroll.to(id: row, anchor: .center)
             }
         }
         if place.opensSheet {
@@ -1115,7 +1117,7 @@ struct ChatScreen: View {
         // transcript a switch to another chat showed until a scroll).
         .defaultScrollAnchor(.top, for: .alignment)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .scrollPosition($position)
+        .modifier(ScrollsAsTold(scroll: scroll))
         // Which blocks are in sight, for "Show steps" going off under the reader (item 4009): written to the place by
         // reference, never to state, so a scroll draws the screen no more than it did (item 1932). A sliver counts:
         // the topmost row in sight is often cut by the header.
@@ -1182,7 +1184,7 @@ struct ChatScreen: View {
                             guard !found.isEmpty else { return }
                             findIndex = (findIndex + delta + found.count) % found.count
                             pinned = false
-                            position.scrollTo(id: found[findIndex], anchor: .center)
+                            scroll.to(id: found[findIndex], anchor: .center)
                         },
                         close: { self.finding = nil },
                         // A home search find opens the bar without the keyboard, which would cover its message.
@@ -1192,7 +1194,7 @@ struct ChatScreen: View {
                     .onChange(of: found.first, initial: true) { _, first in
                         guard let first, findAt == nil else { return }
                         pinned = false
-                        position.scrollTo(id: first, anchor: .center)
+                        scroll.to(id: first, anchor: .center)
                     }
                 }
             }
@@ -1231,8 +1233,7 @@ struct ChatScreen: View {
         let _ = OpenMeter.shared.rowMade()
         let shows: RowShows = shows(of: block, in: drawn, line: line)
         let run: String? = shows.source?.run
-        TranscriptRow(shows: shows) { drawnRow(shows) }
-            .equatable()
+        rows.row(shows, content: drawnRow)
             // A find of the home search rings its message for a moment (item 3577), as the web's `.find-hit`.
             .overlay {
                 if findGlow == block.id {
@@ -1302,8 +1303,11 @@ struct ChatScreen: View {
 
     /// A row inside a fold the owner opened, drawn for what it shows alone as the rows of the stream are.
     private func foldedRow(_ item: TranscriptItem) -> AnyView {
-        let shows: RowShows = RowShows(block: .item(item), thread: thread, facts: facts(of: item))
-        return AnyView(TranscriptRow(shows: shows) { row(item, shows.facts) }.equatable())
+        AnyView(rows.row(RowShows(block: .item(item), thread: thread, facts: facts(of: item)), content: foldedContent))
+    }
+
+    @ViewBuilder private func foldedContent(_ shows: RowShows) -> some View {
+        if case .item(let item) = shows.block { row(item, shows.facts) }
     }
 
     /// What the row of `item` shows of the chat beside the item.
@@ -1356,7 +1360,7 @@ struct ChatScreen: View {
             findIndex = findMatches(items, words: words).firstIndex(of: anchor) ?? 0
         }
         pinned = false
-        position.scrollTo(id: anchor, anchor: .center)
+        scroll.to(id: anchor, anchor: .center)
         glowFind(anchor)
     }
 
@@ -1390,7 +1394,7 @@ struct ChatScreen: View {
         Task {
             // Once the conversation's rows are in the stack, as `showEarlier` waits for the older ones.
             try? await Task.sleep(for: .milliseconds(16))
-            position.scrollTo(id: anchor, anchor: .top)
+            scroll.to(id: anchor, anchor: .top)
         }
     }
 
@@ -1403,7 +1407,7 @@ struct ChatScreen: View {
         else { return }
         Task {
             try? await Task.sleep(for: .milliseconds(16))
-            position.scrollTo(id: anchor, anchor: .top)
+            scroll.to(id: anchor, anchor: .top)
         }
     }
 
@@ -1417,7 +1421,7 @@ struct ChatScreen: View {
         Task {
             // Once the older rows are in the stack.
             try? await Task.sleep(for: .milliseconds(16))
-            position.scrollTo(id: anchor, anchor: .top)
+            scroll.to(id: anchor, anchor: .top)
         }
     }
 
@@ -1433,7 +1437,7 @@ struct ChatScreen: View {
             guard loaded else { return }
             window = .all
             pinned = false
-            position.scrollTo(id: anchor, anchor: .top)
+            scroll.to(id: anchor, anchor: .top)
         }
     }
 
@@ -1462,7 +1466,7 @@ struct ChatScreen: View {
         do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
         let ids = Set(built.blocks.map(\.id))
         if let anchor = item.transcriptAnchors.first(where: { ids.contains($0) }) {
-            position.scrollTo(id: anchor, anchor: .center)
+            scroll.to(id: anchor, anchor: .center)
         } else {
             let unread: Bool = messageUnread(run: item.runId, in: await model.engine?.store.chat(thread))
             toast = ToastMessage(
@@ -1705,7 +1709,7 @@ struct ChatScreen: View {
                     scrollToBottom: {
                         pinned = true
                         hold.letGo()
-                        withAnimation { position.scrollTo(edge: .bottom) }
+                        withAnimation { scroll.toEnd() }
                         jumps += 1
                     }
                 )
@@ -2680,6 +2684,28 @@ private struct EndHoldFollow: ViewModifier {
                 if jumps > 0 { await finishJump(reader) }
             }
             .onChange(of: end.thread) { _, _ in hold = EndHold() }
+    }
+}
+
+/// Where the app takes the transcript, by reference: `ScrollsAsTold` holds the position itself.
+@MainActor
+final class TranscriptScroll {
+    fileprivate var position: Binding<ScrollPosition>?
+
+    func to(id: String, anchor: UnitPoint) { position?.wrappedValue.scrollTo(id: id, anchor: anchor) }
+
+    func toEnd() { position?.wrappedValue.scrollTo(edge: .bottom) }
+}
+
+/// Holds where the transcript is scrolled to. A modifier of its own (item 4470): SwiftUI writes the position twice as a finger
+/// takes the page, and in the chat screen's state each time drew the whole screen, just as the scroll began.
+private struct ScrollsAsTold: ViewModifier {
+    let scroll: TranscriptScroll
+    @State private var position: ScrollPosition = ScrollPosition()
+
+    func body(content: Content) -> some View {
+        let _ = scroll.position = $position
+        content.scrollPosition($position)
     }
 }
 

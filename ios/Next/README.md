@@ -48,7 +48,9 @@ while the owner is at its end; their own scroll up stops it, a scroll back to th
 once the words are laid out, so they are never left under the composer. The app's model publishes the store's snapshot by
 part, at most 15 times a second (items 1848 and 1926). A streamed word draws its own row alone: `ChatSlot.written` holds
 the words, which only `WrittenOn` reads. Any other change of the chat draws the chat screen, and of its rows those whose
-`RowShows` is another (`Components/TranscriptRow.swift`, item 4457; `ChatRowsDrawnTests` counts them).
+`RowShows` is another (`Components/TranscriptRow.swift`, item 4457; `ChatRowsDrawnTests` counts them). `TranscriptRows`
+compares them and hands a row out as the very value it was, since SwiftUI's own comparison is not there in the first seconds
+(item 4470). A scroll draws nothing of the screen: where it stands is `ScrollsAsTold`'s alone.
 
 What a run costs the phone (item 1926): the daemon sends a model's words joined, about twelve frames a second; the app
 draws at most 15 pictures a second; a running tool's shimmer draws 30 frames a second while its band moves and none while
