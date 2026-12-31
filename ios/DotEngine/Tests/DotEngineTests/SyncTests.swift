@@ -69,38 +69,49 @@ final class SyncTests: XCTestCase {
         }
         let store: SyncStore = rig.store
         await store.chatOpened("thr_1")
-        let connection: Int = await store.chatOpening("thr_1").0
-        await store.chatOpened("thr_1", connection: connection)
         let told: Told = Told()
         let reading: Task<Void, Never> = Task { for await next in await store.updates() { await told.took(next) } }
         defer { reading.cancel() }
-        func sent(to id: Int?) async { _ = await store.chatFrame("thr_1", .historySent(HistorySent(runId: "run_1", sentTo: id)), connection: connection) }
-        func step(_ id: Int) async {
-            let event: EventRecord = EventRecord(id: id, runId: "run_1", ts: Double(id), kind: "assistant", data: ["step": .int(id)])
-            _ = await store.chatFrame("thr_1", .event(event), connection: connection)
+        var connection: Int = 0
+        func connect() async {
+            connection = await store.chatOpening("thr_1").0
+            await store.chatOpened("thr_1", connection: connection)
         }
-        /// How often the screens were told, once they were told all there is.
+        func sent(to id: Int?) async { _ = await store.chatFrame("thr_1", .historySent(HistorySent(runId: "run_1", sentTo: id)), connection: connection) }
+        func steps(_ ids: ClosedRange<Int>) async {
+            for id in ids {
+                let event: EventRecord = EventRecord(id: id, runId: "run_1", ts: Double(id), kind: "assistant", data: ["step": .int(id)])
+                _ = await store.chatFrame("thr_1", .event(event), connection: connection)
+                await settle()
+            }
+        }
+        /// How often the screens were told so far.
         func tellings() async -> Int {
             await settle()
             return await told.count
         }
+        await connect()
         await sent(to: 0)
-        for id in 101...105 { await step(id) }
+        await steps(101...105)
         let opened: Int = await tellings()
-        for id in 1...100 {
-            await step(id)
-            if id == 50 { await sent(to: id) }
-            await settle()
-        }
-        await step(105)
+        await steps(1...50)
+        await sent(to: 50)
+        let half: Int = await tellings()
+        XCTAssertEqual(half, opened, "nothing on the chat changed")
+        // Cut there, the stream says again how far it came and sends the newest steps again.
+        await connect()
+        let again: Int = await tellings()
+        await sent(to: 50)
+        await steps(101...105)
+        await steps(51...100)
         let filled: Int = await tellings()
-        XCTAssertEqual(filled, opened, "nothing on the chat changed")
-        await step(106)
+        XCTAssertEqual(filled, again, "nor for steps the phone holds")
+        await steps(106...106)
         let news: Int = await tellings()
-        XCTAssertEqual(news, opened + 1, "a new step is told at once")
+        XCTAssertEqual(news, again + 1, "a new step is told at once")
         await sent(to: nil)
         let whole: Int = await tellings()
-        XCTAssertEqual(whole, opened + 2, "and the older ones once none is missing")
+        XCTAssertEqual(whole, again + 2, "and the older ones once none is missing")
         let last: EngineSnapshot? = await told.last
         XCTAssertEqual(last?.chats["thr_1"]?.runs["run_1"]?.events.map(\.id), Array(1...106))
     }
