@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from typing import Protocol
 
 from dotagent.core.errors import WebError
+from dotagent.core.mac_pool import in_mac_pool
 
 
 class PdfPageLike(Protocol):
@@ -20,11 +21,13 @@ class PdfDocumentLike(Protocol):
     def string(self) -> str | None: ...
 
 
+@in_mac_pool
 def pdf_to_text(data: bytes, url: str) -> str:
     """The text layer of a PDF. A scanned PDF has none, so the result can be empty."""
-    return _opened(data, url).string() or ""
+    return str(_opened(data, url).string() or "")  # not the NSString behind it
 
 
+@in_mac_pool
 def pdf_to_text_cut(data: bytes, url: str, max_chars: int) -> tuple[str, bool]:
     """:func:`pdf_to_text`, at most ``max_chars`` of it, and whether that cut it. The pages are read one at a time
     first, so that the text of a PDF over the limit is never built whole."""
@@ -42,6 +45,7 @@ def pdf_to_text_cut(data: bytes, url: str, max_chars: int) -> tuple[str, bool]:
     return whole[:max_chars], len(whole) > max_chars
 
 
+@in_mac_pool
 def pdf_to_text_within(data: bytes, url: str, max_chars: int) -> str:
     """:func:`pdf_to_text`, read page by page and refused as soon as the pages hold more than ``max_chars``."""
     opened: PdfDocumentLike = _opened(data, url)

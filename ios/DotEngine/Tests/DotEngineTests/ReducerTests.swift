@@ -210,6 +210,143 @@ final class ReducerTests: XCTestCase {
         XCTAssertEqual(chat.cursorQuery, "run_a:0", "9 to 11 are missing too")
     }
 
+    /// Item 4445: the Mac sends a long task's newest steps, says `synchronized`, and sends the older ones after it. The
+    /// place the next connection is asked from is the one the Mac tells, and an old step ends nothing of the open one.
+    func testOlderStepsComeAfterTheNewestAndADropGoesOnWhereTheyStopped() throws {
+        func step(_ id: Int) -> StreamFrame { .event(event(id, "run_a", "assistant", ["text": .string("\(id)"), "step": .int(id)])) }
+        func sent(to id: String) -> StreamFrame {
+            readFrame(SSEMessage(
+                event: "history_sent",
+                data: #"{"id":0,"run_id":"system","ts":1,"kind":"history_sent","data":{"run_id":"run_a","sent_to":\#(id)}}"#, id: nil))
+        }
+        let run: RunRecord = record("run_a", status: "running", at: 1)
+        var (chat, connection): (ChatProjection, Int) = opened()
+        func take(_ frames: [StreamFrame]) {
+            for frame in frames { chat = ChatReducer.frame(chat, frame, connection: connection).0 }
+        }
+        take([sent(to: "0"), step(8), step(9), .synchronized(Synchronized(revision: 5, runs: ["run_a": 9]))])
+        chat = ChatReducer.viewLoaded(
+            chat, view: view(revision: 5, runs: [run], events: [event(9, "run_a", "assistant", ["step": .int(9)])], cut: true),
+            connection: connection).0
+        XCTAssertEqual(chat.freshness, .live, "the newest steps are here")
+        XCTAssertFalse(chat.isWhole, "2 to 7 are not")
+
+        let words: EventRecord = event(0, "run_a", "delta", ["kind": .string("text"), "step": .int(10), "text": .string("now")])
+        take([.delta(words), step(1), step(2), sent(to: "2"), step(3)])
+        XCTAssertEqual(chat.writing["run_a"], "now", "an older step does not take back the words being written")
+        XCTAssertEqual(chat.cursors, ["run_a": 2])
+
+        chat = ChatReducer.broke(chat, connection: connection)
+        chat = try JSONDecoder().decode(ChatProjection.self, from: JSONEncoder().encode(chat))
+        XCTAssertEqual(chat.cursors, ["run_a": 2], "a copy read back after a restart asks for the rest too")
+        connection = 2
+        chat = ChatReducer.opened(ChatReducer.opening(chat, connection: connection).0, connection: connection)
+        take([sent(to: "2"), step(9), step(10), step(3), step(4), step(5), step(6), step(7), step(8), sent(to: "null")])
+        XCTAssertEqual(chat.runs["run_a"]?.events.map(\.id), Array(1...10), "every step once, in order")
+        XCTAssertEqual(chat.cursors, ["run_a": 10])
+        chat = ChatReducer.viewLoaded(
+            chat, view: view(revision: 5, runs: [run], events: [event(10, "run_a", "assistant", ["step": .int(10)])], cut: true),
+            connection: connection).0
+        take([.synchronized(Synchronized(revision: 5, runs: ["run_a": 10]))])
+        XCTAssertTrue(chat.isWhole, "nothing is missing any more")
+    }
+
+    /// The same, cut at each frame of the opening and the filling, with a view that brings steps from past where the stream
+    /// is: the next connection, asked from the place held then, brings all that is missing.
+    func testAFillingCutAnywhereLosesNoStep() {
+        func step(_ id: Int) -> EventRecord { event(id, "run_a", "assistant", ["step": .int(id)]) }
+        func sent(_ to: Int?) -> StreamFrame { .historySent(HistorySent(runId: "run_a", sentTo: to)) }
+        /// What the Mac sends from `cursor` on with `last` steps stored: the newest three first, the rest in twos.
+        func stream(from cursor: Int, last: Int) -> [StreamFrame] {
+            let synced: StreamFrame = .synchronized(Synchronized(revision: 5, runs: ["run_a": last]))
+            guard last - cursor > 3 else { return (cursor..<last).map { .event(step($0 + 1)) } + [synced] }
+            var frames: [StreamFrame] = [sent(cursor)] + ((last - 2)...last).map { .event(step($0)) } + [synced]
+            for at in stride(from: cursor + 1, through: last - 3, by: 2) {
+                let end: Int = min(at + 1, last - 3)
+                frames += (at...end).map { .event(step($0)) } + [sent(end == last - 3 ? nil : end)]
+            }
+            return frames
+        }
+        let run: RunRecord = record("run_a", status: "running", at: 1)
+        let first: [StreamFrame] = stream(from: 0, last: 12)
+        for cut in 0...first.count {
+            for viewAt in 0...first.count {
+                var (chat, connection): (ChatProjection, Int) = opened()
+                for at in 0...cut {
+                    if at == viewAt {
+                        // Steps 13 to 17 are on their way when the view, which holds the newest two only, is read.
+                        let ahead: ThreadView = view(revision: 5, runs: [run], events: [step(18), step(19)], cut: true)
+                        chat = ChatReducer.viewLoaded(chat, view: ahead, connection: connection).0
+                    }
+                    if at < cut { chat = ChatReducer.frame(chat, first[at], connection: connection).0 }
+                }
+                chat = ChatReducer.broke(chat, connection: connection)
+                connection = 2
+                chat = ChatReducer.opened(ChatReducer.opening(chat, connection: connection).0, connection: connection)
+                for frame in stream(from: chat.cursors["run_a"] ?? 0, last: 19) {
+                    chat = ChatReducer.frame(chat, frame, connection: connection).0
+                }
+                XCTAssertEqual(chat.runs["run_a"]?.events.map(\.id), Array(1...19), "cut after \(cut) frames, the view after \(viewAt)")
+                XCTAssertEqual(chat.cursors, ["run_a": 19])
+            }
+        }
+    }
+
+    /// What the chat draws does not change while the older steps come, nor over a drop or a restart, and is whole at the end.
+    func testTheOlderStepsWaitToBeReadUntilNoneIsMissing() throws {
+        func step(_ id: Int) -> StreamFrame { .event(event(id, "run_a", "assistant", ["step": .int(id)])) }
+        func sent(_ to: Int?) -> StreamFrame { .historySent(HistorySent(runId: "run_a", sentTo: to)) }
+        let run: RunRecord = record("run_a", status: "running", at: 1)
+        let brought: ThreadView = view(revision: 5, runs: [run], events: (7...10).map { event($0, "run_a", "assistant", ["step": .int($0)]) }, cut: true)
+        for viewFirst in [true, false] {
+            var (chat, connection): (ChatProjection, Int) = opened()
+            func take(_ frames: [StreamFrame]) { for frame in frames { chat = ChatReducer.frame(chat, frame, connection: connection).0 } }
+            func drawn() -> [Int] { chat.readable.runs["run_a"]?.events.map(\.id) ?? [] }
+            if viewFirst { chat = ChatReducer.viewLoaded(chat, view: brought, connection: connection).0 }
+            take([sent(0), step(9), step(10)])
+            if !viewFirst { chat = ChatReducer.viewLoaded(chat, view: brought, connection: connection).0 }
+            XCTAssertEqual(chat.runOpenedAtItsEnd, "run_a")
+            for id in 1...3 {
+                take([step(id)])
+                XCTAssertEqual(drawn(), [7, 8, 9, 10])
+            }
+            take([sent(3), step(11)])
+            XCTAssertEqual(drawn(), [7, 8, 9, 10, 11], "news is drawn at once")
+            chat = ChatReducer.broke(chat, connection: connection)
+            chat = ChatReducer.restored(try JSONDecoder().decode(ChatProjection.self, from: JSONEncoder().encode(chat)))
+            XCTAssertEqual(drawn(), [7, 8, 9, 10, 11])
+            connection = 2
+            chat = ChatReducer.opened(ChatReducer.opening(chat, connection: connection).0, connection: connection)
+            take([sent(3), step(10), step(11), step(4), step(5), step(6)])
+            XCTAssertEqual(drawn(), [7, 8, 9, 10, 11])
+            take([sent(nil)])
+            XCTAssertNil(chat.runOpenedAtItsEnd)
+            XCTAssertEqual(drawn(), Array(1...11))
+        }
+        // Back after a while, with steps held: they stay, and what lies between comes below them.
+        var (chat, connection): (ChatProjection, Int) = live(revision: 4, runs: [run])
+        for id in 1...3 { chat = ChatReducer.frame(chat, step(id), connection: connection).0 }
+        connection = 2
+        chat = ChatReducer.opened(ChatReducer.opening(chat, connection: connection).0, connection: connection)
+        chat = ChatReducer.viewLoaded(chat, view: brought, connection: connection).0
+        XCTAssertNil(chat.runOpenedAtItsEnd)
+        XCTAssertEqual(chat.readable.runs["run_a"]?.events.map(\.id), [1, 2, 3, 7, 8, 9, 10])
+    }
+
+    /// The Mac was put back to one from before item 4445 while older steps were still to come.
+    func testAMacThatSendsInOrderFinishesWhatOneThatSentTheNewestFirstBegan() {
+        func step(_ id: Int) -> StreamFrame { .event(event(id, "run_a", "assistant", ["step": .int(id)])) }
+        var (chat, connection): (ChatProjection, Int) = opened()
+        chat = ChatReducer.frame(chat, .historySent(HistorySent(runId: "run_a", sentTo: 0)), connection: connection).0
+        chat = ChatReducer.frame(chat, step(5), connection: connection).0
+        connection = 2
+        chat = ChatReducer.opened(ChatReducer.opening(chat, connection: connection).0, connection: connection)
+        for id in 1...3 { chat = ChatReducer.frame(chat, step(id), connection: connection).0 }
+        XCTAssertEqual(chat.cursors, ["run_a": 3])
+        for id in 4...5 { chat = ChatReducer.frame(chat, step(id), connection: connection).0 }
+        XCTAssertEqual(chat.cursors, ["run_a": 5])
+    }
+
     func testAHeardEventWithNoWordsAndABreakLeaveNothingHeld() {
         var (chat, connection): (ChatProjection, Int) = live(revision: 5, runs: [record("run_a", status: "running", at: 1)])
         chat = ChatReducer.frame(chat, heard("   "), connection: connection).0

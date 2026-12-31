@@ -124,6 +124,15 @@ func anchorWhenStepsGo(visible: [String], drawn: [String], surviving: Set<String
     return drawn[last...].first(where: { surviving.contains($0) }) ?? drawn[..<last].last(where: { surviving.contains($0) })
 }
 
+/// The row put back in sight when a run's older steps came between its `message` and the newest ones the owner reads (item
+/// 4445): the topmost in sight, when it stands below them. The message and what is above it stay where they are, and with
+/// no message drawn the steps went before all of `drawn`, the rows drawn now. Pure.
+func anchorWhenOlderStepsCome(visible: [String], drawn: [String], message: String) -> String? {
+    let seen: Set<String> = Set(visible)
+    guard let at = drawn.firstIndex(of: message), let top = drawn.firstIndex(where: seen.contains), top > at else { return nil }
+    return drawn[top]
+}
+
 /// Where the owner reads while the steps show (item 4009): the chat, the blocks drawn and the ones in sight, kept by
 /// reference so that a scroll writing them draws nothing again (item 1932). Only written while the steps show, so the
 /// frame that takes the step rows away still reads the place as it was with them.
@@ -940,6 +949,7 @@ struct ChatScreen: View {
         // A long chat draws its newest blocks (item 2633); Find in chat looks through every one.
         let windowed: ArraySlice<TranscriptBlock> = (finding == nil ? window : .all).drawn(drawn.blocks)
         let hidden: Bool = windowed.count < drawn.blocks.count
+        let comes: Bool = chat?.runOpenedAtItsEnd != nil
         // A helper at work is drawn once, as its row under the chat (item 4407): a block of its call alone gives way.
         let atWork: HelpersAtWork = helpersAtWork(helpers, stopsAsked: stoppedHelpers)
         let underChat: Set<String> = Set(atWork.rows.map(\.runId))
@@ -964,12 +974,13 @@ struct ChatScreen: View {
                     if let unreadable = chat?.unreadable, unreadable > 0 {
                         Notice(tone: .info, message: String(localized: "\(unreadable) steps could not be shown", comment: "Notice in a chat: frames the app could not read; the argument is how many"), dismiss: nil)
                     }
-                    if hidden || chat?.hasEarlier == true, let first = blocks.first?.id {
+                    if hidden || comes || chat?.hasEarlier == true, let first = blocks.first?.id {
                         // A long chat opens with its newest blocks and its newest page of runs; the pill draws the blocks
                         // before, then reads the page before, on a tap or as the owner's own scroll reaches it, and the row
                         // that was first stays where it stood.
-                        LoadEarlierPill(state: hidden ? .idle : earlierLoad) { showEarlier(keeping: first) }
-                            .onAppear { if ownerScrolls, hidden || earlierLoad == .idle { showEarlier(keeping: first) } }
+                        // While the Mac still sends older steps (item 4445) a tap shows the blocks held, and a scroll waits.
+                        LoadEarlierPill(state: hidden ? .idle : comes ? .loading : earlierLoad) { showEarlier(keeping: first) }
+                            .onAppear { if ownerScrolls, !comes, hidden || earlierLoad == .idle { showEarlier(keeping: first) } }
                     }
                     // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
                     // block is the first one drawn; a group chat's faces stand beside its messages.
@@ -1059,9 +1070,10 @@ struct ChatScreen: View {
         // The window's first block stays where it is once the chat's view is in (item 2633): a block that streams in at the
         // end adds to the window and never pushes one out of its top, which would move the rows under the owner's eyes.
         .onChange(of: chat?.view != nil && !items.isEmpty, initial: true) { _, ready in
-            guard ready, window == .newest, let first = TranscriptWindow.newest.drawn(built.blocks).first?.id else { return }
-            window = .from(first)
+            guard ready, window == .newest, let opening = TranscriptWindow.opening(built.blocks, run: chat?.runOpenedAtItsEnd) else { return }
+            window = opening
         }
+        .onChange(of: chat?.runOpenedAtItsEnd) { run, now in if let run, now == nil { keepPlaceBelow(run) } }
         // The scroll view is made again when the chat's first rows arrive (item 2618), so that the opening at the end
         // below is that of a scroll view with rows. The opening anchor applies once, to the first layout: a chat whose
         // rows came after it (a chat not yet on the phone, a slow phone, the fixtures every time) opened at its top, and
@@ -1344,6 +1356,19 @@ struct ChatScreen: View {
         }
         Task {
             // Once the conversation's rows are in the stack, as `showEarlier` waits for the older ones.
+            try? await Task.sleep(for: .milliseconds(16))
+            position.scrollTo(id: anchor, anchor: .top)
+        }
+    }
+
+    /// The older steps of `run` came (item 4445). They go before the window, unless the owner had its message shown above
+    /// the newest steps: they stand between the two then, and a step the owner reads below them is put back at the top.
+    private func keepPlaceBelow(_ run: String) {
+        guard !pinned, readingPlace.thread == thread,
+            let anchor = anchorWhenOlderStepsCome(
+                visible: readingPlace.visible, drawn: window.drawn(built.blocks).map(\.id), message: "u:\(run)")
+        else { return }
+        Task {
             try? await Task.sleep(for: .milliseconds(16))
             position.scrollTo(id: anchor, anchor: .top)
         }
@@ -2302,7 +2327,7 @@ struct ChatScreen: View {
         guard let run = ownRuns.last,
               let steps = plan(of: run.id, in: mode == .zen ? transcript(in: .showAll) : built.items),
               !steps.isEmpty else { return nil }
-        return (steps, PlanRunState(status: run.status, reason: run.endReason, live: chat?.freshness == .live,
+        return (steps, PlanRunState(status: run.status, reason: run.endReason, live: chat?.isWhole == true,
                                     finished: chat?.runs[run.id]?.finishedEvent, parentRunId: run.parentRunId))
     }
 

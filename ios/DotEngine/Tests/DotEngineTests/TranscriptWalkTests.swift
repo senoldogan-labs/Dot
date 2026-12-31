@@ -125,9 +125,6 @@ final class TranscriptWalkTests: XCTestCase {
                     if dice.roll(2) == 0 { status = "done" }
                 default: next = [anyEvent(id + 2, &dice)]
                 }
-                // Behind the end only what makes a row of its own: the end takes rows away, and a result, a decision or a
-                // plan would look for its row at a place that is no more.
-                if timeline.replyBounds.finished { next = next.filter { ["assistant", "steer", "steer_seen", "compacted"].contains($0.kind) } }
                 for one in next { timeline = timeline.adding(one) ?? timeline }
                 id = max(id, timeline.newest)
                 var now: ChatProjection = chat(timeline, status: status, helpers: helpers)

@@ -76,8 +76,8 @@ def app_program(app: Path) -> Path:
 def own_app(channel: str) -> Path:
     """Dot's copy of the Chrome ``channel`` names (a Chrome app, :func:`dotagent.browser.channels.is_real_chrome`), of
     the version installed now; made when there is none yet, and made anew when it is not as Google signed it. The path
-    returned is where it really is, whatever link leads there (each attempt of ``dotx eval`` has one): by that path a
-    process that runs from it is known (:func:`remove_copy`)."""
+    returned is where it really is, whatever link leads there: by that path a process that runs from it is known
+    (:func:`remove_copy`)."""
     installed: Path = chrome_app(channel)
     version: str = app_version(installed)
     copies: Path = browser_app_dir().resolve()
@@ -92,6 +92,17 @@ def own_app(channel: str) -> Path:
             if older != copy:
                 remove_copy(older)
     return copy
+
+
+def missing_version(channel: str) -> str | None:
+    """The version of the Chrome ``channel`` names that is installed now, when Dot has no copy of it yet; ``None`` as
+    well when none is installed or it does not say its version, which a start tells."""
+    installed: Path = chrome_app(channel)
+    try:
+        version: str = app_version(installed)
+    except BrowserError:
+        return None
+    return None if (browser_app_dir() / version / installed.name).is_dir() else version
 
 
 def signed_by_google(app: Path) -> bool:
@@ -131,6 +142,7 @@ def _copy(installed: Path, copy: Path, version: str) -> None:
         clone(installed, made)
         if app_version(made) != version:
             raise BrowserError(f"{installed.stem} was updated while Dot copied it; try again", {"version": version})
+        _leave_out_older(made, version)
         if not signed_by_google(made):
             raise BrowserError(
                 f"{installed.stem} is not as Google signed it, so Dot does not start it: install it again",
@@ -142,6 +154,16 @@ def _copy(installed: Path, copy: Path, version: str) -> None:
             # Another process of Dot made it meanwhile.
             if not copy.is_dir():
                 raise
+
+
+def _leave_out_older(made: Path, version: str) -> None:
+    """Take the frameworks of other versions out of ``made``: Chrome's updater leaves the last one beside the new for
+    the windows still open, and macOS would read it through as well, as large as the one in use."""
+    for versions in made.glob("Contents/Frameworks/*.framework/Versions"):
+        if (versions / version).is_dir():
+            for other in versions.iterdir():
+                if other.name != version and other.is_dir() and not other.is_symlink():
+                    shutil.rmtree(other)
 
 
 def clone(folder: Path, copy: Path) -> None:

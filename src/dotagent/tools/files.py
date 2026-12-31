@@ -12,7 +12,6 @@ import re
 import secrets
 import shutil
 import stat
-import sys
 import threading
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
@@ -28,6 +27,7 @@ from dotagent.agent.held_secrets import all_held_values
 from dotagent.core.errors import ToolExecutionError, ToolInputError
 from dotagent.core.held import held_folder, open_regular
 from dotagent.core.images import EncodedImage, encode_image
+from dotagent.core.mac_pool import mac_pool
 from dotagent.core.photos import MACOS_IMAGE_SUFFIXES, drawn_by_macos
 from dotagent.core.text import bom_encoding, mask_held_at_cut, truncate_middle, truncate_middle_from_ends
 from dotagent.core.types import FrozenModel
@@ -218,16 +218,6 @@ def _open_pdf(path: Path, data: bytes) -> PdfDocumentLike:
     return cast(PdfDocumentLike, document)
 
 
-def _pdf_pool() -> contextlib.AbstractContextManager[object]:
-    """What PDFKit makes while a part is read goes as the part ends: a worker thread has no pool of its own, and each
-    read of a long PDF left megabytes behind."""
-    if sys.platform != "darwin":
-        return contextlib.nullcontext()
-    import objc
-
-    return cast(contextlib.AbstractContextManager[object], objc.autorelease_pool())
-
-
 def _pdf_part(handle: BinaryIO, path: Path, offset: int, limit: int) -> tuple[str, bool]:
     """The PDF's text from its first page to past the part asked for, and whether that is the whole of it: pages
     are read one at a time and kept, so the next part reads none again (item 4280). Nothing is held while a file is
@@ -240,7 +230,7 @@ def _pdf_part(handle: BinaryIO, path: Path, offset: int, limit: int) -> tuple[st
         if kept is not None:
             _PDF_KEPT.move_to_end(key)
     if kept is None or (kept.lines < want and kept.read < kept.pages):
-        with _pdf_pool():
+        with mac_pool():
             kept = _pdf_read_on(_open_pdf(path, _bounded_payload(handle, path)), kept, want)
         _keep_pdf(key, kept)
     return "\n".join(kept.texts), kept.read >= kept.pages
