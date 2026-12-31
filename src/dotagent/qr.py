@@ -6,6 +6,7 @@ from AppKit import NSBitmapImageRep, NSPNGFileType
 from Foundation import NSData
 
 from dotagent.core.errors import InvalidValueError
+from dotagent.core.mac_pool import in_mac_pool
 
 # Each module of the code this many pixels wide: sharp on a Mac's screen, read at once by a phone held before it.
 _MODULE_PX: int = 8
@@ -17,6 +18,7 @@ _CORRECTION: str = "M"
 _SCALE = Quartz.CGAffineTransformMakeScale(_MODULE_PX, _MODULE_PX)
 
 
+@in_mac_pool
 def qr_png(text: str) -> bytes:
     """``text`` as a QR code: a PNG of dark modules on a light ground."""
     data: bytes = text.encode("utf-8")
