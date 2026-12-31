@@ -123,22 +123,22 @@ async def test_a_chat_that_held_no_tab_when_chrome_crashed_is_told_nothing(sessi
 async def test_a_quiet_read_is_given_back_when_its_tab_cannot_be_closed_and_the_reaper_closes_it_later(
     session: BrowserSession, site: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    closing = session._close_scratch
+    closing = session._close_page
     attempts: list[str] = []
 
     async def refuse(page: object) -> None:
         attempts.append("refused")
         raise BrowserError("closing a tab failed", {"error": "Chrome did not close the tab within 10 s"})
 
-    monkeypatch.setattr(session, "_close_scratch", refuse)
+    monkeypatch.setattr(session, "_close_page", refuse)
 
     document = await session.read_page(f"{site}/", public_only=False)
 
     assert "A page" in document.html
     assert attempts == ["refused"]
-    assert len(session._stray_scratch) == 1
+    assert len(session._strays) == 1
 
-    monkeypatch.setattr(session, "_close_scratch", closing)
+    monkeypatch.setattr(session, "_close_page", closing)
     await session._close_strays()
 
-    assert session._stray_scratch == set()
+    assert session._strays == set()

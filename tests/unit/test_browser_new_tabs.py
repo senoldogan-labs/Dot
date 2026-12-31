@@ -2,6 +2,7 @@
 have committed yet, and two downloads of one name at once each get a file of their own."""
 
 import asyncio
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -120,6 +121,10 @@ class _Context:
 def _tab_session(mode: str = "launch", timeout_s: float = 0.2) -> BrowserSession:
     browser: BrowserSession = object.__new__(BrowserSession)
     cast(Any, browser)._config = SimpleNamespace(mode=mode, action_timeout_s=timeout_s, appearance="dark")
+    browser._refusals = {}
+    browser._strays = set()
+    browser._vault_secrets = {}
+    browser._cookie_values = {}
     return browser
 
 
@@ -130,6 +135,7 @@ def _closed(context: _Context) -> bool:
 class _Blank:
     url: str = ""
     closed: bool = False
+    context: object = SimpleNamespace(browser=None)
 
     def __init__(self, goto_fails: bool = False) -> None:
         self.goto_fails: bool = goto_fails
@@ -227,6 +233,67 @@ async def test_a_new_tab_in_the_owners_chrome_that_cannot_be_dressed_is_closed()
     with pytest.raises(PlaywrightError):
         await _tab_session("attach")._dressed(cast(Any, page))
     assert page.closed
+
+
+class _Leaving:
+    """A tab on its way to its next page: Chrome drops the requests to close it but the ``heard``-th (item 4460)."""
+
+    url: str = "https://shop.example/basket"
+    target: str = "T-ours"
+
+    def __init__(self, heard: int) -> None:
+        self.heard: int = heard
+        self.asked: int = 0
+        self.told: list[Any] = []
+        self.context: object = SimpleNamespace(browser=SimpleNamespace(new_browser_cdp_session=self._session))
+
+    async def _session(self) -> "_Leaving":
+        return self
+
+    async def send(self, method: str, params: object) -> dict[str, object]:
+        assert (method, params) == ("Target.closeTarget", {"targetId": "T-ours"})
+        self.asked += 1
+        if self.is_closed():
+            for listener in self.told:
+                listener(self)
+        return {"success": True}
+
+    async def detach(self) -> None:
+        return None
+
+    def once(self, _event: str, listener: Any) -> None:
+        self.told.append(listener)
+
+    def is_closed(self) -> bool:
+        return self.asked >= self.heard
+
+
+async def test_a_tab_whose_close_chrome_dropped_is_asked_again(ids: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(session, "_CLOSE_AGAIN_S", 0.001)
+    browser: BrowserSession = _tab_session(timeout_s=5)
+    leaving: _Leaving = _Leaving(heard=3)
+    await browser._discard(cast(Any, leaving))
+    assert leaving.asked == 3 and browser._strays == set()
+
+
+async def test_a_tab_that_does_not_close_holds_up_no_call_and_is_left_to_the_reaper(
+    ids: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The call that closed it goes on once its time is up, and the reaper's next round closes the tab. Its address is
+    in the log with every value a chat filled kept out, whichever chat the tab was taken from."""
+    monkeypatch.setattr(session, "_CLOSE_AGAIN_S", 0.001)
+    browser: BrowserSession = _tab_session(timeout_s=0.05)
+    browser._vault_secrets = {"hunter2pass": time.monotonic() + 60}
+    stuck: _Leaving = _Leaving(heard=10**9)
+    stuck.url = "https://shop.example/basket?code=hunter2pass"
+    with capture_logs() as logs:
+        await browser._discard(cast(Any, stuck))
+    assert browser._strays == {cast(Any, stuck)}
+    assert [line["event"] for line in logs] == ["browser_tab_not_closed"]
+    assert "shop.example" in logs[0]["url"] and "hunter2pass" not in str(logs)
+    stuck.heard = stuck.asked + 1
+    await browser._close_strays()
+    assert stuck.is_closed() and browser._strays == set()
 
 
 async def test_a_new_tab_that_is_handed_over_is_returned_and_stays_open(ids: None) -> None:

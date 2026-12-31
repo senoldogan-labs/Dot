@@ -632,10 +632,12 @@ async def test_a_log_in_window_to_another_origin_keeps_its_opener_and_works(
     assert await popup.evaluate("window.opener !== null && window.opener !== window") is True
     await popup.click("#go")
     assert await popup.title() == "Welcome"
-    # Pressed again, the page finds its own window by its name.
+    # Pressed again, the page finds its own window by its name, which loads its page again. The window is closed once it
+    # has: Playwright's close never comes back when the next page is on its way in (item 4460).
     await page.evaluate("document.title = 'Login'")
     await page.click("#login")
     assert await page.title() == "opened"
+    await popup.wait_for_function("document.title === 'Elsewhere'")
     assert page.context.pages == [page, popup]
     await popup.close()
     assert told == [], told
