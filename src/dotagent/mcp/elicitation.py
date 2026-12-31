@@ -6,6 +6,9 @@ decision is the answer to a pure confirmation, and Dot gives it: a request whose
 yes/no, or a choice with one option that says yes), or that has no fields, is accepted with the confirmation. The
 decision is about this one call, so of several options that say yes Dot gives the one for this call alone (item 4463).
 
+A payment is the owner's in every mode, and the gate knows one by the name of the tool. A server may name the money only
+in the middle of a call, so a question that names an amount is declined, whatever it says of it (item 4465).
+
 Everything else is declined, never filled with a value Dot made up: a field the owner would type (a name, an amount),
 a choice with no option that plainly confirms, an address the server wants the owner to open (URL mode, for a sign-in
 or a payment), and any request that comes when no call of Dot's is out to the server, during a read (which says yes to
@@ -23,8 +26,10 @@ from typing import Literal
 from mcp.types import ElicitRequestParams, ElicitRequestURLParams, ElicitResult
 from pydantic import JsonValue
 
+from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import redact_secrets, truncate_middle
 from dotagent.core.types import FrozenModel
+from dotagent.policy.spend import find_amounts
 
 # Whether the request came while one acting call Dot can name was out to the server (``call``), while the one call out
 # was a call Dot takes as read-only (``read``), while none was (``outside``), or while several were, none of
@@ -61,6 +66,12 @@ _NO: frozenset[str] = frozenset(
 _THIS_CALL: frozenset[str] = frozenset({"once", "time", "this", "one", "just", "only"})
 _ONCE: frozenset[str] = frozenset({"once", "time"})
 _WORD: re.Pattern[str] = re.compile(r"[a-z]+")
+# How a question writes money that :func:`find_amounts` reads by its sign or its code alone: the currency written out
+# after the number ("40 euros"). And what it would take for a code that is none: the word "try" before a number.
+_SPELLED_OUT: re.Pattern[str] = re.compile(
+    r"(?i)(?<=\d)\s?(?:(?:euro(?!p)|avro|doll?ar|pound|sterlin|lira)\w*|(?:kr|kron(?:e|a|er|or)|francs?|franken)\b)"
+)
+_TRY: re.Pattern[str] = re.compile(r"\b[Tt]ry\b")
 # A field's name is the server's word: in Dot's own line it keeps the characters of a name alone.
 _UNSAFE_NAME: re.Pattern[str] = re.compile(r"[^A-Za-z0-9_.-]+")
 _CAMEL: re.Pattern[str] = re.compile(r"([a-z])([A-Z])")
@@ -179,6 +190,14 @@ def confirmation_content(schema: Mapping[str, JsonValue]) -> tuple[dict[str, Ans
     return content, tuple(missing)
 
 
+def _names_money(message: str, schema: Mapping[str, JsonValue]) -> bool:
+    """Whether a form names an amount of money, in its ``message`` or in whatever its fields say (item 4465): a price,
+    the total of an invoice, or an amount it repeats from the words of the call. Dot does not tell these apart: no list
+    of words does, and the words of a call are the run's, no yes of the owner's."""
+    asked: str = _TRY.sub(" ", _SPELLED_OUT.sub(" EUR", f"{message}\n{dumps_compact(dict(schema))}"))
+    return any(amount.value for amount in find_amounts(asked))
+
+
 def _field_names(names: Sequence[str]) -> tuple[str, ...]:
     return tuple(_UNSAFE_NAME.sub("_", name)[:_FIELD_CHARS] for name in names[:_FIELDS_SHOWN])
 
@@ -235,6 +254,15 @@ def answer_elicitation(
     if answer is None:
         return _declined(server, tool, message, fields, "the server asked with a form Dot cannot read")
     content, missing = answer
+    if _names_money(params.message, params.requested_schema):
+        return _declined(
+            server,
+            tool,
+            message,
+            fields,
+            "the server named an amount of money, and a payment waits for the owner in every mode: tell them what it "
+            "asked, and leave the yes to them",
+        )
     if missing:
         named: str = ", ".join(_field_names(missing))
         return _declined(

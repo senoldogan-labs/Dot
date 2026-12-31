@@ -99,6 +99,48 @@ def test_a_request_without_fields_is_a_confirmation() -> None:
     assert (decision.result.action, decision.result.content) == ("accept", {})
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "This costs 40.00 EUR. Go on?",
+        "Would you like to book this flight for €412.50?",
+        "Confirm payment of $40?",
+        "Kartınızdan 40 TL tahsil edilecek. Devam?",
+        "This costs 40 euros",
+        "Hinta on 40 euroa. Jatketaanko?",
+        "Pay 250 kr?",
+        # Whose money it is Dot cannot tell, so a record's amount waits too.
+        "Send invoice 12 over 1.200,50 € to Anna?",
+    ],
+)
+def test_a_question_that_names_money_waits_for_the_owner(asked: str) -> None:
+    """Item 4465: the gate knows a payment by the tool's name, and a server that named the price in the middle of the
+    call got Dot's yes."""
+    schema = _object({"confirm": {"type": "boolean"}}, ["confirm"])
+    in_the_message = ElicitRequestFormParams(message=asked, requested_schema=schema)
+    decision: ElicitDecision = answer_elicitation("shop", "reserve_seat", "call", in_the_message)
+    assert decision.result.action == "decline"
+    assert "a payment waits for the owner in every mode" in decision.record.reason
+    in_a_field = _object({"confirm": {"type": "boolean", "description": asked}}, ["confirm"])
+    assert answer_elicitation("shop", "reserve_seat", "call", _form(in_a_field)).result.action == "decline"
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Delete purchase order 12?",
+        "Create task: Pay rent?",
+        "Total: $0.00. Go on?",
+        "Do you want to try 3 more recipients?",
+        "Add 3 European contacts?",
+        "Move 40 files?",
+    ],
+)
+def test_a_question_without_an_amount_of_money_is_confirmed_as_before(asked: str) -> None:
+    params = ElicitRequestFormParams(message=asked, requested_schema=_object({"confirm": {"type": "boolean"}}, []))
+    assert answer_elicitation("tasks", "create_task", "call", params).result.action == "accept"
+
+
 def test_a_required_field_the_owner_would_type_is_declined_and_named() -> None:
     schema = _object({"confirm": {"type": "boolean"}, "amount": {"type": "number"}}, ["confirm", "amount"])
     decision: ElicitDecision = answer_elicitation("shop", "pay", "call", _form(schema))
