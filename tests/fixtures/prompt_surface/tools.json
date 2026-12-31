@@ -405,6 +405,11 @@
           "minLength": 1,
           "type": "string"
         },
+        "reopen": {
+          "default": false,
+          "description": "Only when told so: close the chat's tabs and load the page again, and fill nothing yet.",
+          "type": "boolean"
+        },
         "replace": {
           "default": false,
           "description": "Only when the vault holds a login of this account that a failed sign-up left: new password.",
@@ -429,7 +434,7 @@
     }
   },
   {
-    "description": "Run JavaScript in your tab's page, with its session, and get the value as JSON: read a whole list or the data behind the page, or do many like actions in one call. With refs, the script gets those elements: reach a control a click of browser_act did not move (el.click(), or the events it listens for), or give a CSS selector and let the script click the first element it matches in the same call. A thrown error fails the call, as does a press on a control that pays, which is stopped: press that with browser_act, so the owner approves the payment. It is refused on a page that holds a password, code or card field, and in every tab of the chat while a tab a login was filled into is open; cookie values come back as [hidden].",
+    "description": "Run JavaScript in your tab's page, with its session, and get the value as JSON: read a whole list or the data behind the page, or do many like actions in one call. With refs, the script gets those elements: reach a control a click of browser_act did not move (el.click(), or the events it listens for), or give a CSS selector and let the script click the first element it matches in the same call. A thrown error fails the call, as does a press on a control that pays, which is stopped: press that with browser_act, so the owner approves the payment. It is refused on a page that holds a password, code or card field, and in a tab a login was filled into until you open an address there after the sign-in; cookie values come back as [hidden].",
     "name": "browser_eval",
     "parameters": {
       "additionalProperties": false,
@@ -501,7 +506,7 @@
     }
   },
   {
-    "description": "Fill a login of 1Password, the user's vault or a sign_in card into the current page: give the login's id or title and the refs of its fields: the username's, the password field's, the one-time code's (1Password only). Dot reads the values and types them itself; you never see them. It fills a login only on its own website, a password only into a password field; a form that would send by GET (it names no method) is made to send by POST first. After a script ran in this chat it reopens the page in a clean tab first; then fill again with its refs. Refs (e12, f2e7, …) come from the latest snapshot and stay valid until the page changes.",
+    "description": "Fill a login of 1Password, the user's vault or a sign_in card into the current page: give the login's id or title and the refs of its fields: the username's, the password field's, the one-time code's (1Password only). Dot reads the values and types them itself; you never see them. It fills a login only on its own website, a password only into a password field; a form that would send by GET (it names no method) is made to send by POST first. It refuses a page a script of yours could get into, and says what reopen would load again. Refs (e12, f2e7, …) come from the latest snapshot and stay valid until the page changes.",
     "name": "browser_fill_login",
     "parameters": {
       "additionalProperties": false,
@@ -518,6 +523,11 @@
         "password": {
           "description": "The ref of the password field.",
           "type": "string"
+        },
+        "reopen": {
+          "default": false,
+          "description": "Only when told so: close the chat's tabs and load the page again, and fill nothing yet.",
+          "type": "boolean"
         },
         "username": {
           "description": "The ref of the field the username goes into.",

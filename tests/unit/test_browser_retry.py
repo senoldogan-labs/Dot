@@ -16,10 +16,8 @@ class _Browser:
         self.calls: list[tuple[str, ...]] = []
         self.stopped_presses: int = stopped_presses
 
-    async def run_script(
-        self, thread_id: str, script: str, timeout_s: float, hide_secrets: bool, refs: tuple[str, ...] = ()
-    ) -> ScriptRun:
-        self.calls.append(refs)
+    async def press_again(self, thread_id: str, ref: str, hide_secrets: bool) -> ScriptRun:
+        self.calls.append((ref,))
         return ScriptRun(
             end="value",
             text="true",

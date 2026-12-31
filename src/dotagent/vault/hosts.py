@@ -248,6 +248,18 @@ class SameOrigin:
     def __call__(self, address: str) -> bool:
         return SameOrigin.of(address) == self
 
+    @property
+    def site(self) -> str:
+        """The site the origin is of, as a browser reads one: its scheme with its domain by the Public Suffix List, or
+        with its host where it has none (an address, ``localhost``)."""
+        return f"{self.scheme}://{registrable_domain(self.host) or self.host}"
+
+    @property
+    def address(self) -> str:
+        """The address of the origin's first page."""
+        host: str = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{self.scheme}://{host}:{self.port}/"
+
 
 def _home(host: str, port: int | None) -> str:
     """The address of a login's site: its host with the port the website names, over https, or over http on this Mac

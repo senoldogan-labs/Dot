@@ -577,20 +577,6 @@ class ActArgs(ToolArgs):
     )
 
 
-# The second way to a control whose click did nothing (item 781): the sequence a pointer sends, so a page that
-# listens for pointerdown or mousedown sees it, and the click at the end. It runs on the element itself, so an overlay
-# that took the click by its coordinates does not stand in its way.
-_RETRY_CLICK_SCRIPT: str = """(el) => {
-  el.scrollIntoView({block: 'center', inline: 'center'});
-  const init = {bubbles: true, cancelable: true, view: window};
-  for (const type of ['pointerover', 'pointerdown', 'pointerup', 'mouseover', 'mousedown', 'mouseup', 'click']) {
-    const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent;
-    el.dispatchEvent(new Kind(type, init));
-  }
-  return true;
-}"""
-
-
 # The flags of a batch whose unchanged click is not clicked again with a script.
 _NOT_RETRIED: frozenset[str] = frozenset(
     {"financial", "external_send", "message_send", "public_post", "social", "destructive", "credential", "install"}
@@ -628,13 +614,7 @@ async def _retry_unchanged(
         if report.outcome != "done" or not report.detail.startswith(PAGE_UNCHANGED):
             continue
         try:
-            run: ScriptRun = await ctx.browser.run_script(
-                ctx.thread_id,
-                _RETRY_CLICK_SCRIPT,
-                _DEFAULT_SCRIPT_S,
-                hides_secrets(ctx.approvals),
-                (step.ref,),
-            )
+            run: ScriptRun = await ctx.browser.press_again(ctx.thread_id, step.ref, hides_secrets(ctx.approvals))
         except DotError:
             continue
         if run.stopped_presses:
@@ -1674,8 +1654,8 @@ def _eval_tool() -> RegisteredTool:
             "a CSS selector and let the script click the first element it matches in the same call. A thrown error "
             "fails the call, as does a press on a control that pays, which is stopped: press that with browser_act, "
             "so the owner approves the payment. It is refused on a page that holds a password, code "
-            "or card field, and in every tab of the chat while a tab a login was filled into is open; cookie values "
-            "come back as [hidden]."
+            "or card field, and in a tab a login was filled into until you open an address there after the sign-in; "
+            "cookie values come back as [hidden]."
         ),
         args_model=EvalArgs,
         modes=ACTING_MODES,
@@ -2281,6 +2261,11 @@ def fills_login(login: LoginChoice) -> Callable[[str], bool]:
     return lambda address: fills_on(address, login.websites)
 
 
+def _on_website(website: str) -> Callable[[str], bool]:
+    """Which addresses a login being made for ``website`` is typed on."""
+    return lambda address: fills_on(address, (website,))
+
+
 async def login_choices_of(ctx: ToolContext) -> tuple[list[LoginChoice], str | None]:
     """The logins a run may fill: those of 1Password while it is connected, those of Dot's vault and the chat's sign-ins
     from its cards, but for one kept in the vault and since removed there. 1Password that
@@ -2388,6 +2373,9 @@ def _logins_tool() -> RegisteredTool:
     )
 
 
+_REOPEN: str = "Only when told so: close the chat's tabs and load the page again, and fill nothing yet."
+
+
 class FillLoginArgs(ToolArgs):
     login: str = Field(min_length=1, description="The login's id, or its title.")
     username: str | None = Field(default=None, description="The ref of the field the username goes into.")
@@ -2395,6 +2383,7 @@ class FillLoginArgs(ToolArgs):
     otp: str | None = Field(
         default=None, description="The ref of the field the one-time code goes into (a login of 1Password only)."
     )
+    reopen: bool = Field(default=False, description=_REOPEN)
 
     @model_validator(mode="after")
     def _something(self) -> Self:
@@ -2435,6 +2424,43 @@ def _require_same_fill(ctx: ToolContext, authorized: ActionInfo, login: LoginCho
             "call again",
             {"login": login.id, "asked": authorized.target, "url": url},
         )
+
+
+# What a call with ``reopen`` says where nothing has to be loaded again: it fills nothing either way, as its card said.
+_TAKES_LOGIN: str = (
+    "nothing was filled, closed or loaded: no script could copy a login in this page as it stands. Call again without "
+    "reopen"
+)
+
+
+def _reopens_for_login(ctx: ToolContext, reopen: bool, on_site: Callable[[str], bool], url: str) -> str | None:
+    """What a call with ``reopen`` does in place of a fill, for the owner's card: it loads the page again, where a
+    script of the run could copy a login (item 4459). ``None`` for a call that fills. One that would do neither is
+    refused before the owner is asked and before anything is closed or loaded, and told what the other would do."""
+    why: str | None = ctx.browser.before_login(ctx.thread_id, on_site)
+    if (why is None) == reopen:
+        raise ToolInputError(why or _TAKES_LOGIN, {})
+    if not reopen:
+        return None
+    return (
+        f"Close this chat's browser tabs and load {_clip(url, 120)} again in a new one, as a script of the run could "
+        "copy a login typed here. Nothing is filled by this step"
+    )
+
+
+async def _reopened(
+    ctx: ToolContext, tool: str, on_site: Callable[[str], bool], parts: Sequence[tuple[VaultFieldKind, str]]
+) -> ToolResult:
+    """The page opened again in a clean tab, with nothing filled: the refs the model gave are of the page that is gone
+    (item 697), and the owner was asked for no more (item 4459)."""
+    fresh: PageView | None = await ctx.browser.fresh_for_login(ctx.thread_id, on_site, [kind for kind, _ in parts])
+    if fresh is None:
+        raise ToolInputError(_TAKES_LOGIN, {})
+    told: str = (
+        "Nothing was filled yet: a script of this run could copy a login typed there, so Dot closed the chat's tabs "
+        f"and opened this page again in a new tab, where none ran. Call {tool} again with the refs of the fields below."
+    )
+    return mark_untrusted(ok(f"{told}\n{render_page_view(fresh, _nonce(), _body_budget(ctx))}"))
 
 
 async def _card_secret(ctx: ToolContext, login: LoginChoice) -> LoginSecret:
@@ -2501,6 +2527,7 @@ class CreateLoginArgs(ToolArgs):
         default=False,
         description="Only when the vault holds a login of this account that a failed sign-up left: new password.",
     )
+    reopen: bool = Field(default=False, description=_REOPEN)
 
 
 _MADE_BY_DOT: str = "Made by Dot"
@@ -2627,12 +2654,13 @@ def _create_login_tool() -> RegisteredTool:
                 f"{_clip(url, 120) or 'no page'}",
                 {"url": url},
             )
-        summary: str = (
+        made: str = (
             f"Make a password for a new account of {args.username} on {site_label(website)}, fill it into this page "
             "and keep the login in your vault"
         )
         if args.replace:
-            summary += ", replacing the password of the login Dot made for it before (the old one is kept in its notes)"
+            made += ", replacing the password of the login Dot made for it before (the old one is kept in its notes)"
+        summary: str = _reopens_for_login(ctx, args.reopen, _on_website(website), url) or made
         # Its login is kept in the owner's vault and typed into a page as a vault login is: it asks as a fill does.
         return _action("browser_create_login", "browser_input", "high", summary, url, ("vault_fill",))
 
@@ -2647,25 +2675,15 @@ def _create_login_tool() -> RegisteredTool:
                 "filled; look at the page and call again",
                 {"asked": authorized.target, "now": website},
             )
-        kept: str = website
-
-        def on_site(address: str) -> bool:
-            return fills_on(address, (kept,))
-
+        on_site: Callable[[str], bool] = _on_website(website)
         asked: list[tuple[VaultFieldKind, str | None]] = [
             ("username", args.username_field),
             ("password", args.password),
             ("password", args.confirm),
         ]
         parts: list[tuple[VaultFieldKind, str]] = [(kind, ref) for kind, ref in asked if ref is not None]
-        fresh: PageView | None = await ctx.browser.fresh_for_login(ctx.thread_id, on_site, [kind for kind, _ in parts])
-        if fresh is not None:
-            reset: str = (
-                "Nothing was made or filled yet: a script of this run had run in this chat's tabs, so Dot closed them "
-                "and opened this page again in a new tab, where none ran. Call browser_create_login again with the "
-                "refs of the fields below."
-            )
-            return mark_untrusted(ok(f"{reset}\n{render_page_view(fresh, _nonce(), _body_budget(ctx))}"))
+        if args.reopen:
+            return await _reopened(ctx, CREATE_LOGIN_TOOL, on_site, parts)
         # One login per account (item 1290): a second call for the same site and username would keep two, and a
         # sign-in would fill the wrong one. The one that stands may be the account's only working password, so it is
         # replaced only when the run says its sign-up failed, only when Dot made it, and its old password stays in the
@@ -2812,7 +2830,10 @@ def _fill_login_tool() -> RegisteredTool:
                 {"login": login.id},
             )
         parts: str = ", ".join(kind for kind, _ in _parts(args))
-        summary: str = f"Fill your login {login.title} ({sites}) from {login.source_name} into this page: {parts}"
+        summary: str = (
+            _reopens_for_login(ctx, args.reopen, fills_login(login), url)
+            or f"Fill your login {login.title} ({sites}) from {login.source_name} into this page: {parts}"
+        )
         action: ActionInfo = _action("browser_fill_login", "browser_input", "high", summary, url, ("vault_fill",))
         granted: bool = await _card_grants(ctx, login, args)
         return action.model_copy(update={"bound": _login_bound(login), "granted": granted})
@@ -2825,17 +2846,8 @@ def _fill_login_tool() -> RegisteredTool:
                 "nothing was filled: the card's unasked fill is used; call again", {"login": login.id}
             )
         parts: list[tuple[VaultFieldKind, str]] = _parts(args)
-        fresh: PageView | None = await ctx.browser.fresh_for_login(
-            ctx.thread_id, fills_login(login), [kind for kind, _ in parts]
-        )
-        if fresh is not None:
-            # The refs the model gave are of a page that is gone (item 697): nothing is read or filled yet.
-            reset: str = (
-                "Nothing was filled yet: a script of this run had run in this chat's tabs, so Dot closed them and "
-                "opened this page again in a new tab, where none ran. Call browser_fill_login again with the refs of "
-                "the fields below."
-            )
-            return mark_untrusted(ok(f"{reset}\n{render_page_view(fresh, _nonce(), _body_budget(ctx))}"))
+        if args.reopen:
+            return await _reopened(ctx, FILL_LOGIN_TOOL, fills_login(login), parts)
         secret: LoginSecret = await _login_secret(ctx, login, any(kind == "otp" for kind, _ in parts))
         fills: list[VaultFill] = [
             VaultFill(ref=ref, kind=kind, value=_value(secret, kind, login), from_card=login.source == "card")
@@ -2851,8 +2863,8 @@ def _fill_login_tool() -> RegisteredTool:
             await _spend_typed(ctx, login, args, secret)
         said: str = (
             f"Filled the {', '.join(kind for kind, _ in parts)} of the login {login.title} from {login.source_name}. "
-            "The values were not shown to you and never are; scripts stay off in this chat's tabs while this tab is "
-            "open."
+            "The values were not shown to you and never are; scripts stay off in this tab until you open an address "
+            "in it with browser_open, once the site has signed in."
         )
         # The page the fill leaves is the site's to write (item 561).
         return mark_untrusted(ok(f"{said}\n{render_page_view(view, _nonce(), _body_budget(ctx))}"))
@@ -2864,8 +2876,8 @@ def _fill_login_tool() -> RegisteredTool:
             "id or title and the refs of its fields: the username's, the password field's, the "
             "one-time code's (1Password only). Dot reads the values and types them itself; you never see them. It "
             "fills a login only on its own website, a password only into a password field; a form that would send by "
-            "GET (it names no method) is made to send by POST first. After a script ran in "
-            "this chat it reopens the page in a clean tab first; then fill again with its refs. " + _REF_HELP
+            "GET (it names no method) is made to send by POST first. It refuses a page a script of yours could get "
+            "into, and says what reopen would load again. " + _REF_HELP
         ),
         args_model=FillLoginArgs,
         modes=ACTING_MODES,

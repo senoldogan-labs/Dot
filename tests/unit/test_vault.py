@@ -11,7 +11,7 @@ import pytest
 from playwright.async_api import Error as PlaywrightError
 
 from dotagent.browser.pages import Tab, ThreadTabs
-from dotagent.browser.session import BrowserSession, no_runs_at_work, sending_document, sending_tab
+from dotagent.browser.session import BrowserSession, no_runs_at_work, sending_document, sending_tab, steered
 from dotagent.browser.types import HeldValue
 from dotagent.config import load_config, load_default_config
 from dotagent.core.errors import BrowserError, ForbiddenUrlError
@@ -369,6 +369,22 @@ def test_the_document_that_sent_a_request_is_the_one_its_frame_shows_and_none_fo
     assert sending_document(_Sent(_Shown("about:blank", shop))) == "https://shop.test/pay"  # type: ignore[arg-type]
     assert sending_document(_Sent(_Shown("about:blank"))) is None  # type: ignore[arg-type]
     assert sending_document(_Sent(None)) is None  # type: ignore[arg-type]
+
+
+def test_a_frame_is_steered_by_a_page_of_another_site_around_it() -> None:
+    """Item 4459: whoever holds a frame sends it to one address after another and sees which were refused."""
+    shop: _Shown = _Shown("https://www.shop.test/login")
+    advert: _Shown = _Shown("https://ads.test/a", shop)
+    form: _Shown = _Shown("https://login.shop.test/form", shop)
+    for frame, somebody in (
+        (shop, False),
+        (form, False),
+        (_Shown("about:blank", form), False),
+        (_Shown("https://www.shop.test/found", advert), True),
+        (_Shown("https://www.shop.test/found", _Shown("about:blank")), True),
+    ):
+        assert steered(_Sent(frame)) is somebody, frame.url  # type: ignore[arg-type]
+    assert not steered(_Sent(None)), "no frame to send anywhere"  # type: ignore[arg-type]
 
 
 def test_the_page_a_request_comes_from_is_the_page_of_its_frame_and_none_for_a_request_of_no_frame() -> None:

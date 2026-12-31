@@ -24,6 +24,7 @@ from collections.abc import (
     Callable,
     Collection,
     Coroutine,
+    Iterable,
     Iterator,
     Mapping,
     Sequence,
@@ -85,6 +86,7 @@ from dotagent.browser.driver import (
     element_now,
     fill_login_field,
     focus_landed,
+    forget_history,
     go_back,
     holds_field_focus,
     holds_secret_field,
@@ -103,14 +105,19 @@ from dotagent.browser.driver import (
     run_step,
     screenshot_jpeg,
     scroll_page,
+    shows_filled,
+    stored_for,
+    stored_in,
     tab_answers,
     text_in_frames,
     text_shown,
     told_cut,
+    unname_window,
     upload_files,
     visible_text,
     wait_dom_quiet,
     wait_for_text_or_dialog,
+    window_name,
 )
 from dotagent.browser.extract import ExtractedRecords, extract_records, render_records
 from dotagent.browser.form_frames import FormFrames
@@ -219,6 +226,7 @@ from dotagent.browser.types import (
     HandoffOutcome,
     HeldValue,
     HumanCheckOutcome,
+    LoginHeld,
     PageView,
     Pointed,
     PointerGone,
@@ -294,7 +302,7 @@ from dotagent.policy.elements import Element, clicking_reasons, label_asks_to_pa
 from dotagent.secrets import FILLED_KEPT_S, known_secrets
 from dotagent.store.models import BrowserMode
 from dotagent.vault.hosts import SameOrigin
-from dotagent.vault.masking import MASK, Held, in_address, longest_form, mask_error, masked, masked_each
+from dotagent.vault.masking import MASK, Held, in_address, longest_form, mask_error, masked, masked_each, masked_json
 from dotagent.web.addresses import is_private_text, non_public_address, unread_or_non_public
 
 _log = get_logger("dotagent.browser.session")
@@ -440,6 +448,101 @@ def _any_page(address: str) -> bool:
     return True
 
 
+def _origin_shown(tab: Tab) -> SameOrigin | None:
+    return SameOrigin.of(document_of(tab.page.main_frame) or "")
+
+
+def _got_into(scripts: Collection[SameOrigin | None], tab: Tab) -> bool:
+    """Whether a script of the run that ran in one of the origins ``scripts`` may have got into the page ``tab`` shows
+    (item 4459): Chrome lets a script into the documents of its own origin, and in a window with a tie to another
+    (:attr:`Tab.kin`) a frame may be of it, or the page the window goes on to."""
+    return _origin_shown(tab) in scripts or (tab.kin and bool(scripts))
+
+
+def _login_in_reach(scripts: Collection[SameOrigin | None], tab: Tab, fills_on: Callable[[str], bool]) -> bool:
+    """Whether a script of the run may copy a login typed into the page ``tab`` shows, or into a frame of it that one
+    may go into (``fills_on`` of its address): then none does (item 4459)."""
+    return _got_into(scripts, tab) or any(
+        fills_on(frame.url) and SameOrigin.of(frame.url) in scripts for frame in tab.page.frames
+    )
+
+
+def _tied(thread: ThreadTabs, tab: Tab) -> list[Tab]:
+    """``tab`` and the tabs of its chat that may have a tie to it (:attr:`Tab.kin`)."""
+    return [one for one in thread.tabs if one is tab or (one.kin and tab.kin)]
+
+
+def _login_held(tab: Tab) -> LoginHeld | None:
+    held: LoginHeld = LoginHeld(tab.holds_login, frozenset(tab.kept_in), frozenset(tab.filled_values))
+    return held if any(held) else None
+
+
+def _given(tab: Tab, frame: PlaywrightFrame) -> bool:
+    """Whether the document of ``frame`` is of an origin that a value typed into ``tab`` was given to (item 4459). Dot
+    looks for a copy in no other: a page that never had the value could plant words and learn, by what Dot does then,
+    which of them it is."""
+    address: str = document_of(frame) or ""
+    return any(one.covers(address) for one in tab.filled_values)
+
+
+def _note_storage(tab: Tab, frames: Iterable[PlaywrightFrame]) -> None:
+    """Note the origins of ``frames`` whose documents may write down what was typed into ``tab``
+    (:attr:`Tab.kept_in`)."""
+    for frame in frames:
+        origin: SameOrigin | None = SameOrigin.of(document_of(frame) or "")
+        if origin is not None and _given(tab, frame):
+            tab.kept_in.add(origin)
+
+
+async def _name_windows(tabs: Iterable[Tab]) -> None:
+    """Remember the name each window of ``tabs`` has before a login is typed (:attr:`Tab.window_name`)."""
+    for tab in tabs:
+        if not tab.holds_login:
+            tab.window_name = await window_name(tab.page)
+
+
+def _hold_login(tabs: Iterable[Tab], values: Collection[HeldValue]) -> None:
+    """Count what each of ``tabs`` shows, windows tied to one another, as holding a login with ``values`` (item 4459): a
+    page hands what it has to any of them."""
+    for tab in tabs:
+        tab.holds_login = True
+        tab.filled_values.update(values)
+        _note_storage(tab, tab.page.frames)
+
+
+def _on_later_page(tab: Tab, frame: PlaywrightFrame) -> None:
+    """A page came in ``tab``, or a frame of one, while the tab may hold a login typed before (item 4459)."""
+    if tab.holds_login:
+        _note_storage(tab, (frame,))
+
+
+def _on_form_sent(tab: Tab, request: Request) -> None:
+    """Count the origin a form goes to, or an address with the value in it, as given what was typed into ``tab``, when a
+    page sends it that was (item 4459)."""
+    to: SameOrigin | None = SameOrigin.of(request.url) if tab.holds_login and request.is_navigation_request() else None
+    if to is None:
+        return
+    sender: str = sending_document(request) or ""
+    given: set[HeldValue] = {one for one in tab.filled_values if one.covers(sender)}
+    if request.method not in READ_METHODS or in_address(request.url, {one.value for one in given}):
+        tab.filled_values |= {HeldValue(one.value, to) for one in given}
+
+
+def _copies(tab: Tab) -> Held:
+    return ((frozenset(one.value for one in tab.filled_values), MASK),)
+
+
+def _no_login_yet(thread: ThreadTabs) -> str:
+    tabs: str = "tab" if len(thread.tabs) == 1 else f"{len(thread.tabs)} tabs"
+    address: str = truncate_middle(thread.tabs[thread.active].page.url, _SHOWN_URL_CHARS)
+    return _NO_LOGIN_YET.format(tabs=tabs, address=address)
+
+
+def _login_shown(tab: Tab, number: int) -> BrowserError:
+    address: str = truncate_middle(tab.page.url, _SHOWN_URL_CHARS)
+    return BrowserError(_LOGIN_SHOWN.format(tab=number, address=address), {"url": tab.page.url, "tab": number})
+
+
 def _require_asked_page(url: str, asked_page: Callable[[str], bool]) -> None:
     if not asked_page(url):
         raise BrowserError(
@@ -501,6 +604,24 @@ RECONNECT_NOTICE: str = "Chrome was closed or restarted: click Allow in Chrome s
 # (Chrome follows them before it asks), so each tab is asked about those through a Fetch session of its own
 # (:meth:`BrowserSession._guard_hops`). The owner's Chrome (attach mode) gets neither: its tabs are the owner's.
 _EVERY_URL: re.Pattern[str] = re.compile(".*")
+# The second way to a control whose click did nothing (item 781): the sequence a pointer sends, so a page that
+# listens for pointerdown or mousedown sees it, and the click at the end. It runs on the element itself, so an overlay
+# that took the click by its coordinates does not stand in its way.
+_PRESS_SCRIPT: str = """(el) => {
+  el.scrollIntoView({block: 'center', inline: 'center'});
+  const init = {bubbles: true, cancelable: true, view: window};
+  for (const type of ['pointerover', 'pointerdown', 'pointerup', 'mouseover', 'mousedown', 'mouseup', 'click']) {
+    const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent;
+    el.dispatchEvent(new Kind(type, init));
+  }
+  return true;
+}"""
+_PRESS_S: float = 30.0
+# Playwright's block of service workers replaces ``register`` on the one object a page calls it on. A worker answers for
+# every page of its site, a sign-in page too, so the method behind it goes from every document before a script of it
+# runs, frames and new windows too (item 4459).
+_NO_SERVICE_WORKER: str = """if (self.ServiceWorkerContainer)
+  Object.defineProperty(ServiceWorkerContainer.prototype, 'register', { value: async () => undefined });"""
 # What a web tool's page may request before its address is looked at for the public internet (item 1319): only the
 # schemes that reach a server; data:, blob: and the rest carry no address to judge. The look at a host's addresses
 # is kept this long, and given this long to be made.
@@ -530,10 +651,15 @@ _FORBIDDEN_MESSAGE: str = "this URL may not be opened"
 # Chrome's own error page, which a tab shows where a page failed to load or a request of it was refused.
 _ERROR_PAGE: str = "chrome-error://"
 _LOAD_FAILED_NOTE: str = "the page failed to load (Chrome error page)"
-# What the tab says of itself when the owner took the run over after a script of the run ran in the chat (item 554).
+# What the tab says of itself when the owner took the run over after a script of the run ran in the chat (item 554),
+# and whose page no such script could get into (item 4459).
 _SCRIPTED_NOTE: str = (
     "a script of this run ran in this chat's tabs and could have copied what is typed there: when the user took over, "
     "the other tabs were closed and this page was opened again"
+)
+_SCRIPTED_ELSEWHERE_NOTE: str = (
+    "a script of this run ran in this chat's tabs, on other sites than this page's: when the user took over, the other "
+    "tabs were closed, and this page was left as it was"
 )
 # How long after an Allow nobody clicked the Chrome of the user is not asked again (item 699): a run of a schedule
 # that fires with nobody there waited attach_timeout_s at each of its browser calls, nine minutes in one run.
@@ -552,13 +678,34 @@ _TEXT_SLICE_S: float = 0.5
 _PAGE_LOOK_S: float = 0.15
 # Why a chat's tabs were made new before a login was filled (item 697).
 _FRESH_FOR_LOGIN_NOTE: str = (
-    "a script of this run ran in this chat's tabs and could copy what is typed there: before the login, Dot closed "
-    "them and opened this page again in a new tab"
+    "a script of this run could copy what is typed in this page: before the login, Dot closed the chat's tabs and "
+    "opened it again in a new tab"
 )
-# What a page opened from a tab a login was filled into says (item 2076).
-_REPLACED_HELD_NOTE: str = (
-    "a login was filled into this tab: Dot closed it and opened this page in a new tab in its place, where the filled "
-    "page cannot come back; the sign-in holds"
+# Why no login goes into a page a script of the run gets into (item 4459), told before anything is closed or loaded.
+_NO_LOGIN_YET: str = (
+    "the login was not filled, and nothing was closed or loaded: a script of this run ran in this page, on its site or "
+    "in a window tied to it, and could copy what is typed here. A login goes only into a page no script can get into. "
+    "With reopen true, Dot closes the chat's {tabs} and loads {address} again in a new tab, for you to fill there. An "
+    "address that works only once, as a bank's sign-in may, does not load again: the sign-in is then started anew in "
+    "that tab, with no script on the site before the fill"
+)
+# Why a script does not run where it could get at a login Dot typed (item 4459), and what goes on without signing out.
+_LOGIN_SHOWN: str = (
+    "scripts stay off in tab {tab}, which a login was filled into or which opened from such a tab, and in every page "
+    "that could get into it: what it shows since ({address}) may hold the login. Once the site has signed in, open an "
+    "address of the site in that tab with browser_open: the session holds, and scripts run there. Until then leave the "
+    "tab as it is, use the other browser tools there, and run scripts in a tab on another site. Do not close the tab "
+    "for a script, which may sign the user out"
+)
+_LOGIN_KEPT: str = (
+    "scripts stay off on this site in tab {tab}: the tab keeps a copy of what was filled into it where a page of the "
+    "site reads it (its storage, a field), or Dot could not tell. Use the other browser tools there. Where the session "
+    "holds in a new tab too, open the page with browser_new_tab and run the script in that one"
+)
+# What a tab says of itself once Dot left the page that followed a login for the address of a file.
+_LEFT_FOR_FILE_NOTE: str = (
+    "the address was a file, so this tab is blank now: it left the page that followed the login first. The session "
+    "holds: open the page you need by its address"
 )
 # The title a tab list gives a tab on a URL the rules forbid, which is not read (item 554).
 _UNREAD_TITLE: str = "(not read: a URL that may not be opened; switching to the tab resets it)"
@@ -769,6 +916,22 @@ def sending_document(request: Request) -> str | None:
     except PlaywrightError:
         return None
     return document_of(frame)
+
+
+def steered(request: Request) -> bool:
+    """Whether the frame ``request`` comes from lies in a page of another site (item 4459), which can send it through a
+    list of addresses and see which of them Chrome refused."""
+    try:
+        frame: PlaywrightFrame = request.frame
+    except PlaywrightError:
+        return False
+    own: SameOrigin | None = SameOrigin.of(document_of(frame) or "")
+    while (outer := frame.parent_frame) is not None:
+        around: SameOrigin | None = SameOrigin.of(document_of(outer) or "")
+        if own is None or around is None or around.site != own.site:
+            return True
+        frame = outer
+    return False
 
 
 def sending_tab(request: Request) -> Page | None:
@@ -1562,9 +1725,10 @@ class BrowserSession:
         self._vault_secrets: dict[str, float] = {}
         # The same values by the tab each was typed into, with the moment each stops being kept out of addresses: no
         # request of a document of that tab's page, of the origin the value was typed into, carries one in its address
-        # (:meth:`_judge`). Only these tabs are held to a value: no script of a run runs in one while it is open, so no
-        # run can try addresses there and read which were refused. A tab that was never filled, in any chat and of any
-        # origin, is judged by the rules on addresses alone (item 621, F3).
+        # (:meth:`_judge`). Only these tabs are held to a value, and until Dot opens an address there (item 4459): no
+        # script of a run runs in one meanwhile, so no run can try addresses there and read which were refused. A tab
+        # that was never filled, in any chat and of any origin, is judged by the rules on addresses alone (item 621,
+        # F3).
         self._kept_out: dict[Page, dict[HeldValue, float]] = {}
         # The profiles of Dot's own Chrome that a login was filled into since their session files were last deleted
         # (item 621): a form it sent by POST has its body in them, until Chrome has exited and they are deleted. By
@@ -1827,7 +1991,7 @@ class BrowserSession:
                 color_scheme=color_scheme(config.appearance),
                 accept_downloads=True,
                 # A service worker of a page would fetch on the page's behalf from outside the route that reads the
-                # URL rules (``_EVERY_URL``); none is registered.
+                # URL rules (``_EVERY_URL``); none is registered (``_NO_SERVICE_WORKER``).
                 service_workers="block",
                 # Playwright adds --no-sandbox unless asked not to; Chrome then shows its "unsupported flag" banner.
                 chromium_sandbox=True,
@@ -1870,6 +2034,7 @@ class BrowserSession:
         try:
             # Before any page of it is used: the rules read every request of this Chrome (``_EVERY_URL``).
             await context.route(_EVERY_URL, self._on_request)
+            await context.add_init_script(_NO_SERVICE_WORKER)
             self._chrome_pid = None if config.headless else await asyncio.to_thread(chrome_to_watch, self._profile)
             await self._restore_startup_front(earlier)
             await self._until_it_draws(context)
@@ -2734,7 +2899,15 @@ class BrowserSession:
         the rules forbid is reset at once (:meth:`_leave_refused_popup`). ``opener_tab`` is None once the tab that
         opened it is gone (item 3993): what would be noted on it is noted on the thread's current tab."""
         thread: ThreadTabs = lineage.thread
-        tab: Tab = Tab(page=page, lineage=lineage)
+        tab: Tab = Tab(page=page, lineage=lineage, kin=True)
+        login: LoginHeld | None = lineage.login or (_login_held(opener_tab) if opener_tab is not None else None)
+        if login is not None:
+            # Chrome gives the window a copy of what the tab it opened from keeps for each site, and a page may give it
+            # more (item 4459).
+            tab.holds_login = login.shown
+            tab.filled_values |= login.values
+            tab.kept_in |= login.kept_in
+            _note_storage(tab, page.frames)
         current: Tab | None = thread.tabs[thread.active] if thread.tabs else None
         told: Tab | None = opener_tab if opener_tab is not None else current
         # Whatever becomes of it, the tab is no longer on its way to the opener's thread: a step that waits for it ends
@@ -2769,7 +2942,7 @@ class BrowserSession:
             self._save_held(tab, downloads, thread)
             if opener_tab is None:
                 # Its opener is gone: a script may have run in it, which a thread left with no tab has forgotten.
-                thread.scripted = thread.scripted or thread.ran_script
+                thread.scripted |= thread.ever_scripted
             thread.tabs.append(tab)
             # The tab it was to be told on may have closed while this one was registered.
             noted: Tab = _tab_to_tell(thread, told) or tab
@@ -3077,6 +3250,8 @@ class BrowserSession:
         dialogs, downloads = early.take() if early is not None else ([], [])
         try:
             attach_handlers(tab, self._downloads, self._download_limits())
+            page.on("framenavigated", partial(_on_later_page, tab))
+            page.on("request", partial(_on_form_sent, tab))
             page.on("close", partial(self._on_page_closed, tab))
             # A page with a dialog up answers nothing of what is asked of it below, so what it raised is answered first.
             await answer_held(tab, dialogs)
@@ -3151,11 +3326,17 @@ class BrowserSession:
     def _note_birth(self, tab: Tab, target: str, opener: str) -> None:
         """Remember the tab Chrome just made for one of ours as of that one's thread (item 3993): once the opener
         closed, Chrome names another, or none. ``tab`` is told of every new tab, whoever opened it."""
+        if opener == tab.target_id:
+            tab.kin = True
         if tab.lineage is not None and opener == tab.target_id:
             self._lineages.note(tab.target_id, tab.lineage)
         lineage: Lineage | None = self._lineages.of(opener)
         if lineage is not None:
-            self._lineages.note(target, lineage)
+            self._lineages.note(target, replace(lineage, login=None))
+        born: Lineage | None = self._lineages.of(target)
+        if opener == tab.target_id and born is not None and born.login is None:
+            # Another tab may have told of it first; what the opener holds now, the opener alone knows (item 4459).
+            self._lineages.renew(target, replace(born, login=_login_held(tab)))
 
     def _made_clean(self, thread: ThreadTabs) -> None:
         """The tabs ``thread`` has now are clean of the scripts that ran in it (items 554 and 697); a tab an earlier
@@ -3571,11 +3752,12 @@ class BrowserSession:
         only in those of the documents of the origin it was typed into, in the tab it was typed into: a rule that acts
         differently by what a secret is tells whoever can watch it act, and in every other tab the one who can is the
         run, whose own script (``browser_eval``) tries addresses and reads which were refused (a list of 1,640 words
-        gave a weak password up in twelve requests). In the tab the value was typed into no script of a run runs while
-        it is open. A navigation of a tab's main frame is not a request a page sends but the run's own, however it came
-        about (the run opened the address, clicked the link, typed into the form the page then sends): it is judged by
-        the rules on addresses and by no value filled, since a run cannot carry a value it never saw, and a refusal by
-        a value would tell it whether a guess is the value."""
+        gave a weak password up in twelve requests). In the tab the value was typed into the guard ends as Dot opens an
+        address there (:meth:`_leave_login`), before a script of the run or a page it opens is in it. A navigation of a
+        tab's main frame is not a request a page sends but the run's own, however it came about (the run opened the
+        address, clicked the link, typed into the form the page then sends): it is judged by the rules on addresses and
+        by no value filled, since a run cannot carry a value it never saw, and a refusal by a value would tell it
+        whether a guess is the value."""
         kept: tuple[str, ...] = () if page is not None else self._kept_out_of(sender, tab)
         if kept and in_address(url, kept):
             verdict: UrlVerdict = UrlVerdict(allowed=False, reason=_CARRIES_SECRET)
@@ -3668,16 +3850,16 @@ class BrowserSession:
     async def _on_request(self, route: Route, request: Request) -> None:
         """The route of Dot's own Chrome: a request the rules refuse fails in the page as blocked by the client; the
         rest go on. A page that closed under its request has nothing left to answer."""
+        sender: Page | None = sending_tab(request)
         verdict: UrlVerdict = self._judge(
             request.url,
             request.is_navigation_request(),
             request.resource_type,
             main_page_of(request),
-            sending_document(request),
-            sending_tab(request),
+            None if sender in self._kept_out and steered(request) else sending_document(request),
+            sender,
         )
         allowed: bool = verdict.allowed
-        sender: Page | None = sending_tab(request)
         if allowed and sender is not None:
             why: str | None = await self._not_public(sender, request.url)
             if why is not None:
@@ -4052,35 +4234,49 @@ class BrowserSession:
         :func:`dotagent.tools.web._renderer_for`) every request the tab sends meanwhile, redirect hops and the page's
         own resources included, is refused before it is sent when its address is not a public one or cannot be read
         (item 1319); in Dot's own Chrome only, where the requests are Dot's to answer. The browser tools never ask."""
-        # The rules on the address first: a refused one leaves the chat's tabs as they were, the filled one too.
+        # The rules on the address first: a refused one leaves the chat's tabs as they were.
         self._require_allowed(url)
         async with self._acting(thread_id, opens=True) as thread:
             tab: Tab = await self._current_tab(thread)
-            if tab.vault_held:
-                tab = await self._replace_held(thread, tab)
+            left: bool = await self._leave_login(tab)
             held: bool = public_only and self._config.mode == "own"
             if held:
                 self._public_only_pages.add(tab.page)
             try:
-                return await self._load(thread, tab, url, hide_secrets)
+                view: PageView = await self._load(thread, tab, url, hide_secrets)
             finally:
                 if held:
                     self._public_only_pages.discard(tab.page)
+            if not left:
+                return view
+            with contextlib.suppress(BrowserError):
+                await forget_history(tab.page)  # the blank page in between: nothing to go back to
+            filed: bool = tab.page.url in _BLANK_URLS and url not in _BLANK_URLS
+            return view.model_copy(update={"notes": (*view.notes, _LEFT_FOR_FILE_NOTE)}) if filed else view
 
-    async def _replace_held(self, thread: ThreadTabs, held: Tab) -> Tab:
-        """A new tab in the place of ``held``, a tab a login was filled into, which closes (item 2076): a page opened
-        there leaves the filled one, which only the tab's history could bring back, and with the tab closed no script
-        is kept off the chat's tabs for it (another tab a login was filled into still keeps them off). The sign-in
-        holds in the new tab, as it does in any tab of the browser; the values filled stay the chat's to mask. It is
-        what a run did itself, one call later, once a script was refused while the tab was open."""
-        position: int = thread.tabs.index(held)
-        await self._close_tab_object(thread, held)
-        fresh: Tab = await self._create_tab(thread)
-        thread.tabs.remove(fresh)
-        thread.tabs.insert(position, fresh)
-        thread.active = position
-        add_note(fresh, _REPLACED_HELD_NOTE)
-        return fresh
+    async def _leave_login(self, tab: Tab) -> bool:
+        """Have ``tab`` leave the pages that may hold a login typed into it, for Dot to open an address there (item
+        4459), in the same tab, as some sites sign out one that closed. Nothing of theirs goes along: they end on a
+        blank page, the tab forgets the way back to them, the window has no name they gave it, and what Dot does by the
+        value in the addresses of requests ends. What the tab keeps for a site has to stay, as the session may hang on
+        it: Dot looks there for a copy (:func:`stored_for`), and scripts stay off a site where it finds one or cannot
+        tell (:attr:`Tab.kept_in`). Whether there was a login to leave."""
+        kept_in: list[SameOrigin] = list(tab.kept_in)
+        if not tab.holds_login and not kept_in:
+            return False
+        page: Page = tab.page
+        await self._blank(page)
+        for origin in kept_in:
+            entries: JsonValue = await stored_for(page, origin)
+            if entries is not None and masked_json(entries, _copies(tab)) == entries:
+                tab.kept_in.discard(origin)
+        if kept_in:
+            await self._blank(page)
+        await unname_window(page, tab.window_name)
+        await forget_history(page)
+        tab.holds_login = False
+        self._kept_out.pop(page, None)
+        return True
 
     async def new_tab(self, thread_id: str, url: str, hide_secrets: bool) -> PageView:
         """Open ``url`` in a new tab that becomes the current one."""
@@ -4831,10 +5027,11 @@ class BrowserSession:
         """Give the owner who takes the run over a page that no script of the run runs in (item 554). A script of the
         run (``browser_eval``) may have left a listener in the page, or in a tab it opened, that copies what is typed,
         and the owner is sent to the browser for exactly what a run may not type itself: a password, a code, a card
-        number. So when a script ran in a tab of the chat (:attr:`ThreadTabs.scripted`), the chat's other tabs are
-        closed and the current one is opened again from its address, as a new document: a listener lives in its
-        document. A page that was the answer of a form is asked for again by its address, and the form is not sent
-        again. Returns whether it did so; a chat no script ran in is left as it is."""
+        number. So when a script ran in a tab of the chat, the chat's other tabs are closed, and a page such a script
+        gets into (:attr:`ThreadTabs.scripted`) is opened again from its address, as a new document: a listener lives in
+        its document. A page that was the answer of a form is asked for again by its address, and the form is not sent
+        again. A page no script of the run gets into stays as it is (item 4459): the address of a sign-in may work once.
+        Returns whether the page was opened again; a chat no script ran in is left as it is."""
         thread: ThreadTabs | None = self._threads.get(thread_id)
         if thread is None or not thread.scripted or not thread.tabs:
             return False
@@ -4844,10 +5041,15 @@ class BrowserSession:
             if tab is None or not thread.scripted:
                 return False
             address: str = tab.page.url
-            tab.lines, tab.rendered = (), ""
-            await self._blank(tab.page)
+            again: bool = _got_into(thread.scripted, tab)
+            if again:
+                tab.lines, tab.rendered = (), ""
+                await self._blank(tab.page)
             self._made_clean(thread)
             await self._close_all_but(thread, tab)
+            if not again:
+                add_note(tab, _SCRIPTED_ELSEWHERE_NOTE)
+                return False
             add_note(tab, _SCRIPTED_NOTE)
             if address not in _BLANK_URLS and not address.startswith("about:blank"):
                 try:
@@ -5932,20 +6134,30 @@ class BrowserSession:
                 {"url": url},
             )
 
+    def before_login(self, thread_id: str, fills_on: Callable[[str], bool]) -> str | None:
+        """Why no login goes into the chat's current page as it stands, and what would be closed and loaded again for
+        one (item 4459): a script of the run ran in it, or gets into it from where it ran. ``None`` when none does. The
+        fill refuses for the same reason (:func:`_login_in_reach`), and for no other of this kind."""
+        thread: ThreadTabs | None = self._threads.get(thread_id)
+        if thread is None or not thread.tabs:
+            return None
+        near: bool = _login_in_reach(thread.scripted, thread.tabs[thread.active], fills_on)
+        return _no_login_yet(thread) if near else None
+
     async def fresh_for_login(
         self, thread_id: str, fills_on: Callable[[str], bool], kinds: Sequence[VaultFieldKind]
     ) -> PageView | None:
-        """Make the chat's tabs ones a login may be filled into (item 697), or say they are already: ``None`` when no
-        script of the run ran in a tab of the chat. Else every tab of the chat closes and the current one's address is
-        opened in a new tab, as a new document with no history, where no script of the run ran and none can come back
-        from Chrome's cache of pages; the page is returned, its refs the ones a fill goes on with. A page that was the
-        answer of a form is asked for again by its address, and the form is not sent again. A fill that would be refused
-        on that page anyway (another site, a password in the owner's Chrome) is refused first, with no tab closed."""
-        thread: ThreadTabs | None = self._threads.get(thread_id)
-        if thread is None or not thread.scripted:
+        """Make the chat's current page one a login may be filled into (item 697), or say it is one already: ``None``
+        when no script of the run gets into it (:meth:`before_login`). Else every tab of the chat closes and the page's
+        address is opened in a new tab, as a new document with no history, where no script of the run ran and none can
+        come back from Chrome's cache of pages; the page is returned, its refs the ones a fill goes on with. A page that
+        was the answer of a form is asked for again by its address, and the form is not sent again. A fill that would be
+        refused on that page anyway (another site, a password in the owner's Chrome) is refused first, with no tab
+        closed. The run asks for this once it was told of it."""
+        if self.before_login(thread_id, fills_on) is None:
             return None
         async with self._acting(thread_id, opens=True) as thread:
-            if not thread.scripted or not thread.tabs:
+            if self.before_login(thread_id, fills_on) is None:
                 return None
             address: str = thread.tabs[thread.active].page.url
             self._refuse_fill(address, fills_on, kinds)
@@ -5971,15 +6183,15 @@ class BrowserSession:
     ) -> PageView:
         """Fill a login of the owner's password manager or of Dot's vault into the thread's current tab (items 493 and
         621), each part into its field, once the page is one of the login's sites (``fills_on`` of its address) and
-        each field one its part may go into, in a document of those sites (:func:`fill_login_field`). A thread a
-        script of the run ran in is refused while it has a tab open: the script may have left a listener that copies
-        what is typed. The values are the thread's to mask from the moment one may be in the page, so that a fill that
-        fails half way leaves masked what went in, and no script runs in the thread's tabs while the tab stays open; a
-        field refused before anything went in leaves neither. What changed on the page is shown with its secret fields
-        hidden, in every mode, and with the value of every field Dot filled. From the first value on, what Dot does by
-        what a value is (keeping it out of the addresses a page sends, marking a field again) is done to the
-        documents of the origin of the field it was typed into, in this tab, alone (:class:`HeldValue`): no script of
-        a run runs in the tab while it is open, and no other tab is held to the value. ``asked`` is the address the
+        each field one its part may go into, in a document of those sites (:func:`fill_login_field`). A page a script
+        of the run gets into is refused (:meth:`before_login`): the script may have left a listener that copies what is
+        typed. The values are the thread's to mask from the moment one may be in the page, so that a fill that fails
+        half way leaves masked what went in, and no script of the run gets into the tab until Dot opens an address there
+        (:meth:`_keep_off_logins`); a field refused before anything went in leaves neither. What changed on the page is
+        shown with its secret fields hidden, in every mode, and with the value of every field Dot filled. From the first
+        value on, what Dot does by what a value is (keeping it out of the addresses a page sends, marking a field again)
+        is done to the documents of the origin of the field it was typed into, in this tab, alone (:class:`HeldValue`),
+        and no longer than no script of the run is there. ``asked`` is the address the
         fill was asked for: a page that wrote itself another since is not filled, even on the same site (item 3813).
         It is read just before the first value goes in, once its field was waited for and passed, and not again: a
         sign-in page may change its own address as its first field is typed into (item 3815)."""
@@ -5987,14 +6199,8 @@ class BrowserSession:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
             self._refuse_fill(tab.page.url, fills_on, [fill.kind for fill in fills])
-            if thread.scripted:
-                # A script may have left a listener that copies what is typed: in its page, in a tab it opened, in a
-                # page Chrome brings back from its cache.
-                raise BrowserError(
-                    "a script of this run ran in a tab of this chat: Dot fills a login only where none ran. Close the "
-                    "chat's tabs (browser_close_tab), then open the page again",
-                    {"url": tab.page.url, "tabs": len(thread.tabs)},
-                )
+            tied: list[Tab] = _tied(thread, tab)
+            await _name_windows(tied)
             for place, fill in enumerate(fills):
                 value: str = fill.value.get_secret_value()
 
@@ -6008,14 +6214,17 @@ class BrowserSession:
                             "call again",
                             {"asked": asked, "url": tab.page.url},
                         )
-                    # From here the value may be in the page: masked, no script runs while the tab is open, and no
-                    # request a page sends carries a password or a code in its address. It is scoped to the origin of
-                    # the document that holds the field it goes into, not to every site the login names, and to this
-                    # tab: what Dot does by what it is, it does to the documents of that origin in the tab where no
-                    # script of the run runs, and to no other (any other tab, of this chat or another, may run one).
+                    # From here the value may be in the page: masked, no script gets into the tab, and no request a
+                    # page sends carries a password or a code in its address. It is scoped to the origin of the
+                    # document that holds the field it goes into, not to every site the login names, and to this tab:
+                    # what Dot does by what it is, it does to the documents of that origin in the tab where no script
+                    # of the run runs, and to no other (any other tab, of this chat or another, may run one).
                     scope: SameOrigin | None = SameOrigin.of(document)
                     if scope is None:
                         raise BrowserError("the field is in a document that is no site's", {"url": tab.page.url})
+                    # Asked right before each value goes in: a frame of the page may have gone elsewhere meanwhile.
+                    if _login_in_reach(thread.scripted, tab, fills_on):
+                        raise BrowserError(_no_login_yet(thread), {"url": tab.page.url})
                     held: HeldValue = HeldValue(typed, scope)
                     now: float = time.monotonic()
                     if kind in _MASKED_PARTS:
@@ -6036,6 +6245,7 @@ class BrowserSession:
                     if self._config.mode == "own":
                         self._filled_profiles.add(self._profile)
                     tab.vault_held = True
+                    _hold_login(tied, tab.filled_values)
 
                 await fill_login_field(
                     tab.page,
@@ -6199,8 +6409,7 @@ class BrowserSession:
     async def run_script(
         self, thread_id: str, script: str, timeout_s: float, hide_secrets: bool, refs: Sequence[str] = ()
     ) -> ScriptRun:
-        """:meth:`run_script_on` whatever page the tab is on: for a script of Dot's own, or one nobody was asked
-        about."""
+        """:meth:`run_script_on` whatever page the tab is on, for a script nobody was asked about."""
         return await self.run_script_on(thread_id, script, timeout_s, hide_secrets, refs, _any_page)
 
     async def run_script_on(
@@ -6222,33 +6431,82 @@ class BrowserSession:
         ``hide_secrets`` (every mode but yolo, item 533) it is refused on a page that holds a password, one-time-code or
         card field, which a script reads whole, an autofilled value too, and what it gives back shows the cookies of the
         site as ``[hidden]``. It is refused, and nothing runs, when ``asked_page`` says no to the address the tab is on
-        as the script is about to start: the call was judged for another page (item 3711)."""
+        as the script is about to start: the call was judged for another page (item 3711); and where it could get at a
+        login Dot typed into a tab of the chat (:meth:`_keep_off_logins`). What it gets into takes no login from then on
+        (:attr:`ThreadTabs.scripted`)."""
+
+        async def let_in(thread: ThreadTabs, tab: Tab, origin: SameOrigin | None) -> None:
+            await self._keep_off_logins(thread, tab, origin)
+            _require_asked_page(tab.page.url, asked_page)
+            for ran in (thread.scripted, thread.ever_scripted):
+                ran |= {origin, _origin_shown(tab)}  # the page around a frame counts with it
+
+        return await self._run_script(thread_id, script, timeout_s, hide_secrets, refs, let_in)
+
+    async def press_again(self, thread_id: str, ref: str, hide_secrets: bool) -> ScriptRun:
+        """Send the element ``ref`` the pointer sequence of a click with a script of Dot's own (item 781), for a click
+        that did nothing. It leaves nothing in the page, so it is no script of the run: a login goes into the page after
+        it as before (item 4459)."""
+
+        async def let_in(thread: ThreadTabs, tab: Tab, origin: SameOrigin | None) -> None:
+            """Wherever it runs: nothing of it stays."""
+
+        return await self._run_script(thread_id, _PRESS_SCRIPT, _PRESS_S, hide_secrets, (ref,), let_in)
+
+    async def _keep_off_logins(self, thread: ThreadTabs, tab: Tab, origin: SameOrigin | None) -> None:
+        """Raise when a script of the run in ``tab``, in a document of ``origin``, could get at a login Dot typed into a
+        tab of the chat (item 4459): in a page that may hold it, now or as that tab goes on, or in what the tab keeps
+        for the origin. A tab with no tie to ``tab`` counts by the origin it shows, whose tabs may tell one another."""
+        tied: list[Tab] = _tied(thread, tab)
+        # A copy: a tab that closes itself while another is looked at would have the next one passed over.
+        for number, one in enumerate(list(thread.tabs), start=1):
+            if one.holds_login and (one in tied or (origin is not None and _origin_shown(one) == origin)):
+                raise _login_shown(one, number)
+            if one in tied and origin in one.kept_in:
+                raise BrowserError(_LOGIN_KEPT.format(tab=number), {"url": one.page.url, "tab": number})
+            if one in tied and any(held.covers == origin for held in one.filled_values):
+                await self._past_login(one, number)
+
+    async def _past_login(self, tab: Tab, number: int) -> None:
+        """Look once more, before the first script of the run is let onto an origin that a login typed into ``tab`` was
+        given to, whether the tab holds a copy there (item 4459): a page may write one as it is left. Raise when it
+        does. What Dot does by the values ends with it, but where scripts stay off (:attr:`Tab.kept_in`): by which
+        fields are marked, a script would find a weak password."""
+        page: Page = tab.page
+        kept: JsonValue = [await stored_in(frame) for frame in page.frames if _given(tab, frame)]
+        if masked_json(kept, _copies(tab)) != kept or await shows_filled(page, tab.filled_values):
+            raise BrowserError(_LOGIN_KEPT.format(tab=number), {"url": page.url, "tab": number})
+        tab.filled_values = {one for one in tab.filled_values if one.covers in tab.kept_in}
+
+    async def _require_page_for_script(self, tab: Tab, number: int, hide_secrets: bool) -> None:
+        """Raise, before anything is put into the page ``tab`` shows, when it may hold a login (item 4459) or, with
+        ``hide_secrets``, has a field for a secret (item 533)."""
+        if tab.holds_login:
+            raise _login_shown(tab, number)
+        if hide_secrets and await holds_secret_field(tab.page):
+            raise BrowserError(
+                "a script stays off a page that holds a password, one-time-code or card field: it could read what "
+                "the field holds, a value Chrome filled in too. Use the other browser tools, which hide such "
+                "values, or ask the user to take over the browser",
+                {"url": tab.page.url},
+            )
+
+    async def _run_script(
+        self,
+        thread_id: str,
+        script: str,
+        timeout_s: float,
+        hide_secrets: bool,
+        refs: Sequence[str],
+        let_in: Callable[[ThreadTabs, Tab, SameOrigin | None], Awaitable[None]],
+    ) -> ScriptRun:
+        """:meth:`run_script_on`, with ``let_in`` asked last before the script whether it runs in the document the tab
+        shows; the script runs in no other."""
         async with self._scripting(thread_id) as thread:
-            # A script can read a field a login was filled into, and send it anywhere; a tab of the same thread can
-            # reach that page as its opener does (item 493).
-            # The refusal names the tabs by their numbers (item 1100): told only "close it", a run closed the other
-            # tabs, or opened a new one beside it, and was refused again.
-            held: list[int] = [index for index, one in enumerate(thread.tabs, start=1) if one.vault_held]
-            if held:
-                numbers: str = ", ".join(str(index) for index in held)
-                named: str = f"tab {numbers}" if len(held) == 1 else f"tabs {numbers}"
-                raise BrowserError(
-                    f"a login from the password manager was filled into {named} of this chat: scripts stay off in "
-                    "all of the chat's tabs while it is open, a new tab too. Close it by its number "
-                    f"(browser_close_tab with index {held[-1]}), then open the page again (browser_open), where the "
-                    "sign-in holds",
-                    {"held_tabs": numbers, "open_tabs": len(thread.tabs)},
-                )
             tab: Tab = await self._current_tab(thread)
             # No script runs in a page on a URL the rules forbid (item 554): it would read the page, and act in it.
             await self._enforce_landing(tab)
-            if hide_secrets and await holds_secret_field(tab.page):
-                raise BrowserError(
-                    "a script stays off a page that holds a password, one-time-code or card field: it could read what "
-                    "the field holds, a value Chrome filled in too. Use the other browser tools, which hide such "
-                    "values, or ask the user to take over the browser",
-                    {"url": tab.page.url},
-                )
+            await self._require_page_for_script(tab, thread.active + 1, hide_secrets)
             await self._guard_payments(thread)
             stopped_before: int = self._stopped_in(thread)
             address: str = tab.page.url
@@ -6265,16 +6523,16 @@ class BrowserSession:
                 # The cookies of the page the script runs in: held before it runs as well as after, so that one it
                 # deletes or overwrites is hidden too, and for the rest of the chat (item 533).
                 self._cookie_values.setdefault(thread_id, set()).update(await cookie_secrets(tab.page, address))
-            # Last before the script. Finding the elements of ``refs`` waits on the page, but they are of this document:
-            # one the tab went to meanwhile is given neither them nor the script.
-            _require_asked_page(tab.page.url, asked_page)
-            thread.scripted = True
-            thread.ran_script = True
+
+            async def starting(origin: SameOrigin | None) -> None:
+                await let_in(thread, tab, origin)
+                self._still_ours()
+
             tab.page.on("request", seen)
             try:
                 before: _Watch = self._watch(thread, tab)
                 started: float = time.monotonic()
-                end, text, cut = await run_script(tab.page, script, timeout_s, refs, self._still_ours)
+                end, text, cut = await run_script(tab.page, script, timeout_s, refs, starting)
                 if hide_secrets:
                     self._cookie_values.setdefault(thread_id, set()).update(await cookie_secrets(tab.page, address))
                 seconds: float = time.monotonic() - started
