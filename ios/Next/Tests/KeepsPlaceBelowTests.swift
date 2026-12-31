@@ -28,7 +28,6 @@ final class KeepsPlaceBelowTests: XCTestCase {
                     Color.blue.frame(height: page.written)
                 }
             }
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
         }
     }
 
@@ -36,7 +35,6 @@ final class KeepsPlaceBelowTests: XCTestCase {
         let page: Page = Page()
         let (window, scroll) = try shown(page)
         defer { window.isHidden = true }
-        scroll.contentOffset.y -= 150
         let read: CGFloat = scroll.contentSize.height - scroll.contentOffset.y
         // As the chat of the report was measured: far taller at first, then shorter.
         for height in [13_300.0, 12_735, 6_200] {
@@ -52,7 +50,6 @@ final class KeepsPlaceBelowTests: XCTestCase {
         let page: Page = Page()
         let (window, scroll) = try shown(page)
         defer { window.isHidden = true }
-        scroll.contentOffset.y -= 150
         func stays(_ why: String, _ change: () -> Void) {
             let offset: CGFloat = scroll.contentOffset.y
             change()
@@ -80,7 +77,8 @@ final class KeepsPlaceBelowTests: XCTestCase {
         func scrolls(in view: UIView) -> [UIScrollView] { ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
         let scroll: UIScrollView = try XCTUnwrap(scrolls(in: window).first)
         laidOut(scroll, page.above + page.written)
-        XCTAssertGreaterThan(scroll.contentOffset.y, page.above, "opened at its end, with the rows above out of sight")
+        // A reader in the rows below, those above out of sight. No anchor holds an end here, as none does under a finger.
+        scroll.contentOffset.y = page.above + 900
         return (window, scroll)
     }
 

@@ -28,20 +28,33 @@ struct KeepsPlaceBelow: UIViewRepresentable {
         fileprivate var endIsHeld: () -> Bool = { true }
         fileprivate var below: String?
         fileprivate var height: CGFloat?
+        private weak var scroll: UIScrollView?
+        /// The offset as the content's size changes, before a scroll view at rest is pulled back to the end of a shorter one.
+        private var offset: CGFloat?
+        private var sizes: NSKeyValueObservation?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var view: UIView? = superview
+            while let now = view, !(now is UIScrollView) { view = now.superview }
+            scroll = view as? UIScrollView
+            sizes = scroll?.observe(\.contentSize, options: .prior) { [weak self] scroll, change in
+                MainActor.assumeIsolated {
+                    guard change.isPrior, let self, self.offset == nil else { return }
+                    self.offset = scroll.contentOffset.y
+                    self.setNeedsLayout()
+                }
+            }
+        }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            defer { height = bounds.height }
-            guard let height, height != bounds.height, !endIsHeld(), let scroll = scrollView else { return }
+            defer { (height, offset) = (bounds.height, nil) }
+            guard let height, height != bounds.height, !endIsHeld(), let scroll else { return }
+            let stood: CGFloat = offset ?? scroll.contentOffset.y
             // With a row of the stack on the screen the scroll view keeps that row in its place itself.
-            guard convert(bounds.origin, to: scroll).y + height <= scroll.contentOffset.y else { return }
-            scroll.contentOffset.y += bounds.height - height
-        }
-
-        private var scrollView: UIScrollView? {
-            var view: UIView? = superview
-            while let now = view, !(now is UIScrollView) { view = now.superview }
-            return view as? UIScrollView
+            guard convert(bounds.origin, to: scroll).y + height <= stood else { return }
+            scroll.contentOffset.y = stood + bounds.height - height
         }
     }
 }
