@@ -12,6 +12,7 @@ from pathlib import Path
 from PIL import Image
 
 from dotagent.core.errors import InvalidValueError
+from dotagent.core.mac_pool import in_mac_pool
 from dotagent.core.types import FrozenModel
 
 # The widths a page is drawn at, in pixels: a few, so that the panel asks for the same pictures again.
@@ -66,6 +67,7 @@ def page_sizes(path: Path) -> tuple[PageSize, ...]:
 TEXT_PAGES: int = 80
 
 
+@in_mac_pool
 def pdf_text(path: Path, most_chars: int) -> tuple[str, bool]:
     """The text of the first ``TEXT_PAGES`` pages of the PDF at ``path``, in order, at most ``most_chars`` characters
     in all, and whether it was cut at either bound (item 403): what the panel's copy takes. A PDF of pictures alone,
