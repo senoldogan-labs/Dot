@@ -45,8 +45,8 @@ final class ChatScrollUITests: XCTestCase {
             usleep(1_500_000)
             let after: Int = renders(app)
             print("scroll-check mode=\(mode) screen_renders_during_16_flicks=\(after - before)")
-            // Measured 1 in both modes on 2026-11-27: leaving the end once moves the jump button; nothing else redraws the screen.
-            XCTAssertLessThanOrEqual(after - before, 2, "\(mode): a scroll moves the rows; it does not draw the chat screen again")
+            // It was 1 in both modes until item 4470: SwiftUI writes where the scroll stands as a finger takes the page.
+            XCTAssertEqual(after - before, 0, "\(mode): a scroll moves the rows; it does not draw the chat screen again")
             app.terminate()
         }
     }
