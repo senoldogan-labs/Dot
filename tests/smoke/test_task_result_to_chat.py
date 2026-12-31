@@ -73,16 +73,19 @@ class _Model(ScriptedProvider):
         if any(spec.name == ROUTE_TOOL for spec in request.tools):
             routed: ScriptedTurn = ScriptedTurn(text="", calls=(ScriptedCall(tool=ROUTE_TOOL, arguments={"task": 0}),))
             return await ScriptedProvider(_PROVIDER, [routed]).complete(request, sink)
-        # The owner's words are the last paragraph of a run's first message: a lane's carries the chat's words before.
-        first: str = next(message.content for message in request.messages if message.role == "user")
-        asked: str = first.strip().split("\n\n")[-1]
+        # The owner's words are the last paragraph of each message that is no note of Dot's: a lane's first one carries
+        # the chat's words before them. A chat's later run is given its first words first, then its new ones.
+        asked: list[str] = [
+            message.content.strip().split("\n\n")[-1]
+            for message in request.messages
+            if message.role == "user" and not message.content.startswith("[system note]")
+        ]
         for word, gate in self.gates.items():
-            if word in asked:
+            if any(word in words for words in asked):
                 await gate.wait()
-        # A task's later run is given its first words first, so its new ones are looked for in all the user's.
-        if any("BROKEN" in message.content for message in request.messages if message.role == "user"):
+        if any("BROKEN" in words for words in asked):
             raise ProviderError("the model refused", {})
-        answer: str = _DENTIST if "DENTIST" in asked else "Done."
+        answer: str = _DENTIST if "DENTIST" in asked[0] else "Done."
         return await ScriptedProvider(_PROVIDER, [_finish(answer)]).complete(request, sink)
 
 
