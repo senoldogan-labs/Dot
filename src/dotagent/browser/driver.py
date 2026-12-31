@@ -14,6 +14,7 @@ from playwright.async_api import (
     CDPSession,
     Cookie,
     ElementHandle,
+    FileChooser,
     Frame,
     JSHandle,
     Locator,
@@ -3696,15 +3697,12 @@ async def _click_once(trigger: Locator, timeout_ms: int, force: bool) -> None:
             raise
 
 
-async def _chooser_files(
-    page: Page, trigger: Locator, paths: list[str], timeout_ms: int, patience_ms: int, latest_ms: int
-) -> bool:
-    """Click ``trigger`` and hand the files to the file chooser it opens. A click that waits for the element to hold
+async def _chooser_of(page: Page, trigger: Locator, timeout_ms: int, patience_ms: int, latest_ms: int) -> FileChooser:
+    """Click ``trigger`` and give back the file chooser it opens. A click that waits for the element to hold
     still and does not get it within ``patience_ms`` is made once more without that wait, which a custom button that a
     script keeps redrawing never passes (item 745), but only when the element itself is what lies at its middle
     (:data:`_ON_TOP_SCRIPT`): a forced click lands on whatever is there, and a layer over the button (a bar that sends a
-    form, a cookie banner) is never clicked in its place. That click and its chooser have ``latest_ms``. Returns whether
-    the page did not answer in time once the chooser was given the files: it may be at work on them."""
+    form, a cookie banner) is never clicked in its place. That click and its chooser have ``latest_ms``."""
     try:
         async with page.expect_file_chooser(timeout=timeout_ms) as chooser_info:
             await _click_once(trigger, patience_ms, False)
@@ -3714,16 +3712,10 @@ async def _chooser_files(
         if not await _says(trigger, _ON_TOP_SCRIPT) or await _says(trigger, "(el) => el.matches(':disabled')"):
             if patience_ms == timeout_ms:
                 raise  # a forced click would land on what lies over it, and Chrome gives a disabled control none
-            return await _chooser_files(page, trigger, paths, timeout_ms, timeout_ms, latest_ms)  # that may change
+            return await _chooser_of(page, trigger, timeout_ms, timeout_ms, latest_ms)  # that may change in the time
         async with page.expect_file_chooser(timeout=latest_ms) as chooser_info:
             await _click_once(trigger, _FORCED_CLICK_TIMEOUT_MS, True)
-    chooser = await chooser_info.value
-    try:
-        await chooser.set_files(paths)
-    except PlaywrightTimeoutError as error:
-        _log.info("browser_upload_answered_late", url=page.url, error=truncate_middle(str(error), 300))
-        return True
-    return False
+    return await chooser_info.value
 
 
 _FORCED_CLICK_TIMEOUT_MS: int = 2000
@@ -3763,7 +3755,7 @@ _ON_TOP_SCRIPT: str = """(el) => {
 async def upload_files(page: Page, ref: str, paths: list[str], timeout_ms: int) -> bool:
     """Hand the files to the file field of the element ``ref`` (:func:`_file_field_of`): straight into it, without a
     click, since sites hide the field off the screen or under an icon and a click on it waits for nothing; else click
-    the element and hand them to the file chooser it opens (:func:`_chooser_files`); when that opens none, the only
+    the element and hand them to the file chooser it opens (:func:`_chooser_of`); when that opens none, the only
     file field of the page takes them (item 745). On a page with one, an element that never holds still is clicked
     without waiting for it to (item 4442). Returns whether the page did not answer in time once a chooser had them."""
     trigger: Locator = await live_locator(page, ref, "upload")
@@ -3785,14 +3777,20 @@ async def upload_files(page: Page, ref: str, paths: list[str], timeout_ms: int) 
             if await _says(trigger, _RESTLESS_SCRIPT):
                 patience_ms = 1  # Playwright takes 0 for no limit
         try:
-            return await _chooser_files(page, trigger, paths, timeout_ms, patience_ms, latest_ms)
-        except PlaywrightTimeoutError as chooser_error:  # no chooser: files that one refuses go to no other field
+            chooser: FileChooser = await _chooser_of(page, trigger, timeout_ms, patience_ms, latest_ms)
+        except PlaywrightError as chooser_error:
             only: Locator | None = await _only_file_field(page, document)
             if only is None:
                 raise
             _log.info("browser_upload_by_only_field", url=page.url, error=truncate_middle(str(chooser_error), 300))
             await only.set_input_files(paths, timeout=timeout_ms)
             return False
+        try:
+            await chooser.set_files(paths)  # what this chooser does not take goes to no other field
+        except PlaywrightTimeoutError as error:
+            _log.info("browser_upload_answered_late", url=page.url, error=truncate_middle(str(error), 300))
+            return True
+        return False
     except PlaywrightError as error:
         raise _failure("uploading the files failed", page, {"ref": ref}, error) from error
 
