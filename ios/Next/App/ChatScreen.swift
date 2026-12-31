@@ -230,10 +230,12 @@ private struct NewsMoment: Equatable {
     let voiceOver: Bool
 }
 
-/// When a call of this iPhone's own looks at the chat: as it goes live, and at each change (item 3952).
+/// When a call of this iPhone's own looks at the chat: as it goes live, and at each change (item 3952), also of the words
+/// being written, which it reads aloud (item 4345).
 private struct CallMoment: Equatable {
     let version: Int
     let phase: TalkSession.Phase
+    let written: ChatWritten?
 }
 
 /// One chat (wave N2, plan §4.1): the transcript with its work log, the ask dock in the composer's place, the
@@ -351,12 +353,8 @@ struct ChatScreen: View {
     /// Bumped each time the waiting line's detail opens (item 3569): `EndHoldFollow` then brings the box's row above
     /// what floats over the composer, once the row has grown.
     @State private var waitingReveal: Int = 0
-    /// The transcript rows already on screen (item 4127): a later last message rises; opening and Load earlier do not.
-    @State private var arrivedBlockIds: Set<String> = []
-    @State private var arrivalsSeeded: Bool = false
-    /// The words of the messages drawn while they waited (item 4176): the row one turns into once the Mac takes it does
-    /// not rise again.
-    @State private var waitedWords: Set<String> = []
+    /// Which rows have come (item 4127): a later last message rises; opening and Load earlier do not.
+    @State private var arrivals: RowArrivals = RowArrivals()
     /// Counts the taps of the way down, whose scroll the follow finishes (item 4038).
     @State private var jumps: Int = 0
     /// The chat whose screen pushed this one: opening it again goes back to it.
@@ -651,6 +649,7 @@ struct ChatScreen: View {
 
     var body: some View {
         let drawings: Int = renders.counted()
+        let _ = RowMeter.drew("screen")
         let drawn: ChatDrawn = built
         let items: [TranscriptItem] = drawn.items
         let placeholder = emptyChat(items)
@@ -830,10 +829,11 @@ struct ChatScreen: View {
             .onChange(of: items.count, initial: true) { _, _ in mediaNames = namedMedia(items) }
             .modifier(AsksAboutFiles(names: mediaNames))
             .onChange(of: NewsMoment(version: model.chatVersion(thread), voiceOver: voiceOver)) { _, _ in sayNews() }
-            .onChange(of: CallMoment(version: model.chatVersion(thread), phase: talk.phase)) { _, _ in
+            .onChange(of: CallMoment(version: model.chatVersion(thread), phase: talk.phase, written: talk.isPhoneCall ? model.written(in: thread) : nil)) { _, call in
                 guard talk.isPhoneCall, talk.phase == .live else { return }
+                let now: ChatProjection? = call.written.flatMap { chat?.with($0) } ?? chat
                 talk.chatChanged(
-                    chatPicture(chat: chat, rows: built.items, asks: dockWithChoices), working: activeRun != nil || chat?.taskWorks == true)
+                    chatPicture(chat: now, rows: built.items, asks: dockWithChoices), working: activeRun != nil || chat?.taskWorks == true)
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { talk.leftTheScreen() }
@@ -1028,7 +1028,7 @@ struct ChatScreen: View {
                             HideStepsLine(face: workFace) { stepsShown = false }
                         case .live where flows:
                             FlowLiveLine(
-                                now: work.now, thought: streaming ? chat.thinking[run.id]?.text : nil,
+                                now: work.now, thread: thread, run: run.id, showsThought: streaming,
                                 toggle: linesTheWork ? { stepsShown.toggle() } : nil, stepsShown: stepsShown)
                         case .live:
                             WorkLineView(
@@ -1057,7 +1057,6 @@ struct ChatScreen: View {
                 }
                 .scrollTargetLayout()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: ids)
             }
             .frame(maxWidth: proseWidth)
             .frame(maxWidth: .infinity)
@@ -1206,17 +1205,8 @@ struct ChatScreen: View {
         // Places the home search's find once its chat's blocks and the find are both there; a later load retries it.
         .onChange(of: findAt) { _, _ in placeFind(items, drawn.blocks) }
         .onChange(of: items.count, initial: true) { _, _ in placeFind(items, drawn.blocks) }
-        .onChange(of: drawn.blocks.map(\.id), initial: true) { _, ids in
-            seedArrivals(ids)
-        }
-        .onChange(of: items.compactMap(waitingWords), initial: true) { _, words in waitedWords.formUnion(words) }
-    }
-
-    /// Opening seeds the rows already there; an empty chat is seeded at once so its first message can rise (item 4127).
-    private func seedArrivals(_ ids: [String]) {
-        guard !arrivalsSeeded else { return }
-        arrivedBlockIds.formUnion(ids)
-        arrivalsSeeded = true
+        .onChange(of: drawn.blocks.map(\.id), initial: true) { _, ids in arrivals.open(with: ids) }
+        .onChange(of: items.compactMap(waitingWords), initial: true) { _, words in arrivals.wait(for: words) }
     }
 
     /// The newest row of the run at work (item 4046): the last that is neither a task's, whose rows may stand under the
@@ -1230,71 +1220,105 @@ struct ChatScreen: View {
     @ViewBuilder private func blockRow(_ block: TranscriptBlock, in drawn: ChatDrawn, first: String?, line: ChatWorkLine?) -> some View {
         // The open check counts the row views the transcript makes (debug builds, item 2633).
         let _ = OpenMeter.shared.rowMade()
-        // A message that waited under the outbox's key stands in its place already (item 4176).
-        let stood: Bool =
-            if case .item(let item) = block, !arrivedBlockIds.contains(block.id) { standsForWaiting(item, waited: waitedWords) } else { false }
-        let firstRow: String? = switch block {
-        case .item(let item): item.id
-        case .steps(let rows): rows.first?.id
-        }
-        let source = firstRow.flatMap { drawn.fileSources[$0] }
-        // A row of no run (waiting words, a work order) belongs to the open chat.
-        let fileThread = source?.thread ?? thread
-        Group {
+        let shows: RowShows = shows(of: block, in: drawn, line: line)
+        let run: String? = shows.source?.run
+        TranscriptRow(shows: shows) { drawnRow(shows) }
+            .equatable()
+            // A find of the home search rings its message for a moment (item 3577), as the web's `.find-hit`.
+            .overlay {
+                if findGlow == block.id {
+                    rounded(Radius.inner)
+                        .strokeBorder(Tone.action, lineWidth: 2)
+                        .padding(-Space.xxs)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            // A drag of the chat to the left shows when each message was written (item 2450).
+            .modifier(TimeColumn(id: block.id, thread: thread, reveal: timeReveal))
+            // The bubbles of one side's run stand close together.
+            .padding(.top, block.id != first && drawn.places[block.id]?.joined == true ? Space.xxs - Space.m : 0)
+            .messageEntrance(play: arrivals.rises(block, run: run, last: drawn.blocks.last?.id))
+            // Each message row keeps a geometry observer, which writes nothing (item 2748). Without it the lazy stack
+            // made every drawn block again on each drawing of the screen: the big chat's later opens made 240 to
+            // 540 row views against main's 184 to 261, over `testTheBigChatOpensWithItsNewestBlocks`'s bound of
+            // 250; with it, 204 and 193, as on main, where item 2577's reading place read these frames. Why it
+            // changes how often the stack makes its rows is not known yet.
+            .onGeometryChange(for: CGRect?.self) { proxy in
+                block.id.hasPrefix("u:") || block.id.hasPrefix("r:") ? proxy.frame(in: .global) : nil
+            } action: { _ in }
+            .id(block.id)
+            // A message's answer is timed by its first row drawn in front of the owner (item 3890).
+            .onAppear {
+                arrivals.appeared(block, run: run)
+                guard case .item(let item) = block else { return }
+                if pinned && !ownerScrolls && !isCovered { model.drew(item, in: thread) } else { model.missed(item, in: thread) }
+            }
+    }
+
+    /// All that the row of `block` shows, read here so that the row itself reads the chat nowhere (`TranscriptRow`).
+    private func shows(of block: TranscriptBlock, in drawn: ChatDrawn, line: ChatWorkLine?) -> RowShows {
+        let (firstRow, facts, stamp): (String?, RowFacts, MessageStamp?) =
             switch block {
-            case .item(let item): row(item)
+            case .item(let item):
+                (item.id, self.facts(of: item),
+                 messageStamp(of: item, in: chat ?? ChatProjection(threadId: thread), pending: model.pending(in: thread), readsOut: voiceOver))
+            case .steps(let rows): (rows.first?.id, RowFacts(), nil)
+            }
+        let source: TranscriptFileSource? = firstRow.flatMap { drawn.fileSources[$0] }
+        return RowShows(
+            block: block, thread: thread, source: source, filesAsOf: drawn.filesAsOf[source?.thread ?? thread],
+            // The owner's message wears its ticks inside its bubble, and the last of a side's run its tail (item 3801).
+            stamp: stamp, tail: drawn.places[block.id]?.tail ?? true, quoteAuthor: drawn.quotes[block.id].map(quoteAuthor),
+            flows: flows, saysWork: line == .stretch(block.id), facts: facts)
+    }
+
+    /// The row that shows `shows`.
+    private func drawnRow(_ shows: RowShows) -> some View {
+        WrittenOn(block: shows.block, thread: thread) { block in
+            switch block {
+            case .item(let item): row(item, shows.facts)
             case .steps(let rows):
-                if flows { FlowStepRun(rows: rows, live: line == .stretch(block.id)) } else { StepRun(rows: rows) }
+                if shows.flows { FlowStepRun(rows: rows, live: shows.saysWork) } else { StepRun(rows: rows) }
             }
         }
-        .environment(\.fileThread, fileThread)
-        .environment(\.filesAsOf, drawn.filesAsOf[fileThread])
-        .environment(\.galleryBubbleSave, source.map { GalleryBubbleSave(model: model, origin: $0, toast: $toast) })
-        // The owner's message wears its ticks inside its bubble, and the last of a side's run its tail (item 3801).
-        .environment(\.messageStamp, stamp(of: block))
-        .environment(\.bubbleTail, drawn.places[block.id]?.tail ?? true)
-        .environment(\.quoteAuthor, drawn.quotes[block.id].map(quoteAuthor))
-        // A find of the home search rings its message for a moment (item 3577), as the web's `.find-hit`.
-        .overlay {
-            if findGlow == block.id {
-                rounded(Radius.inner)
-                    .strokeBorder(Tone.action, lineWidth: 2)
-                    .padding(-Space.xxs)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+        // A row of no run (waiting words, a work order) belongs to the open chat.
+        .environment(\.fileThread, shows.source?.thread ?? thread)
+        .environment(\.filesAsOf, shows.filesAsOf)
+        .environment(\.galleryBubbleSave, shows.source.map { GalleryBubbleSave(model: model, origin: $0, toast: $toast) })
+        .environment(\.messageStamp, shows.stamp)
+        .environment(\.bubbleTail, shows.tail)
+        .environment(\.quoteAuthor, shows.quoteAuthor)
+    }
+
+    /// A row inside a fold the owner opened, drawn for what it shows alone as the rows of the stream are.
+    private func foldedRow(_ item: TranscriptItem) -> AnyView {
+        let shows: RowShows = RowShows(block: .item(item), thread: thread, facts: facts(of: item))
+        return AnyView(TranscriptRow(shows: shows) { row(item, shows.facts) }.equatable())
+    }
+
+    /// What the row of `item` shows of the chat beside the item.
+    private func facts(of item: TranscriptItem) -> RowFacts {
+        var facts: RowFacts = RowFacts()
+        switch item {
+        case .answer(let id, let text, let writing, let endedAt):
+            facts.ofTask = chat.map { isTaskRow(id, in: $0) } ?? false
+            // The reactions that stand on the final answer, once the run ended (plan §24, item 2571).
+            if endedAt != nil, !facts.ofTask, let target = target(of: id) { facts.reactions = reactionsOn(target) }
+            if !writing, mayNameMedia(text) { facts.pictures = madePictures(under: id) }
+        case .helperReport(_, let report) where report.isMemberMessage && mayNameMedia(report.report):
+            facts.pictures = madePicturePaths(chat?.runs.values.flatMap(\.events) ?? [])
+        case .task(_, let line):
+            facts.taskWorks = line.phase == .working && tasksAtWork.contains(line.run)
+            facts.taskStops = stoppedTasks.contains(line.run)
+        case .decision(let anchor) where !anchor.choices.isEmpty:
+            facts.choice = choiceEntries(dockWithChoices)[anchor.approvalId]
+        case .runLine:
+            facts.stepsShown = stepsShown
+            facts.linesTheWork = linesTheWork
+        default: break
         }
-        // A drag of the chat to the left shows when each message was written (item 2450).
-        .modifier(TimeColumn(id: block.id, thread: thread, reveal: timeReveal))
-        // The bubbles of one side's run stand close together.
-        .padding(.top, block.id != first && drawn.places[block.id]?.joined == true ? Space.xxs - Space.m : 0)
-        .messageEntrance(
-            play: !stood
-                && messageRises(id: block.id, lastId: drawn.blocks.last?.id, arrived: arrivedBlockIds, seeded: arrivalsSeeded))
-        // Each message row keeps a geometry observer, which writes nothing (item 2748). Without it the lazy stack
-        // made every drawn block again on each drawing of the screen: the big chat's later opens made 240 to
-        // 540 row views against main's 184 to 261, over `testTheBigChatOpensWithItsNewestBlocks`'s bound of
-        // 250; with it, 204 and 193, as on main, where item 2577's reading place read these frames. Why it
-        // changes how often the stack makes its rows is not known yet.
-        .onGeometryChange(for: CGRect?.self) { proxy in
-            block.id.hasPrefix("u:") || block.id.hasPrefix("r:") ? proxy.frame(in: .global) : nil
-        } action: { _ in }
-        .id(block.id)
-        // A whole message arrives as a bubble (item 4117): it rises a little and fades in, and stands still under Reduce Motion.
-        .transition(
-            stood
-                ? .asymmetric(insertion: .identity, removal: .opacity)
-                : reduceMotion
-                    ? .opacity
-                    : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-        // A message's answer is timed by its first row drawn in front of the owner (item 3890).
-        .onAppear {
-            // The words leave once their row stands: the same words later, never waiting here, rise as any message.
-            if stood, case .item(.owner(_, let text, _, _)) = block { waitedWords.remove(text) }
-            arrivedBlockIds.insert(block.id)
-            guard case .item(let item) = block else { return }
-            if pinned && !ownerScrolls && !isCovered { model.drew(item, in: thread) } else { model.missed(item, in: thread) }
-        }
+        return facts
     }
 
     /// Places the home search's find in `all`, the chat's drawn blocks: scrolls to its message and rings it for a
@@ -1437,7 +1461,8 @@ struct ChatScreen: View {
         }
     }
 
-    @ViewBuilder private func row(_ item: TranscriptItem) -> some View {
+    /// The view of `item`. What it shows of the chat is in `facts`; what it does with the chat it reads as it is tapped.
+    @ViewBuilder private func row(_ item: TranscriptItem, _ facts: RowFacts) -> some View {
         switch item {
         case .owner(let id, let text, let delivery, let files):
             VStack(alignment: .trailing, spacing: Space.xxs) {
@@ -1463,7 +1488,7 @@ struct ChatScreen: View {
             if report.isMemberMessage {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     MemberMessageRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
-                    AnswerMediaCards(markdown: report.report, shown: { madePicturePaths(chat?.runs.values.flatMap(\.events) ?? []) })
+                    AnswerMediaCards(markdown: report.report, shown: facts.pictures)
                 }
             } else {
                 HelperReportRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
@@ -1495,9 +1520,9 @@ struct ChatScreen: View {
                 resultTask = line.thread
                 panel = .taskResult
             }
-            if line.phase == .working, tasksAtWork.contains(line.run) {
+            if facts.taskWorks {
                 WorkingTaskRow(
-                    line: line, stopping: stoppedTasks.contains(line.run),
+                    line: line, stopping: facts.taskStops,
                     stop: {
                         guard tasksAtWork.contains(line.run), stoppedTasks.insert(line.run).inserted else { return }
                         model.perform(.stop(run: line.run, thread: line.thread))
@@ -1515,23 +1540,19 @@ struct ChatScreen: View {
         case .automation(_, let title, let prompt):
             RoutineRow(title: title, prompt: prompt)
         case .answer(let id, let text, let writing, let endedAt):
-            // A task's answer in its chat takes no reaction: that is its own screen's (item 4046).
-            let ofTask: Bool = chat.map { isTaskRow(id, in: $0) } ?? false
-            // Nor does an answer that is still checked (item 4300): the Mac takes one once the run has ended.
+            // A task's answer in its chat takes no reaction: that is its own screen's (item 4046). Nor does an answer that is
+            // still checked (item 4300): the Mac takes one once the run has ended.
             let checked: Bool = endedAt == nil && runOfFinalAnswer(id) != nil
             VStack(alignment: .leading, spacing: Space.xxs) {
                 DotBubble(blank: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                     AnswerBody(markdown: text, writing: writing)
                 }
-                .modifier(AnswerMessageActions(item: id, text: text, thread: thread, reactions: writing || ofTask || checked ? nil : focusReactions(of: id), quote: quoteMessage, tell: { toast = $0 }, openChat: { openChat($0, elsewhere: String(localized: "New chat made. It is among the bot's chats.", comment: "Toast after New chat from here where the new chat cannot be opened in place")) }))
-                // The reactions that stand on the final answer, once the run ended (plan §24, item 2571): its copy,
-                // its reactions and its time are a long press and a drag away, not a row under it.
-                if endedAt != nil, !ofTask, let target = chat.flatMap({ reactionTarget(of: id, in: $0) }) {
-                    StandingReactions(
-                        on: reactionsOn(target),
-                        toggle: { reaction in react(reaction, target: target) })
+                .modifier(AnswerMessageActions(item: id, text: text, thread: thread, reactions: { writing || facts.ofTask || checked ? nil : focusReactions(of: id) }, quote: quoteMessage, tell: { toast = $0 }, openChat: { openChat($0, elsewhere: String(localized: "New chat made. It is among the bot's chats.", comment: "Toast after New chat from here where the new chat cannot be opened in place")) }))
+                // The answer's copy, its reactions and its time are a long press and a drag away, not a row under it.
+                if !facts.reactions.isEmpty {
+                    StandingReactions(on: facts.reactions, toggle: { reaction in if let target = target(of: id) { react(reaction, target: target) } })
                 }
-                if !writing { AnswerMediaCards(markdown: text, shown: { madePictures(under: id) }) }
+                if !writing { AnswerMediaCards(markdown: text, shown: facts.pictures) }
             }
             .swipeToQuote(text, quote: quoteMessage)
         case .page(_, let page):
@@ -1576,15 +1597,15 @@ struct ChatScreen: View {
                 AskAnchorRow(anchor: anchor)
             } else {
                 // A question asked while the run works (item 2457): its choice card, answered where it was asked.
-                ChoiceCard(anchor: anchor, entry: choiceEntries(dockWithChoices)[anchor.approvalId], reply: model.choiceReply(anchor.approvalId), waiting: pendingChoice(anchor.approvalId, in: model.outbox)) { ask, approve, note in
+                ChoiceCard(anchor: anchor, entry: facts.choice, reply: model.choiceReply(anchor.approvalId), waiting: pendingChoice(anchor.approvalId, in: model.outbox)) { ask, approve, note in
                     model.decide(ask, approve: approve, note: note, remember: false, thread: thread)
                 }
             }
         case .work(let fold):
-            WorkFoldView(fold: fold, row: { AnyView(self.row($0)) })
+            WorkFoldView(fold: fold, row: foldedRow)
         case .runLine(let line):
             RunLineView(
-                line: line, stepsShown: stepsShown, toggle: linesTheWork ? { stepsShown.toggle() } : nil, row: { AnyView(self.row($0)) })
+                line: line, stepsShown: facts.stepsShown, toggle: facts.linesTheWork ? { stepsShown.toggle() } : nil, row: foldedRow)
         case .compacted(_, let before, let after):
             CompactionLine(words: compactionWords(before: before, after: after, locale: locale))
         case .ended(let id, let status, let detail):
@@ -1601,27 +1622,6 @@ struct ChatScreen: View {
         guard let chat, let run: String = reactionTarget(of: id, in: chat)?.run else { return [] }
         let runs: [String] = [run] + delegatedRuns(of: run, helpers: chat.view?.helpers ?? [])
         return madePicturePaths(runs.flatMap { chat.runs[$0]?.events ?? [] })
-    }
-
-    /// The ticks of a block that is a message of the owner's and, for VoiceOver, when a message of either was written: the
-    /// drag that shows the times is not at hand there (item 4454). `nil` for any other. A message still on the phone has
-    /// the time the phone sent it.
-    private func stamp(of block: TranscriptBlock) -> MessageStamp? {
-        guard case .item(let item) = block else { return nil }
-        let held: ChatProjection = chat ?? ChatProjection(threadId: thread)
-        switch item {
-        case .owner(let id, _, let delivery, _):
-            let time: Double? =
-                !voiceOver
-                ? nil
-                : id.hasPrefix("p:")
-                    ? model.pending(in: thread).first { $0.key == String(id.dropFirst(2)) }?.at : messageTime(of: id, in: held)
-            return MessageStamp(time: time, ticks: messageTicks(of: id, delivery: delivery, in: held))
-        case .answer(let id, _, _, _), .firstWords(let id, _), .helperReport(let id, _):
-            return voiceOver ? messageTime(of: id, in: held).map { MessageStamp(time: $0, ticks: nil) } : nil
-        default:
-            return nil
-        }
     }
 
     /// Whether the message's files are still going to the Mac.
@@ -2033,7 +2033,7 @@ struct ChatScreen: View {
 
     /// The reactions a held answer offers (item 2449): those on it and a press's, where the daemon takes one on it.
     private func focusReactions(of answer: String) -> FocusReactions? {
-        guard let target = chat.flatMap({ reactionTarget(of: answer, in: $0) }) else { return nil }
+        guard let target = target(of: answer) else { return nil }
         return FocusReactions(
             on: reactionsOn(target),
             toggle: { reaction in react(reaction, target: target) })
@@ -2050,6 +2050,8 @@ struct ChatScreen: View {
             toast = ToastMessage(id: UUID(), text: elsewhere, systemImage: "checkmark", actionTitle: nil)
         }
     }
+
+    private func target(of answer: String) -> (run: String, message: String)? { chat.flatMap { reactionTarget(of: answer, in: $0) } }
 
     private func reactionsOn(_ target: (run: String, message: String)) -> Set<String> {
         DotEngine.reactionsOn(view?.reactions ?? [], run: target.run, message: target.message, outbox: model.outbox)

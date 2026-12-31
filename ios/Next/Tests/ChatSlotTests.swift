@@ -50,6 +50,26 @@ final class ChatSlotTests: XCTestCase {
         XCTAssertTrue(flag.raised, "its own change draws it again")
     }
 
+    /// Item 4457: a word that goes on is read by its own row; the screen, which reads the chat, is not drawn for it.
+    func testAWordThatGoesOnDoesNotDrawTheScreen() {
+        let model: AppModel = AppModel()
+        let chat: ChatProjection = ChatProjection(threadId: "thr_a").writing("Two", run: "run_a")
+        model.showFixture(snapshot(["thr_a": chat]), mac: "Mac", teams: nil)
+        let screen: Flag = Flag()
+        let row: Flag = Flag()
+        withObservationTracking { _ = (model.chat("thr_a"), model.chatVersion("thr_a"), model.isGone("thr_a")) } onChange: { screen.raise() }
+        withObservationTracking { _ = model.written(in: "thr_a") } onChange: { row.raise() }
+        let redraws: Int = PerfCounters.shared.publishes
+        model.showFixture(snapshot(["thr_a": chat.writing("Two invoices", run: "run_a")]), mac: "Mac", teams: nil)
+        XCTAssertFalse(screen.raised)
+        XCTAssertTrue(row.raised)
+        XCTAssertEqual(model.written(in: "thr_a")?.words["run_a"], "Two invoices")
+        XCTAssertEqual(PerfCounters.shared.publishes, redraws, "the phone's record counts drawings of the chat")
+        model.showFixture(snapshot(["thr_a": chat.writing("Two invoices of November have no payment yet", run: "run_a")]), mac: "Mac", teams: nil)
+        XCTAssertTrue(screen.raised, "past the first words the mascot writes")
+        XCTAssertEqual(model.chat("thr_a")?.writing["run_a"], "Two invoices of November have no payment yet")
+    }
+
     func testClosingAChatDropsItsSlot() {
         let model: AppModel = AppModel()
         model.showFixture(snapshot(["thr_a": ChatProjection(threadId: "thr_a"), "thr_b": ChatProjection(threadId: "thr_b")]), mac: "Mac", teams: nil)

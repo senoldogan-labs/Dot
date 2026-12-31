@@ -53,7 +53,7 @@ extension EnvironmentValues {
     func open(_ id: String) { ids.insert(id) }
 }
 
-enum TranscriptBlock: Identifiable {
+enum TranscriptBlock: Identifiable, Equatable {
     case item(TranscriptItem)
     case steps([TranscriptItem])
 
@@ -77,17 +77,22 @@ enum TranscriptBlock: Identifiable {
     /// `seam`, which came after it (item 4445): the block the owner reads would grow at its top.
     static func of(_ items: [TranscriptItem], sources: [String: TranscriptFileSource], seam: String?) -> [TranscriptBlock] {
         var blocks: [TranscriptBlock] = []
-        for item in items {
-            if isStep(item) {
-                if item.id != seam, case .steps(let run)? = blocks.last, let first = run.first, sources[first.id] == sources[item.id] {
-                    blocks[blocks.count - 1] = .steps(run + [item])
-                } else {
-                    blocks.append(.steps([item]))
-                }
-            } else {
-                blocks.append(.item(item))
-            }
+        // The stretch being read joins the blocks once it ends: from its first step on, each step copied it whole (item 4457).
+        var stretch: [TranscriptItem] = []
+        func endStretch() {
+            if !stretch.isEmpty { blocks.append(.steps(stretch)) }
+            stretch = []
         }
+        for item in items {
+            guard isStep(item) else {
+                endStretch()
+                blocks.append(.item(item))
+                continue
+            }
+            if item.id == seam || stretch.first.map({ sources[$0.id] != sources[item.id] }) == true { endStretch() }
+            stretch.append(item)
+        }
+        endStretch()
         return blocks
     }
 

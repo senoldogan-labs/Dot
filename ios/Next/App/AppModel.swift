@@ -16,15 +16,28 @@ final class ChatSlot {
     /// pictures of thousands of events: a number no picture of any slot had before, so that a slot made again when the
     /// chat opens again never repeats one.
     private(set) var version: Int
+    /// The words and the thinking being written, which the rows that show them read here (`WrittenOn`, item 4457). They
+    /// come some twelve times a second: in `projection` each drew the whole screen, so it holds them as they stood when
+    /// anything else last changed.
+    private(set) var written: ChatWritten
+    /// Whether the Mac says the chat is gone: a screen around the chat asks this alone and is not drawn with it.
+    private(set) var isDeleted: Bool
 
     init(projection: ChatProjection) {
         self.projection = projection
         version = Self.nextVersion()
+        written = projection.written
+        isDeleted = projection.freshness == .deleted
     }
 
-    fileprivate func show(_ next: ChatProjection) {
+    /// Takes the chat's newest picture; whether more of it changed than the words being written.
+    fileprivate func show(_ next: ChatProjection) -> Bool {
+        if next.written != written { written = next.written }
+        guard next != projection, !projection.isOnlyWrittenOn(in: next) else { return false }
         projection = next
         version = Self.nextVersion()
+        if (next.freshness == .deleted) != isDeleted { isDeleted.toggle() }
+        return true
     }
 
     private static var versions: Int = 0
@@ -406,8 +419,15 @@ final class AppModel {
         if let fresh: DaemonReset = next.reset, !fresh.taken, UserDefaults.standard.double(forKey: Self.rescuedKey) != fresh.at { rescue(fresh) }
     }
 
-    /// An open chat's picture, as the store's newest snapshot holds it; `nil` for a chat no screen holds open.
+    /// An open chat's picture, as the store's newest snapshot holds it but for the words being written (`written(in:)`);
+    /// `nil` for a chat no screen holds open.
     func chat(_ thread: String) -> ChatProjection? { chatSlots[thread]?.projection }
+
+    /// The words and the thinking being written in an open chat, as they stand now.
+    func written(in thread: String) -> ChatWritten? { chatSlots[thread]?.written }
+
+    /// Whether the chat is gone, or on its way to be.
+    func isGone(_ thread: String) -> Bool { goneChats.contains(thread) || chatSlots[thread]?.isDeleted == true }
 
     /// How many times the open chat's picture changed (`ChatSlot.version`); -1 for a chat no screen holds open.
     func chatVersion(_ thread: String) -> Int { chatSlots[thread]?.version ?? -1 }
@@ -434,10 +454,7 @@ final class AppModel {
     private func showChats(_ next: [String: ChatProjection]) -> Bool {
         var changed: Bool = false
         for (thread, projection) in next {
-            if let slot = chatSlots[thread], slot.projection != projection {
-                slot.show(projection)
-                changed = true
-            }
+            if let slot = chatSlots[thread], slot.show(projection) { changed = true }
         }
         guard Set(next.keys) != Set(chatSlots.keys) else { return changed }
         var slots: [String: ChatSlot] = [:]

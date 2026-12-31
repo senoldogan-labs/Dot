@@ -55,6 +55,9 @@ public struct MascotSignal: Equatable, Sendable {
     }
 }
 
+/// How many characters of an answer the mascot takes for writing.
+let mascotWritesPast: Int = 40
+
 /// A question or a request to step away is not necessarily a risky approval. Only the approval signal says it is.
 public func mascotState(for signal: MascotSignal) -> MascotState {
     if !signal.isConnected { return .sleeping }
@@ -65,7 +68,7 @@ public func mascotState(for signal: MascotSignal) -> MascotState {
     let work = signal.interactiveWork ?? signal.scheduledWork
     guard work != nil || signal.hasScheduledRun else { return .idle }
     if case .tool(let step)? = work, let state = mascotToolState(step.tool) { return state }
-    if signal.streamedCharacters > 40 { return .writing }
+    if signal.streamedCharacters > mascotWritesPast { return .writing }
     return signal.interactiveWork == nil ? .scheduleRun : .thinking
 }
 

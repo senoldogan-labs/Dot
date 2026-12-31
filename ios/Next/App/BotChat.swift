@@ -359,7 +359,7 @@ private struct BotChatContent: View {
             chosen: chosen, route: route.thread, held: held, opens: bot.opens?.summary.id, fresh: fresh || route.newChat != nil,
             // A chat being deleted is gone from the moment the delete is under way, not once its own stream says so (item
             // 1985: while twenty chats were deleted, Dot's screen opened the one it held and waited on it, "Syncing…").
-            deleted: { model.goneChats.contains($0) || model.chat($0)?.freshness == .deleted })
+            deleted: { model.isGone($0) })
     }
 
     /// What the chat shows of the bot and what its header's menu does.

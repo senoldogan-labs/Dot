@@ -19,6 +19,24 @@ struct MessageStamp: Equatable {
     }
 }
 
+/// The stamp of `item`: the ticks of the owner's own message, and when a message of either was written only where it is
+/// read out (`readsOut`, VoiceOver), as the drag that shows the times is not at hand there (item 4454). `nil` for what is
+/// no message. One still on the phone has the time the phone sent it (`pending`). Pure.
+func messageStamp(
+    of item: TranscriptItem, in chat: ChatProjection, pending: @autoclosure () -> [PendingMessage], readsOut: Bool
+) -> MessageStamp? {
+    switch item {
+    case .owner(let id, _, let delivery, _):
+        let time: Double? =
+            !readsOut ? nil : id.hasPrefix("p:") ? pending().first { $0.key == String(id.dropFirst(2)) }?.at : messageTime(of: id, in: chat)
+        return MessageStamp(time: time, ticks: messageTicks(of: id, delivery: delivery, in: chat))
+    case .answer(let id, _, _, _), .firstWords(let id, _), .helperReport(let id, _):
+        return readsOut ? messageTime(of: id, in: chat).map { MessageStamp(time: $0, ticks: nil) } : nil
+    default:
+        return nil
+    }
+}
+
 /// The ticks in the words the lines under a message used before the ticks.
 func ticksWords(_ ticks: MessageTicks) -> String {
     switch ticks {

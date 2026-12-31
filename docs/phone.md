@@ -689,8 +689,9 @@ the bot's header.
    bottom right inside its bubble, on the last line when they fit there
    (`messageTicks`): a clock while it is on the phone, one tick once the Mac has it, two once the task at work was
    handed it, and two blue ones once the task has read it. A message that arrives after the chat has opened rises
-   into the stream; Reduce Motion shows it at once (item 4127). Opening a chat and Load earlier do not animate the
-   rows already held.
+   into the stream; Reduce Motion shows it at once (item 4127). A reply comes in once: it takes the place of the words it
+   was written in, and the end of its task does not bring its last words in again (item 4457). Opening a chat and Load
+   earlier do not animate the rows already held.
 
    **Icons** (items 4361 and 4364): every icon is drawn with one bold round pen and stands a little larger than the words
    beside it.

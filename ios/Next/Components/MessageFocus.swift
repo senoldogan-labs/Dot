@@ -54,15 +54,21 @@ struct HeldMessage: Identifiable {
     let frame: CGRect
 }
 
+/// What a held message offers.
+struct FocusMenu {
+    /// The menu's first line (when the message was sent); `nil` for none.
+    var header: String?
+    var reactions: FocusReactions?
+    let actions: [FocusAction]
+}
+
 /// Holding a message opens its focus (item 2449): a long press, felt as a medium tap, or VoiceOver's "Message actions".
 /// The menu's action runs once the focus has closed, so that a sheet or a dialog it opens has the screen to itself.
 struct MessageFocus<Preview: View>: ViewModifier {
     /// Whether the message is the owner's: its reactions and menu stand at the right.
     let mine: Bool
-    /// The menu's first line (when the message was sent); `nil` for none.
-    let header: String?
-    let reactions: FocusReactions?
-    let actions: [FocusAction]
+    /// Made while the message is held and not with its row, which it drew again for every change of the chat (item 4457).
+    let menu: () -> FocusMenu
     @ViewBuilder let preview: () -> Preview
     @State private var frame: HeldFrame = HeldFrame()
     @State private var held: HeldMessage?
@@ -80,8 +86,9 @@ struct MessageFocus<Preview: View>: ViewModifier {
                 then = nil
                 action?()
             }) { shown in
+                let menu: FocusMenu = menu()
                 MessageFocusView(
-                    held: shown.frame, mine: mine, header: header, reactions: reactions, actions: actions, preview: preview(),
+                    held: shown.frame, mine: mine, header: menu.header, reactions: menu.reactions, actions: menu.actions, preview: preview(),
                     close: { action in
                         then = action
                         withTransaction(Transaction(animation: nil).disablingAnimations()) { held = nil }
