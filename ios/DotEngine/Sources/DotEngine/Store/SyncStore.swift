@@ -396,7 +396,7 @@ public actor SyncStore {
         if next != chat {
             state.chats[thread] = next
             pruneAccepted()
-            publish()
+            if ChatReducer.draws(frame, on: chat) { publish() }
         }
         if next.freshness == .deleted {
             cache.removeChat(thread)

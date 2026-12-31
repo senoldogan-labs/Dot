@@ -683,14 +683,15 @@ the bot's header.
    toolbar's and composer's symbols are semibold. The other themes keep their ground and bubbles
    (`AppTheme.hasChatLook`).
 
-   **Bubbles as a messenger's** (item 3801, the owner's ask of 2026-12-21): in every theme a message's time stands small
-   at the bottom right inside its bubble, on the last line when it fits there. The bubbles of one side that follow each
+   **Bubbles as a messenger's** (item 3801, the owner's ask of 2026-12-21): the bubbles of one side that follow each
    other stand close together, and the last of them has a small tail at the bottom corner of its side (`BubbleShape`,
-   `bubblePlaces`); a step or a card between two bubbles ends the run. Your own message has ticks beside the time
+   `bubblePlaces`); a step or a card between two bubbles ends the run. No bubble shows when it was written (item 4454):
+   the drag to the left does, and with VoiceOver on the time is read with the message. Your own message has ticks at the
+   bottom right inside its bubble, on the last line when they fit there
    (`messageTicks`): a clock while it is on the phone, one tick once the Mac has it, two once the task at work was
    handed it, and two blue ones once the task has read it. A message that arrives after the chat has opened rises
    into the stream; Reduce Motion shows it at once (item 4127). Opening a chat and Load earlier do not animate the
-   rows already held. The time follows the chat's text size and face using the system's scalable caption style.
+   rows already held.
 
    **Icons** (items 4361 and 4364): every icon is drawn with one bold round pen and stands a little larger than the words
    beside it.
@@ -1025,7 +1026,9 @@ pictures stood only in those rows. One picture stays the tool rows' own thumbnai
 stack of up to three overlapping thumbs with the count underneath (item 4126). A tap opens the photo browser at that
 picture. The stack stays hidden while the run works, shows in every way of showing the steps, and leaves out what the
 run only read and its screenshots. What a run saw as it worked, its screenshots and the pictures it opened, stands
-between its messages: one alone, two or more as the same stack with the newest in front (item 4362).
+between its messages: one alone, two or more as the same stack with the newest in front (item 4362). The thumbs of a
+stack and of the filmstrip are drawn from the Mac's small pictures, of at most 320 pixels; a picture you open, and one
+that stands alone, is sent whole (item 4450).
 
 Two or more photos of one owner message stand as the same stack; one photo keeps its own tile. Videos, sounds and
 documents of that message stay beside the stack. A tap opens one fullscreen dark photo browser at the selected
@@ -1275,8 +1278,11 @@ A read that brings nothing new is not sent to the iPhone again (item 4256). Ten 
 or a chat is opened (the chats, a chat's view, mentions, tasks run, schedules, memories, bots, teams, models and the
 commands) carry a weak `ETag` of their body and `Cache-Control: private, no-cache` when a phone's key made them: the app
 keeps them in memory alone, up to 8 MB a connection, and asks the Mac each time with `If-None-Match`. The Mac makes the
-answer again and, when it is the same, replies 304 with no body. Every other answer, and every answer to the Mac's own
-token, stays `Cache-Control: no-store` (`KEPT` in `src/dotagent/server/unchanged.py`).
+answer again and, when it is the same, replies 304 with no body. A picture a run stored is named by the hash of its
+bytes, so the app does not ask for one it holds in that memory (`private, max-age=31536000, immutable`, item 4450). It
+shows your screen, so it is never written to the phone's disk: after the app was closed, it is sent again. Every other
+answer, and every answer to the Mac's own token, stays `Cache-Control: no-store` (`KEPT` in
+`src/dotagent/server/unchanged.py`).
 
 ## Reporting a problem from the iPhone
 
@@ -1308,6 +1314,8 @@ Once the phone can reach the Mac, it shows a QR code of the same `dotnext://pair
 /api/phone/pair-qr`, drawn on the Mac from `POST /api/phone/pairing` and the address of `GET /api/phone`. Scan it in
 Dot Next to fill in both the address and the code. Beside the QR code are the code, its countdown, **New code** and
 **Copy link**. A code that the engine no longer holds (used, out of tries, or replaced) is replaced at once.
+The window asks the engine every third second while it is open; for how the phone reaches the Mac and for the grants it
+asks every half a minute once nothing is missing of them (item 4449).
 **Paired**, with the phone's name, shows for a few seconds after a phone pairs. The grants only the Mac can give
 (Accessibility, Screen Recording; `GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is
 missing, under a count of how many are needed (**1 permission needed**, **2 permissions needed**). The paired phones are
@@ -2015,11 +2023,13 @@ beside the old calls, which stay as they were. Their shapes are frozen in
 
 **The revision.** Each chat has a `revision`, an integer that grows whenever something its view shows changes: its name,
 pin, seen mark or choices; a run of it or of one of its helpers starts, ends or is rewound; its queue, the queue's hold
-or claim; a reaction; a schedule whose runs go on in it; an ask or a draft of its runs
-or their helpers; a helper let go to the background or its report handed; its terminal sessions; a message steered
-into a run, a hold of the owner's, its end, or a task started beside the chat (items 4043 and 4188: the chat draws
-its task's, hold and all, from the view). Any other step of a run (its tokens, its events, the
-words being written) moves nothing: that comes on the stream. SQLite triggers on those tables move it, in the transaction of the write, whichever
+or claim; a reaction; a schedule whose runs go on in it; an ask of its runs or their helpers that waits for the owner,
+and that ask's end; a draft of theirs; a helper let go to the background or its report handed; its terminal sessions; a
+message steered into a run, a hold of the owner's, its end, or a task started beside the chat (items 4043 and 4188: the
+chat draws its task's, hold and all, from the view); a page or a card that a task of the chat shows (item 4451). Any
+other step of a run (its tokens, its events, the words being written, `approval_auto` for a step the gate decided by
+itself) moves nothing: that comes on the stream. Nor does `updated_at`, which every message moves: a row keeps the time
+it was last read with. SQLite triggers on those tables move the revision, in the transaction of the write, whichever
 process writes (a `dotx` command too), and the terminal sessions, which live in the daemon, move it with the same
 statement. Revisions come from one counter for every chat: a chat's revision only grows, not by one, so a client
 compares it for equality, never counts gaps. `tests/unit/test_thread_revision.py` lists every table that names a chat or

@@ -1250,7 +1250,7 @@ struct ChatScreen: View {
         .environment(\.fileThread, fileThread)
         .environment(\.filesAsOf, drawn.filesAsOf[fileThread])
         .environment(\.galleryBubbleSave, source.map { GalleryBubbleSave(model: model, origin: $0, toast: $toast) })
-        // A message wears its time and ticks inside its bubble, and the last of a side's run its tail (item 3801).
+        // The owner's message wears its ticks inside its bubble, and the last of a side's run its tail (item 3801).
         .environment(\.messageStamp, stamp(of: block))
         .environment(\.bubbleTail, drawn.places[block.id]?.tail ?? true)
         .environment(\.quoteAuthor, drawn.quotes[block.id].map(quoteAuthor))
@@ -1603,19 +1603,22 @@ struct ChatScreen: View {
         return madePicturePaths(runs.flatMap { chat.runs[$0]?.events ?? [] })
     }
 
-    /// The time and the ticks of a block that is a message; `nil` for any other. A message still on the phone has the time
-    /// the phone sent it.
+    /// The ticks of a block that is a message of the owner's and, for VoiceOver, when a message of either was written: the
+    /// drag that shows the times is not at hand there (item 4454). `nil` for any other. A message still on the phone has
+    /// the time the phone sent it.
     private func stamp(of block: TranscriptBlock) -> MessageStamp? {
         guard case .item(let item) = block else { return nil }
         let held: ChatProjection = chat ?? ChatProjection(threadId: thread)
         switch item {
         case .owner(let id, _, let delivery, _):
             let time: Double? =
-                id.hasPrefix("p:")
-                ? model.pending(in: thread).first { $0.key == String(id.dropFirst(2)) }?.at : messageTime(of: id, in: held)
+                !voiceOver
+                ? nil
+                : id.hasPrefix("p:")
+                    ? model.pending(in: thread).first { $0.key == String(id.dropFirst(2)) }?.at : messageTime(of: id, in: held)
             return MessageStamp(time: time, ticks: messageTicks(of: id, delivery: delivery, in: held))
         case .answer(let id, _, _, _), .firstWords(let id, _), .helperReport(let id, _):
-            return messageTime(of: id, in: held).map { MessageStamp(time: $0, ticks: nil) }
+            return voiceOver ? messageTime(of: id, in: held).map { MessageStamp(time: $0, ticks: nil) } : nil
         default:
             return nil
         }

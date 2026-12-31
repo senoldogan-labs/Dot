@@ -223,7 +223,7 @@ struct RunPictureStack: View {
     var body: some View {
         ChatPictureStack(
             photos: names.map { ChatPhotoRef(id: $0, name: $0) }, edge: .leading,
-            loadThumb: { await model.image(named: $0) },
+            loadThumb: { await model.imageThumbnail(named: $0) },
             open: { viewing = $0 }
         )
         .fullScreenCover(item: Binding(get: { viewing.map(PhotoOpen.init) }, set: { viewing = $0?.id })) { start in
@@ -232,7 +232,7 @@ struct RunPictureStack: View {
                     PhotoPage(
                         id: name, name: name,
                         load: { await model.image(named: name) },
-                        loadThumb: { await model.image(named: name) })
+                        loadThumb: { await model.imageThumbnail(named: name) })
                 },
                 selected: photoBrowserStart(photos: names, tapped: start.id),
                 close: { viewing = nil })

@@ -1,6 +1,6 @@
 """A chat's revision (item 1686): one integer per thread (``threads.revision``) that moves whenever something a
 phone's view of the chat shows changes (its name, pin, seen mark and choices, its runs' and its helpers' runs' states,
-its queue and the queue's hold and claim, its reactions, its schedules, its runs' asks and
+its queue and the queue's hold and claim, its reactions, its schedules, its runs' asks that wait for the owner and
 drafts, the work orders its runs handed out, and its helpers let go to the background, which ``kv`` holds under
 :data:`DETACHED_HELPERS_KEY`).
 
@@ -14,7 +14,8 @@ before it: a chat's revision only grows, though not by one, and the daemon finds
 revision with one indexed read. A deleted chat leaves a mark (``kv`` key :data:`DELETED_PREFIX` + its id, its value the
 revision of the delete) for the daemon to tell, which it then removes. A step of a run (its tokens, its step count, its
 events, the words being written) moves nothing: that comes on the run's own stream. A message steered into a run does
-(item 4043), and so do a hold, its end and a task beside the chat (item 4188): the view carries them all.
+(item 4043), and so do a hold, its end and a task beside the chat (item 4188), and a page or a card that a task of the
+chat shows (item 4451): the view carries them all.
 """
 
 from dataclasses import dataclass
@@ -76,16 +77,20 @@ SOURCES: tuple[RevisionSource, ...] = (
     RevisionSource("queue_claims", "SELECT {row}.thread_id", (), ""),
     RevisionSource("reactions", "SELECT {row}.thread_id", (), ""),
     RevisionSource("schedules", "SELECT {row}.thread_id", (), ""),
-    RevisionSource("approvals", _RUN_THREADS, ("status", "decided_at"), ""),
+    # An ask while it waits, and its end: no view or list holds one decided as it was made (item 4451).
+    RevisionSource("approvals", _RUN_THREADS, ("status", "decided_at"), "{row}.status IN ('pending', 'left')"),
     RevisionSource("drafts", _RUN_THREADS, ("status", "decided_at"), ""),
     # The work orders a chat's runs handed out, which its view lists (item 4095).
     RevisionSource("work_orders", "SELECT {row}.thread_id", ("status", "agent_id", "run_ids", "tainted"), ""),
-    # A steer (item 4043), a hold and its end, a task beside the chat (item 4188): drawn from the view.
+    # A steer (item 4043), a hold and its end, a task beside the chat (item 4188): drawn from the view. So is a page or
+    # a card that a task of the chat shows (item 4451), as a lane's steps come on no stream of the chat's.
     RevisionSource(
         "events",
         _RUN_THREADS,
         ("data",),
-        "{row}.kind IN ('steer', 'reaction_hold', 'reaction_hold_ended', 'started_beside')",
+        "{row}.kind IN ('steer', 'reaction_hold', 'reaction_hold_ended', 'started_beside')"
+        " OR ({row}.kind IN ('page_shown', 'cards_shown') AND EXISTS (SELECT 1 FROM runs JOIN threads"
+        " ON threads.id = runs.thread_id WHERE runs.id = {row}.run_id AND threads.lane_of IS NOT NULL))",
     ),
     # A helper let go to the background, and its report handed or its parent's end: the chat it reports to.
     RevisionSource("kv", _DETACHED_THREADS, ("value",), f"{{row}}.key = '{DETACHED_HELPERS_KEY}'"),
@@ -153,21 +158,18 @@ def _deleted_trigger() -> str:
 
 
 async def install_revisions(connection: aiosqlite.Connection) -> None:
-    """Make the counter, the index and every trigger; events triggers remade only when a store's differ (4188)."""
+    """Make the counter, the index and every trigger; one that a store holds in other words is made again (4188)."""
     await connection.execute(f"INSERT OR IGNORE INTO kv(key, value) VALUES ('{COUNTER_KEY}', '0')")
     await connection.execute("CREATE INDEX IF NOT EXISTS threads_revision ON threads(revision)")
-    cursor = await connection.execute(
-        "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'events_revision_%'"
-    )
+    cursor = await connection.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")
     existing: dict[str, str] = {str(row[0]): str(row[1]) for row in await cursor.fetchall()}
     for source in SOURCES:
         for event in ("INSERT", "UPDATE", "DELETE"):
             deleted: bool = source.table == "threads" and event == "DELETE"
             statement: str = _deleted_trigger() if deleted else _trigger(source, event)
-            if source.table == "events":
-                name: str = f"events_revision_{event.lower()}"
-                # SQLite stores a trigger without its IF NOT EXISTS: that is the form to compare with.
-                stored: str = statement.replace("CREATE TRIGGER IF NOT EXISTS ", "CREATE TRIGGER ", 1)
-                if name in existing and existing[name] != stored:
-                    await connection.execute(f"DROP TRIGGER {name}")
+            name: str = f"{source.table}_revision_{event.lower()}"
+            # SQLite stores a trigger without its IF NOT EXISTS: that is the form to compare with.
+            stored: str = statement.replace("CREATE TRIGGER IF NOT EXISTS ", "CREATE TRIGGER ", 1)
+            if name in existing and existing[name] != stored:
+                await connection.execute(f"DROP TRIGGER {name}")
             await connection.execute(statement)

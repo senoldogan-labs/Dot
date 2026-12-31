@@ -46,6 +46,8 @@ final class PairModel {
 
     private var polling: Task<Void, Never>?
     private var refreshing: Bool = false
+    /// Whether the next look reads everything: the last could not, or one that should came while another was under way.
+    private var owesAll: Bool = false
     private var pairedShownUntil: Date?
 
     init(client: EngineClient, words: Words) {
@@ -60,6 +62,11 @@ final class PairModel {
     }
 
     var step: Reach { reach(engine: engine, phone: phone) }
+
+    /// Whether a phone reaches this Mac, by the last answer.
+    private var reached: Bool {
+        if case .ready = step { true } else { false }
+    }
 
     var secondsLeft: Int {
         code.map { PairCore.secondsLeft(expiresAt: $0.expiresAt, now: now.timeIntervalSince1970) } ?? 0
@@ -77,7 +84,7 @@ final class PairModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 self.now = Date()
-                if tick % 3 == 0 { await self.refresh() }
+                if tick % 3 == 0 { await self.refresh(all: tick % 30 == 0) }
                 await self.keepCodeFresh()
                 tick += 1
                 try? await Task.sleep(for: .seconds(1))
@@ -86,10 +93,17 @@ final class PairModel {
     }
 
     /// Reads everything the window shows, one read at a time; a failed read keeps the last answer and says what failed.
-    func refresh() async {
-        guard !refreshing else { return }
+    /// `all` false leaves out what stands and seldom changes, the phone's way to this Mac and macOS's grants: the
+    /// engine starts three programs for the two (item 4449).
+    func refresh(all: Bool = true) async {
+        guard !refreshing else {
+            owesAll = owesAll || all
+            return
+        }
         refreshing = true
         defer { refreshing = false }
+        let all: Bool = all || owesAll
+        owesAll = false
         // The phones before any wait: a phone that pairs meanwhile must show up as new.
         let before: [PairedPhone] = phones
         engine = await client.health()
@@ -99,10 +113,11 @@ final class PairModel {
         }
         guard engine == .up else {
             code = nil
+            owesAll = true
             return
         }
         do {
-            phone = try await client.phone()
+            if all || !reached { phone = try await client.phone() }
             if failure?.step != step { failure = nil }
             let listed: PairedPhones = try await client.phones()
             if code != nil, let new: PairedPhone = newlyPaired(before: before, after: listed.phones) {
@@ -115,10 +130,11 @@ final class PairModel {
             }
             phones = listed.phones
             faceKeys.read(phones: phones, now: Date())
-            grants = try await client.grants()
+            if all || grants?.missingCount != 0 { grants = try await client.grants() }
             problem = nil
         } catch {
             problem = "\(words.failed): \(error)"
+            owesAll = true
         }
     }
 

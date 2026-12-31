@@ -1,5 +1,7 @@
 import DotEngine
+import SwiftUI
 import XCTest
+import os
 
 @testable import DotNext
 
@@ -88,5 +90,65 @@ final class ChatPictureStackTests: XCTestCase {
         let three: CGSize = chatStackReach(side: 96, thumbs: 3)
         XCTAssertEqual(three.width, 23.4, accuracy: 0.1)
         XCTAssertEqual(three.height, 18.8, accuracy: 0.1)
+    }
+
+    /// A Mac that has every picture and writes down which it was asked for.
+    private final class PictureMac: URLProtocol, @unchecked Sendable {
+        static let key: String = "phone.0123456789ab." + String(repeating: "A", count: 43)
+        static let asked: OSAllocatedUnfairLock<[String]> = OSAllocatedUnfairLock(initialState: [])
+        static let pixel: Data = Data(
+            base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            guard let url: URL = request.url, let parts: URLComponents = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                let answer: HTTPURLResponse = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)
+            else { return }
+            var body: Data = Data()
+            if parts.path == "/api/proof", let nonce: String = parts.queryItems?.first?.value {
+                body = Data(#"{"proof":"\#(expectedProof(key: Self.key, nonce: nonce))"}"#.utf8)
+            } else if parts.path.hasPrefix("/api/images/") {
+                Self.asked.withLock { $0.append(url.lastPathComponent + (parts.query.map { "?" + $0 } ?? "")) }
+                body = Self.pixel
+            }
+            client?.urlProtocol(self, didReceive: answer, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    /// Item 4450: the tiles of a stack loaded each stored screenshot whole. A picture that is opened still is.
+    @MainActor
+    func testAStacksTilesAskForSmallPicturesAndAnOpenedOneForTheWhole() async throws {
+        let folder: URL = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        PictureMac.asked.withLock { $0 = [] }
+        let model: AppModel = AppModel()
+        await model.load {
+            let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [PictureMac.self]
+            let session: URLSession = URLSession(configuration: configuration)
+            let host: DaemonHost = DaemonHost(name: "mac.tail0a1b2.ts.net", origin: URL(string: "https://mac.tail0a1b2.ts.net")!)
+            let api: DaemonAPI = DaemonAPI(host: host, key: PictureMac.key, session: session, streamSession: session)
+            let asks: PhoneAskLoop = PhoneAskLoop(api: api, handler: PhoneAsks(isOnScreen: PhoneAsks.appIsOnScreen), clock: SystemClock())
+            return .ready(
+                host, Engine(api: api, folder: folder, link: LinkWatcher(initial: .down), clock: SystemClock(), jitter: { 0 }, phoneAsks: asks), asks)
+        }?.value
+
+        let scene: UIWindowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window: UIWindow = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: RunPictureStack(names: ["a.jpg", "b.jpg"]).environment(model))
+        window.makeKeyAndVisible()
+        for _ in 0..<500 where PictureMac.asked.withLock({ $0.count }) < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(PictureMac.asked.withLock { $0.sorted() }, ["a.jpg?small=true", "b.jpg?small=true"])
+
+        let opened: UIImage? = await model.image(named: "a.jpg")
+        XCTAssertNotNil(opened)
+        XCTAssertEqual(PictureMac.asked.withLock { $0.last }, "a.jpg")
+        window.isHidden = true
+        await model.forget()
     }
 }

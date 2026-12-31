@@ -5,38 +5,22 @@ import XCTest
 
 @testable import DotNext
 
-/// Items 3506 and 3801: a message's bubble hugs its words up to its share of the row at every text size, keeps its time
-/// beside a single line and under a longer answer, and wears its tail on the last of a side's run.
+/// Items 3506 and 3801: a message's bubble hugs its words up to its share of the row at every text size, keeps room for
+/// the owner's ticks, and wears its tail on the last of a side's run.
 @MainActor
 final class AnswerBubbleTests: XCTestCase {
     private let rowWidth: CGFloat = 360
     private let long: String = String(
         repeating: "Dot read the three files, ran the tests twice and found the failing case in the parser. ", count: 8)
 
-    func testDotsTimeStandsBesideOneLineAndUnderMore() {
-        for size in [DynamicTypeSize.large, .accessibility3] {
-            let stamp: MessageStamp = MessageStamp(time: 1_796_229_800, ticks: nil)
-            let line: CGSize = dotBubble("Done.", stamp: nil, size: size)
-            XCTAssertEqual(dotBubble("Done.", stamp: stamp, size: size).height, line.height, accuracy: 1, "\(size): the time shares the line")
-            let more: CGFloat = dotBubble(long, stamp: stamp, size: size).height - dotBubble(long, stamp: nil, size: size).height
-            XCTAssertGreaterThan(more, 8, "\(size): the time has a line of its own")
-            XCTAssertLessThan(more, TypeRole.body.scaled(at: size).lineHeight, "\(size): a small one")
-        }
-    }
-
-    func testTheClockKeepsTheMicroRoleSizeAndFace() throws {
+    /// The chat hands a time on with VoiceOver alone (item 4454): it is a small line under the words then.
+    func testATimeForVoiceOverStandsUnderDotsWords() {
         let stamp: MessageStamp = MessageStamp(time: 1_796_229_800, ticks: nil)
-        let word: String = try XCTUnwrap(stamp.clock)
-        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility3] {
-            for face in TextFace.allCases {
-                let old: CGSize = measured(
-                    Text(verbatim: word).textRole(.micro).tabularNumbers().fixedSize()
-                        .environment(\.textFace, face), width: rowWidth, size: size)
-                let clock: CGSize = measured(
-                    BubbleStamp(stamp: stamp, quiet: .primary, seen: .primary).environment(\.textFace, face),
-                    width: rowWidth, size: size)
-                XCTAssertEqual(clock.width, old.width, accuracy: 1, "\(size), \(face): clock width")
-                XCTAssertEqual(clock.height, old.height, accuracy: 1, "\(size), \(face): clock height")
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            for words in ["Done.", long] {
+                let more: CGFloat = dotBubble(words, stamp: stamp, size: size).height - dotBubble(words, stamp: nil, size: size).height
+                XCTAssertGreaterThan(more, 8, "\(size): the time has a line of its own")
+                XCTAssertLessThan(more, TypeRole.body.scaled(at: size).lineHeight, "\(size): a small one")
             }
         }
     }
@@ -73,10 +57,10 @@ final class AnswerBubbleTests: XCTestCase {
     }
 
     func testYourTicksShareTheLastLineWhileThereIsRoomAndNeverCoverTheWords() {
-        let stamp: MessageStamp = MessageStamp(time: 1_796_229_800, ticks: .seen)
+        let stamp: MessageStamp = MessageStamp(time: nil, ticks: .seen)
         let line: CGFloat = TypeRole.body.scaled(at: .large).lineHeight
         XCTAssertEqual(ownerBubble("Tamam", stamp: stamp), ownerBubble("Tamam", stamp: nil), accuracy: 1)
-        // One word longer at a time: a stamp adds nothing or one small line, and does add it for a line that is nearly full.
+        // One word longer at a time: the ticks add nothing or one small line, and do add it for a line that is nearly full.
         var added: Set<Bool> = []
         for count in 1...14 {
             let words: String = Array(repeating: "words", count: count).joined(separator: " ")
@@ -85,14 +69,14 @@ final class AnswerBubbleTests: XCTestCase {
             added.insert(more > 1)
         }
         XCTAssertEqual(added, [true, false])
-        // At AX3 the stamp is as tall as a line of the words: it stands under them, never on the last line (item 4151).
+        // At AX3 the ticks are as tall as a line of the words: they stand under them, never on the last line (item 4151).
         let ax: CGFloat = measured(
             UserBubble(text: "Morning would be better").environment(\.messageStamp, stamp).environment(AppModel()),
             width: rowWidth, size: .accessibility3).height
         let plain: CGFloat = measured(
             UserBubble(text: "Morning would be better").environment(AppModel()),
             width: rowWidth, size: .accessibility3).height
-        XCTAssertGreaterThan(ax, plain + 8, "AX3: the stamp has a line of its own")
+        XCTAssertGreaterThan(ax, plain + 8, "AX3: the ticks have a line of their own")
     }
 
     /// The tags of a sent bubble are hidden from VoiceOver, so no UI test sees them: the row they add is measured.

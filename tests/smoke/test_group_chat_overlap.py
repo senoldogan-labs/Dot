@@ -152,6 +152,17 @@ async def _members(runtime: Runtime, lead: RunRecord) -> list[RunRecord]:
     return [run for run in await runtime.store.list_runs(100, None) if run.parent_run_id == lead.id]
 
 
+async def _members_at_work(runtime: Runtime, manager: RunManager, lead: RunRecord, count: int) -> list[RunRecord]:
+    """The runs of the ``count`` agents the lead sent, once the manager has them: a run is stored a moment before."""
+
+    async def at_work() -> bool:
+        members: list[RunRecord] = await _members(runtime, lead)
+        return len(members) == count and {run.id for run in members} <= set(manager.active_run_ids())
+
+    await _until(at_work, f"{count} at work")
+    return await _members(runtime, lead)
+
+
 async def _chat_runs(runtime: Runtime, thread_id: str) -> list[RunRecord]:
     return list(reversed(await runtime.store.list_runs(50, thread_id)))
 
@@ -302,11 +313,7 @@ async def test_a_spoken_leads_words_make_the_agent_at_work_tap(login_env: dict[s
         thread, _ = await _team_chat(runtime)
         lead: RunRecord = await _lead(manager, thread)
 
-        async def started() -> bool:
-            return len(await _members(runtime, lead)) == 1
-
-        await _until(started, "Scout works")
-        (scout,) = await _members(runtime, lead)
+        (scout,) = await _members_at_work(runtime, manager, lead, 1)
         assert not manager._handles[scout.id].gate.spoken
         await manager._steered_by_voice(manager._handle(lead.id))
         manager._handles[scout.id].gate.spoken = False
@@ -331,11 +338,7 @@ async def test_what_a_spoken_agent_says_makes_the_others_tap(login_env: dict[str
         thread, _ = await _team_chat(runtime)
         lead: RunRecord = await _lead(manager, thread)
 
-        async def started() -> bool:
-            return len(await _members(runtime, lead)) == 2
-
-        await _until(started, "both work")
-        writer, reader = await _members(runtime, lead)
+        writer, reader = await _members_at_work(runtime, manager, lead, 2)
         await manager._steered_by_voice(manager._handle(writer.id))
         assert not manager._handles[reader.id].gate.spoken
         assert reader.agent_id is not None
@@ -361,11 +364,7 @@ async def test_no_words_go_to_an_agent_that_asks_the_owner_less(login_env: dict[
         thread, _ = await _team_chat(runtime)
         lead: RunRecord = await _lead(manager, thread)
 
-        async def started() -> bool:
-            return len(await _members(runtime, lead)) == 2
-
-        await _until(started, "both work")
-        writer, reader = await _members(runtime, lead)
+        writer, reader = await _members_at_work(runtime, manager, lead, 2)
         assert reader.agent_id is not None
         for run in (lead, writer):
             manager._handles[run.id].gate._approval_mode = "ask"

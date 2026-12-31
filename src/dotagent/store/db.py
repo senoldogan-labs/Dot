@@ -3276,7 +3276,7 @@ class Store:
     async def set_thread_hidden(self, thread_id: str, hidden_at: float | None) -> None:
         """Hide the chat from the lists at ``hidden_at`` (item 2465), or bring it back with ``None``; nothing else of it
         changes. Its revision moves in the same write, since the phone's list reads a chat again when it does: the
-        triggers of :mod:`dotagent.store.revisions` predate the column and an older store keeps them as they were."""
+        triggers of :mod:`dotagent.store.revisions` do not watch the column."""
         cursor: aiosqlite.Cursor = await self._db.execute(
             "UPDATE threads SET hidden_at = ? WHERE id = ?", (hidden_at, thread_id)
         )

@@ -272,9 +272,11 @@ final class AppModel {
             }
         }
 
-        /// Pictures a scene's steps name, held as if the Mac had sent them (item 3999).
+        /// Pictures a scene's steps name, held as if the Mac had sent them, whole and small (item 3999).
         func holdPictures(_ pictures: [String: UIImage]) {
-            for (name, picture) in pictures { images.setObject(picture, forKey: name as NSString, cost: imageCost(picture)) }
+            for (name, picture) in pictures {
+                for key in [name, "small:\(name)"] { images.setObject(picture, forKey: key as NSString, cost: imageCost(picture)) }
+            }
         }
 
         /// Attachment pictures a fixture scene holds, keyed as ``attachmentPicture`` keeps them.
@@ -1770,53 +1772,41 @@ extension AppModel {
         }
     }
 
-    /// A screenshot a tool returned, kept in memory for the session.
+    /// A picture of the Mac's, decoded away from the main actor and kept in memory for the session under `key`.
+    private func picture(
+        _ key: String, longest: CGFloat, read: (DaemonAPI) async throws(DaemonRequestError) -> Data
+    ) async -> UIImage? {
+        if let held: UIImage = images.object(forKey: key as NSString) { return held }
+        guard let engine else { return nil }
+        do {
+            let data: Data = try await read(engine.api)
+            guard let image: UIImage = await ImageSizing.preparedMediaPreview(data, longest: longest) else { return nil }
+            images.setObject(image, forKey: key as NSString, cost: imageCost(image))
+            return image
+        } catch {
+            logger.warning("a picture could not be read key=\(key, privacy: .public) error=\(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    /// A screenshot a tool returned, whole.
     func image(named name: String) async -> UIImage? {
-        if let held: UIImage = images.object(forKey: name as NSString) { return held }
-        guard let engine else { return nil }
-        do {
-            let data: Data = try await engine.api.image(named: name)
-            guard let image: UIImage = ImageSizing.decoded(data, longest: ImageSizing.display) else { return nil }
-            images.setObject(image, forKey: name as NSString, cost: imageCost(image))
-            return image
-        } catch {
-            logger.warning("a screenshot could not be read name=\(name, privacy: .public) error=\(String(describing: error), privacy: .public)")
-            return nil
-        }
+        await picture(name, longest: ImageSizing.display) { api throws(DaemonRequestError) in try await api.image(named: name) }
     }
 
-    /// An account's avatar on a post card (item 2188): the stored image decoded small, once, and kept in memory for the
-    /// session, so a row of cards with the same face reads and decodes it once and scrolling decodes nothing.
+    /// The same picture as a stack's tile and the filmstrip show it: the Mac's thumbnail (item 4450).
+    func imageThumbnail(named name: String) async -> UIImage? {
+        await picture("small:\(name)", longest: ImageSizing.display) { api throws(DaemonRequestError) in try await api.imageThumbnail(named: name) }
+    }
+
+    /// An account's avatar on a post card (item 2188), decoded small, so a row of cards with the same face reads it once.
     func avatar(named name: String) async -> UIImage? {
-        let key: NSString = "avatar:\(name)" as NSString
-        if let held: UIImage = images.object(forKey: key) { return held }
-        guard let engine else { return nil }
-        do {
-            let data: Data = try await engine.api.image(named: name)
-            guard let image: UIImage = ImageSizing.decoded(data, longest: ImageSizing.preview) else { return nil }
-            images.setObject(image, forKey: key, cost: imageCost(image))
-            return image
-        } catch {
-            logger.warning("an avatar could not be read name=\(name, privacy: .public) error=\(String(describing: error), privacy: .public)")
-            return nil
-        }
+        await picture("avatar:\(name)", longest: ImageSizing.preview) { api throws(DaemonRequestError) in try await api.image(named: name) }
     }
 
-    /// The picture of an image a message carried as its tile shows it: the Mac's thumbnail (item 3690), kept in memory for
-    /// the session (item 1992).
+    /// The picture of an image a message carried as its tile shows it: the Mac's thumbnail (item 3690).
     func attachmentPicture(_ id: String) async -> UIImage? {
-        let key: NSString = "att:\(id)" as NSString
-        if let held: UIImage = images.object(forKey: key) { return held }
-        guard let engine else { return nil }
-        do {
-            let data: Data = try await engine.api.attachmentThumbnail(id)
-            guard let image: UIImage = await ImageSizing.preparedMediaPreview(data, longest: ImageSizing.display) else { return nil }
-            images.setObject(image, forKey: key, cost: imageCost(image))
-            return image
-        } catch {
-            logger.warning("an attached picture could not be read id=\(id, privacy: .public) error=\(String(describing: error), privacy: .public)")
-            return nil
-        }
+        await picture("att:\(id)", longest: ImageSizing.display) { api throws(DaemonRequestError) in try await api.attachmentThumbnail(id) }
     }
 
     /// The picture of an image a message carried decoded for the full-screen photo (item

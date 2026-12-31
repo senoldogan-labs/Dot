@@ -745,6 +745,19 @@ public enum ChatReducer {
         }
     }
 
+    /// Whether a screen of the chat may show something else once `frame` came to `state` (item 4456). An event it holds
+    /// already does not, nor an older step of a run whose newest came first: those are shown together, once the stream says
+    /// that none is missing. Told one by one they drew the whole chat again some thirty times for a task of 6,000 steps.
+    static func draws(_ frame: StreamFrame, on state: ChatProjection) -> Bool {
+        switch frame {
+        case .event(let event):
+            guard let timeline: RunTimeline = state.runs[event.runId] else { return true }
+            return !timeline.ids.contains(event.id) && !(timeline.isFilling && event.id < timeline.newest)
+        case .historySent(let sent): return sent.sentTo == nil
+        case .delta, .live, .threadChanged, .synchronized, .resync, .defect: return true
+        }
+    }
+
     // MARK: Parts
 
     /// Whether the picture is live now, or what is owed to make it so.
