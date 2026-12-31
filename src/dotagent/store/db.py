@@ -632,15 +632,18 @@ def _write_image(directory: Path, image: ImageData) -> str:
     return path.name
 
 
+# The extensions ``image_file_name`` gives.
+_IMAGE_EXTENSIONS: tuple[str, ...] = (*_EXTENSIONS.values(), "bin")
 # The shape of the names made by ``image_file_name``: how a screenshot file is told from any other file in its folder
 # and found in the text of a message or an event.
-_IMAGE_NAME: re.Pattern[str] = re.compile(rf"\b[0-9a-f]{{24}}\.(?:{'|'.join([*_EXTENSIONS.values(), 'bin'])})\b")
+_IMAGE_NAME: re.Pattern[str] = re.compile(rf"\b[0-9a-f]{{24}}\.(?:{'|'.join(_IMAGE_EXTENSIONS)})\b")
 
 
-def _names_an_image(column: str) -> str:
-    """What the stored text in ``column`` must hold to name a screenshot file (:data:`_IMAGE_NAME`), as SQL: a text that
-    does not is passed over in the database rather than read into Python. ``instr`` is a plain search."""
-    return " OR ".join(f"instr({column}, '.{extension}') > 0" for extension in [*_EXTENSIONS.values(), "bin"])
+def _names_an_image(column: str, extensions: Sequence[str]) -> str:
+    """What the stored text in ``column`` must hold to name a screenshot file (:data:`_IMAGE_NAME`) with one of the
+    ``extensions``, as SQL: a text that does not is passed over in the database rather than read into Python. ``instr``
+    is a plain search."""
+    return " OR ".join(f"instr({column}, '.{extension}') > 0" for extension in extensions)
 
 
 def image_names_in(texts: Iterable[str]) -> set[str]:
@@ -2507,6 +2510,21 @@ _UNLISTED_SQL: str = (
 )
 
 
+# Whether the chat ``t`` may hold something the gallery lists (item 4426): wider than :meth:`Store.gallery_records` on
+# purpose, so that no event is opened to tell. A tool's result counts whatever the tool, and a run that started a helper
+# counts whether or not the helper, or one further down, made a picture. A run still going counts, as it may show
+# something before its chat is read. The helpers are one list for all chats: asked for run by run, SQLite scanned every
+# run each time where its statistics said that few runs have a parent. A tool's result is asked for first, on its own,
+# as most chats that hold a file have one.
+_MAY_HOLD_FILES_SQL: str = (
+    "EXISTS (SELECT 1 FROM runs AS r WHERE r.thread_id = t.id AND r.rewound_at IS NULL AND (r.finished_at IS NULL"
+    " OR EXISTS (SELECT 1 FROM events AS e WHERE e.run_id = r.id AND e.kind = 'tool_result')"
+    " OR EXISTS (SELECT 1 FROM events AS e WHERE e.run_id = r.id AND e.kind IN ('attachments', 'steer', 'page_shown'))"
+    " OR EXISTS (SELECT 1 FROM shown_pages AS p WHERE p.run_id = r.id)"
+    " OR r.id IN (SELECT helper.parent_run_id FROM runs AS helper WHERE helper.parent_run_id IS NOT NULL)))"
+)
+
+
 # Whether the chat of the ``page`` row is the bot of the pointer ``m`` (item 2608), as :func:`_owns_chat` says it.
 _OWNS_SQL: str = (
     f"(CASE WHEN substr(m.key, {len(MAIN_CHAT_KEY) + 1}) = '{DOT_AGENT_ID}'"
@@ -3202,14 +3220,14 @@ class Store:
 
     async def library_chats(self) -> list[LibraryChat]:
         """The chats the Library reads, the one that may hold the newest thing first: those the chat list shows
-        (:data:`_UNLISTED_SQL`) and their tasks.
+        (:data:`_UNLISTED_SQL`) and their tasks, without those that can hold nothing (:data:`_MAY_HOLD_FILES_SQL`).
 
         ``newest`` bounds what the chat's gallery holds. ``updated_at`` moves with the chat's messages, not when an
         event is kept, so the end of its runs counts too, and a chat with a run still going has no bound."""
         rows: list[aiosqlite.Row] = await self._all(
             "SELECT t.id, t.title, MAX(t.updated_at, COALESCE((SELECT MAX(COALESCE(r.finished_at, ?))"
             " FROM runs AS r WHERE r.thread_id = t.id), 0)) AS newest"
-            f" FROM threads AS t WHERE 1{_UNLISTED_SQL} ORDER BY newest DESC, t.id",
+            f" FROM threads AS t WHERE {_MAY_HOLD_FILES_SQL}{_UNLISTED_SQL} ORDER BY newest DESC, t.id",
             (math.inf,),
         )
         return [LibraryChat(id=row["id"], title=row["title"], newest=row["newest"]) for row in rows]
@@ -3900,11 +3918,11 @@ class Store:
         # the chats into Python took 9.5 of the 13 seconds ten chats took to delete, under the write lock.
         rows: list[aiosqlite.Row] = await self._all(
             f"{doomed} SELECT data AS text FROM events WHERE run_id IN (SELECT id FROM doomed)"
-            f" AND ({_names_an_image('data')})"
+            f" AND ({_names_an_image('data', _IMAGE_EXTENSIONS)})"
             f" UNION ALL SELECT body FROM messages WHERE thread_id IN ({','.join('?' * len(threads))})"
-            f" AND ({_names_an_image('body')})"
+            f" AND ({_names_an_image('body', _IMAGE_EXTENSIONS)})"
             f" UNION ALL SELECT body FROM message_archive WHERE thread_id IN ({','.join('?' * len(named))})"
-            f" AND ({_names_an_image('body')})",
+            f" AND ({_names_an_image('body', _IMAGE_EXTENSIONS)})",
             named + threads + named,
         )
         return await asyncio.to_thread(image_names_in, [str(row["text"]) for row in rows])
@@ -3938,27 +3956,37 @@ class Store:
             log.warning("screenshot_files_not_removed", error=error.message, **error.context)
 
     async def _named_images(self, candidates: set[str]) -> set[str]:
-        """Those of the screenshot files ``candidates`` that a stored message, one kept aside, or an event names. The
-        messages and the ones kept aside are read each in one question, as their rows have no key that only grows (a
-        compaction between two parts could give a new row the number of one read already); the events, the bulk, in
-        parts of ``_ROWS_PER_READ`` by their growing id. The write lock is held for one question only, so that a read
-        does not see the half of another writer's transaction (as :meth:`load_messages`) and other writers go on
-        between the parts; the names are found off the event loop (:func:`image_names_in`)."""
+        """Those of the screenshot files ``candidates`` that a stored message, one kept aside, or an event names. Only
+        the texts that hold an extension the candidates have are read out of the database (item 4428): a text that names
+        one holds its extension. The messages and the ones kept aside are read each in one question, as their rows have
+        no key that only grows (a compaction between two parts could give a new row the number of one read already); the
+        events, the bulk, in parts of ``_ROWS_PER_READ`` by their growing id, counted before the texts are told apart,
+        so that no part is longer for few matches. The write lock is held for one question only, so that a read does not
+        see the half of another writer's transaction (as :meth:`load_messages`) and other writers go on between the
+        parts; the names are found off the event loop (:func:`image_names_in`)."""
+        extensions: list[str] = [
+            extension for extension in _IMAGE_EXTENSIONS if any(name.endswith(f".{extension}") for name in candidates)
+        ]
         named: set[str] = set()
         for table in ("messages", "message_archive"):
             async with self._write_lock:
-                rows: list[aiosqlite.Row] = await self._all(f"SELECT body AS text FROM {table}", ())
+                rows: list[aiosqlite.Row] = await self._all(
+                    f"SELECT body AS text FROM {table} WHERE {_names_an_image('body', extensions)}", ()
+                )
             named |= candidates & await asyncio.to_thread(image_names_in, [str(row["text"]) for row in rows])
         last: int = 0
         while True:
             async with self._write_lock:
                 rows = await self._all(
-                    "SELECT id, data AS text FROM events WHERE id > ? ORDER BY id LIMIT ?", (last, _ROWS_PER_READ)
+                    f"SELECT id, CASE WHEN {_names_an_image('data', extensions)} THEN data END AS text FROM events"
+                    " WHERE id > ? ORDER BY id LIMIT ?",
+                    (last, _ROWS_PER_READ),
                 )
             if not rows:
                 return named
             last = int(rows[-1]["id"])
-            named |= candidates & await asyncio.to_thread(image_names_in, [str(row["text"]) for row in rows])
+            texts: list[str] = [str(row["text"]) for row in rows if row["text"] is not None]
+            named |= candidates & await asyncio.to_thread(image_names_in, texts)
 
     async def _return_free_pages(self) -> None:
         """Hand the pages that a delete freed back to the disk, ``_VACUUM_PAGES`` at a time with the write lock let go
@@ -7448,6 +7476,15 @@ class Store:
             "SELECT * FROM saved_output_revisions WHERE output_id = ? ORDER BY revision DESC", (output_id,)
         )
         return [_saved_revision(row) for row in rows]
+
+    async def pinned_page_ids(self) -> frozenset[str]:
+        """The page of every revision of the pinned saved outputs; a file's is ``asset_`` and its gallery item's id."""
+        rows = await self._all(
+            "SELECT r.page_id FROM saved_outputs AS o JOIN saved_output_revisions AS r ON r.output_id = o.id"
+            " WHERE o.pinned_at IS NOT NULL",
+            (),
+        )
+        return frozenset(str(row["page_id"]) for row in rows)
 
     async def saved_asset(self, output_id: str) -> GalleryAsset:
         row: aiosqlite.Row | None = await self._one(

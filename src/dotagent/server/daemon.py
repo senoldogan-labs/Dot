@@ -25,6 +25,7 @@ from dotagent.agent.manager import RunManager
 from dotagent.agent.reactions import Reactions
 from dotagent.awake import keep_awake_while_working
 from dotagent.browser import kept
+from dotagent.browser.ready_copy import keep_copy_ready
 from dotagent.channels.service import Channels
 from dotagent.config import ApnsConfig, AppConfig
 from dotagent.core.errors import ConfigError, DotError, ProviderError, RunConflict
@@ -612,9 +613,15 @@ def _log_mcp_rest_end(task: asyncio.Task[None]) -> None:
     log.error("mcp_rest_ended", error=repr(task.exception()))
 
 
+def _log_browser_copy_end(task: asyncio.Task[None]) -> None:
+    if task.cancelled() or task.exception() is None:
+        return
+    log.error("browser_copy_watch_ended", error=repr(task.exception()))
+
+
 def _start_state_watches(cleanup: AsyncExitStack, runtime: Runtime, manager: RunManager, config: AppConfig) -> None:
-    """Watch external dotx commands, chat revisions, the memory Dot takes, its unused servers, backups, and free disk
-    space."""
+    """Watch external dotx commands, chat revisions, the memory Dot takes, its unused servers, the Chrome its browser
+    is a copy of, backups, and free disk space."""
     watcher: asyncio.Task[None] = asyncio.create_task(manager.watch_commands(), name="dead-commands")
     _keep_task(cleanup, watcher, _log_watch_end)
     relay: asyncio.Task[None] = asyncio.create_task(manager.relay_elsewhere(), name="relay")
@@ -628,6 +635,8 @@ def _start_state_watches(cleanup: AsyncExitStack, runtime: Runtime, manager: Run
     _keep_task(cleanup, footprint, _log_memory_watch_end)
     resting: asyncio.Task[None] = asyncio.create_task(rest_unused(runtime.mcp, manager.active_run_ids), name="mcp-rest")
     _keep_task(cleanup, resting, _log_mcp_rest_end)
+    copying: asyncio.Task[None] = asyncio.create_task(keep_copy_ready(runtime.browsers.main), name="browser-copy")
+    _keep_task(cleanup, copying, _log_browser_copy_end)
     if config.store.backup_every_hours > 0:
         backups: asyncio.Task[None] = asyncio.create_task(keep_backups(config.store, db_path()), name="backups")
         _keep_task(cleanup, backups, _log_backups_end)

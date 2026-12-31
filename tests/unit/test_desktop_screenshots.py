@@ -64,7 +64,7 @@ def test_a_screenshot_reads_the_bundle_id_of_the_windows_it_blacks_out(monkeypat
     monkeypatch.setattr(
         capture, "capture_native", lambda area, timeout_s: Image.new("RGB", (100, 100), (255, 255, 255))
     )
-    monkeypatch.setattr(apps, "bundle_ids", lambda: {7: "com.apple.passwords"})
+    monkeypatch.setattr(apps, "window_bundle_ids", lambda windows: {7: "com.apple.passwords"})
     windows: tuple[WindowInfo, ...] = (_window(7, "Passwörter"), _window(8, "Notes"))
     monkeypatch.setattr(screen, "windows_on_screen", lambda: windows)
     picture, redacted = shots._picture_of(load_default_config().desktop, Rect(0, 0, 100, 100), windows)
@@ -102,7 +102,7 @@ def test_a_screenshot_leaves_out_dots_window_while_the_eye_shows_a_secret_and_sa
     monkeypatch.setattr(
         capture, "capture_native", lambda area, timeout_s: Image.new("RGB", (100, 100), (255, 255, 255))
     )
-    monkeypatch.setattr(apps, "bundle_ids", lambda: {1: "dev.dot.desktop"})
+    monkeypatch.setattr(apps, "window_bundle_ids", lambda windows: {1: "dev.dot.desktop"})
     monkeypatch.setattr(shown, "_until", 0.0)
     windows: tuple[WindowInfo, ...] = (_titled(1, "Dot", "Dot"),)
     monkeypatch.setattr(screen, "windows_on_screen", lambda: windows)
@@ -236,7 +236,7 @@ def _window_mac(
     monkeypatch.setattr(perms, "require_screen_recording", lambda: None)
     monkeypatch.setattr(screen, "main_display", lambda: _LAPTOP)
     monkeypatch.setattr(screen, "windows_on_screen", lambda: windows)
-    monkeypatch.setattr(apps, "bundle_ids", lambda: bundles)
+    monkeypatch.setattr(apps, "window_bundle_ids", lambda windows: bundles)
     # The window at the display's own density: two pixels a point.
     monkeypatch.setattr(
         capture,

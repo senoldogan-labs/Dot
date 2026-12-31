@@ -3154,7 +3154,7 @@ class BrowserSession:
                 return
 
     def _take_initial_page(self) -> Page | None:
-        """The blank tab Chrome starts with, once, so a new thread does not leave it behind."""
+        """The blank tab Chrome starts with, once, so that what is opened first does not leave it behind."""
         while self._initial_pages:
             page: Page = self._initial_pages.pop(0)
             if not page.is_closed() and page.url in _BLANK_URLS:
@@ -4414,9 +4414,11 @@ class BrowserSession:
         return await self._dressed(await self._background_tab(context))
 
     async def _scratch_page(self, context: BrowserContext) -> Page:
-        """A new tab for a quiet read, always in the background: the tab the user works in, and the application in
-        front, keep the front. It is Dot's and no tab: a dialog of its page is answered (item 3993)."""
-        page: Page = await self._dressed(await self._background_tab(context))
+        """The tab of a quiet read: the blank one Chrome started with while no chat has taken it, which would stand in
+        the window until Chrome is closed (item 4446), else a new one in the background: the tab the user works in, and
+        the application in front, keep the front. It is Dot's and no tab: a dialog of its page is answered (item
+        3993)."""
+        page: Page = self._take_initial_page() or await self._dressed(await self._background_tab(context))
         early: EarlyEvents | None = self._early.get(page)
         if early is not None:
             await early.answer()
