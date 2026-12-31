@@ -685,7 +685,9 @@ asks has already passed Dot's own rules: you said yes to it, or the run's mode l
 all confirmations (a yes/no whose name says yes, such as `confirm`, or a choice with exactly one option that says yes,
 such as `send` of send/cancel); an optional field that is not one is left empty. The yes is for this one call: of
 several options that say yes Dot gives the one that says once and nothing else beside its yes, or else the one that
-says yes and nothing more (Gmail's server asks for `ALLOW_ONCE`, `ALLOW_TOOL_ALWAYS` or `DENY_ONCE`, item 4463). Dot
+says yes and nothing more (Gmail's server asks for `ALLOW_ONCE`, `ALLOW_TOOL_ALWAYS` or `DENY_ONCE`, item 4463). A
+payment is yours in every mode, and a server may name the price only here: Dot declines any question that names an amount
+of money, its own invoice's or one from the words of the call too, and the run tells you what was asked (item 4465). Dot
 declines everything else and never makes up a value: a field you would type (a name, an amount), a choice with no plain
 yes, an address the server wants you to open (a sign-in or a payment page), a request during a call Dot takes as
 read-only, one that comes while no call of Dot's is out to that server, and one that comes while several are and none of

@@ -601,12 +601,16 @@ Both modes share what follows.
   Connect's own sign-in page holds its form in a frame of `idmsa.apple.com`) gets nothing either, and the refusal
   names the frame's host and has the run tell you so in one line, rather than try the fill another way (item 1342);
   never a password or a code in your own Chrome
-  (`attach`: that Chrome's requests are not held, so nothing would keep a value out of an address), and not in a chat in
-  which a script (`browser_eval`) ran in a tab that is still open: there the fill first closes every tab of the chat and
-  opens the page again in a new tab, with no history, and asks the run to fill again with that page's refs (item 697;
-  outside `yolo` you are asked for each of the two calls, the first of which fills nothing); once it filled one, no
-  script runs in the chat's tabs while that tab is open, a new one beside it neither; the refusal names the tab by its
-  number, to close with `browser_close_tab` and its `index` (item 1100). [Safety](safety.md#safety) has the whole of it. Outside `yolo`
+  (`attach`: that Chrome's requests are not held, so nothing would keep a value out of an address), and not into a page
+  a script of the run (`browser_eval`) could copy it from: one of an origin it ran on, or in a window with a tie to
+  another once one ran in the chat (item 4459). There the call says what would be loaded again, with nothing closed and
+  nobody asked, and `reopen` in a second call closes the chat's tabs and opens the page in a new tab, with no history,
+  for the run to fill with that page's refs (item 697; outside `yolo` you are asked for that call, whose card says so,
+  and for the fill). A script on another site changes nothing: a bank's sign-in page, whose address may work once, is
+  filled as it stands. Once a login went in, no script runs in that tab, nor in the chat on the origin it shows, until
+  Dot opens an address there with `browser_open`, as the refusal says; scripts run in tabs on other sites meanwhile. The
+  address opens in that same tab, so that a site which allows one tab keeps its session, and the way back to the pages
+  before is gone. [Safety](safety.md#safety) has the whole of it. Outside `yolo`
   the run never reads such a field's value either: the page's lines show `[hidden]` and a screenshot covers the field
   (item 467). A `<select>` that takes a card's expiry (`autocomplete="cc-exp-month"` or `cc-exp-year`) is one of those
   fields (item 554). Cookie banners are declined (`decline_cookie_banners`; a click on a banner that goes away under it
@@ -794,8 +798,9 @@ Both modes share what follows.
   picture shows. Settings › Access › Browser switches it. While you hold the Mac from the phone, taking a run over from the
   screen is refused with "Desktop input paused" (item 3544), for the phone that holds it too. Taking a run over, on the Mac or from the screen, first gives you a
   page no script of the run is in, when one (`browser_eval`) ran in the chat's tabs: it could have left a listener that
-  copies what you type, so the chat's other tabs close and the current page is opened again from its address (a form
-  it was the answer of is not sent again), and the run's next view says so (item 554).
+  copies what you type, so the chat's other tabs close and a page such a script gets into is opened again from its
+  address (a form it was the answer of is not sent again), and the run's next view says so (item 554). A page none gets
+  into, as a bank's sign-in after a script on another site, stays as it is (item 4459).
 - `headless = true` hides the window. Starting Chrome and loading the first page took about 2 seconds with it on an
   Apple-silicon Mac; later calls take well under a second. When Chrome crashes or the connection to it is lost, the
   next call starts it again.

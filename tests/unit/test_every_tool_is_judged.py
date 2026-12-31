@@ -245,6 +245,9 @@ class _Browser:
     def current_url(self, thread_id: str) -> str:
         return self._page.url
 
+    def before_login(self, thread_id: str, fills_on: object) -> None:
+        return None  # no script ran in the chat's tabs
+
     def held_back(self, thread_id: str, text: str) -> str:
         return text
 

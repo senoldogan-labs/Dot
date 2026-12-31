@@ -5,15 +5,26 @@ import contextlib
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple, Self
 from urllib.parse import urlsplit
 
-from playwright.async_api import CDPSession, Cookie, ElementHandle, Frame, JSHandle, Locator, Page, Request, Response
+from playwright.async_api import (
+    CDPSession,
+    Cookie,
+    ElementHandle,
+    Frame,
+    JSHandle,
+    Locator,
+    Page,
+    Request,
+    Response,
+    Route,
+)
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from dotagent.browser import pointer
 from dotagent.browser.safety import element_in, key_enters_text, secret_kind, secret_selector
@@ -46,6 +57,7 @@ from dotagent.core.outcomes import OutcomeCheck, judge_added, judge_chosen, judg
 from dotagent.core.text import truncate_middle
 from dotagent.policy.elements import Element, names_card_field, names_card_secret
 from dotagent.safari.card_fields import CARD_FIELD_PATTERNS
+from dotagent.vault.hosts import SameOrigin
 
 _log = get_logger("dotagent.browser.driver")
 
@@ -1012,9 +1024,102 @@ def document_of(frame: Frame) -> str | None:
     return None
 
 
+@contextlib.asynccontextmanager
+async def _session_of(page: Page) -> AsyncIterator[CDPSession]:
+    """A DevTools session with the tab of ``page``, for a question or two. Letting it go waits for a navigation under
+    way, so that is bounded, as :func:`go_back` has it."""
+    cdp: CDPSession = await page.context.new_cdp_session(page)
+    try:
+        yield cdp
+    finally:
+        with contextlib.suppress(PlaywrightError, TimeoutError):
+            async with asyncio.timeout(_BACK_DETACH_S):
+                await cdp.detach()
+
+
+async def forget_history(page: Page) -> None:
+    """Have the tab forget each place of its history but the one it is at (item 4459): nothing goes back to them, and no
+    page reads what an earlier one of its origin left there (``navigation.entries()`` gives the address and the state of
+    each)."""
+    try:
+        async with asyncio.timeout(_ELEMENT_TIMEOUT_S), _session_of(page) as cdp:
+            await cdp.send("Page.resetNavigationHistory")
+    except (PlaywrightError, TimeoutError) as error:
+        raise BrowserError(
+            "the tab's history could not be emptied; wait, then try again",
+            {"url": page.url, "error": type(error).__name__},
+        ) from error
+
+
+# What a document reads of the tab's session storage, by each entry's number: a plain read of it leaves out one that is
+# named as something of the storage's own is (``key``, ``length``). A document of no origin has none.
+_STORED: str = """self.origin === 'null' ? [] : Array.from({ length: sessionStorage.length },
+  (_, n) => [sessionStorage.key(n), sessionStorage.getItem(sessionStorage.key(n))])"""
+_LOOK_TITLE: str = "Dot looks"
+
+
+async def stored_for(page: Page, origin: SameOrigin) -> JsonValue:
+    """What the tab of ``page`` keeps in its session storage for ``origin`` (item 4459), read in an empty page that Dot
+    answers itself there, so that the site is not asked and no script of it takes a copy out first. ``None`` when
+    another page came in its place, or none."""
+
+    def asked(url: str) -> bool:
+        return origin(url)
+
+    async def answer(route: Route) -> None:
+        await route.fulfill(status=200, content_type="text/html", body=f"<!doctype html><title>{_LOOK_TITLE}</title>")
+
+    try:
+        async with asyncio.timeout(_ELEMENT_TIMEOUT_S), _session_of(page) as cdp:
+            await page.route(asked, answer)
+            # A worker that the site registered in the sign-in window would answer in Dot's place.
+            await cdp.send("Network.enable")
+            await cdp.send("Network.setBypassServiceWorker", {"bypass": True})
+            await page.goto(origin.address, wait_until="domcontentloaded")
+            at, title, entries = await page.evaluate(f"() => [self.origin, document.title, {_STORED}]")
+            return entries if title == _LOOK_TITLE and origin(at) else None
+    except (PlaywrightError, TimeoutError) as error:
+        _log.warning("browser_storage_untold", url=origin.address, error=truncate_middle(str(error), _ERROR_CHARS))
+        return None
+    finally:
+        with contextlib.suppress(PlaywrightError):
+            await page.unroute(asked, answer)
+
+
+async def _tells(frame: Frame, script: str, given: str | None) -> JsonValue:
+    """What ``script`` gives of the tab in the document of ``frame``. Raises when it does not say."""
+    try:
+        async with asyncio.timeout(_ELEMENT_TIMEOUT_S):
+            said: object = await frame.evaluate(script, given)
+    except (PlaywrightError, TimeoutError) as error:
+        raise BrowserError(
+            "the page did not say what the tab keeps; wait, then try again",
+            {"url": frame.url, "error": type(error).__name__},
+        ) from error
+    told: JsonValue = json.loads(json.dumps(said, default=str))
+    return told
+
+
+async def stored_in(frame: Frame) -> JsonValue:
+    """What the document of ``frame`` reads of the tab's session storage."""
+    return await _tells(frame, f"() => {_STORED}", None)
+
+
+async def window_name(page: Page) -> str:
+    """The name of the window of ``page``, none when it does not say."""
+    with contextlib.suppress(BrowserError):
+        return str(await _tells(page.main_frame, "() => window.name", None))
+    return ""
+
+
+async def unname_window(page: Page, before: str) -> None:
+    """Empty the name of the window of ``page``, a blank one, unless it is the one it had ``before``."""
+    await _tells(page.main_frame, "(before) => { if (window.name !== before) window.name = ''; }", before)
+
+
 async def remark_held(page: Page, held: Collection[HeldValue]) -> None:
     """Mark again every field that holds a value Dot filled into the tab, in each document of the origin the value was
-    filled into (item 621): the page and its frames, a frame of another origin never looked into. A tab that goes back
+    typed into (item 621): the page and its frames, a frame of another origin never looked into. A tab that goes back
     or forward is in a new document, whose fields Chrome, or the page's own script, may fill with the value again,
     without Dot's mark: a field that holds one of the values (their letters and digits alone compared, none shorter
     than :data:`_HELD_FROM_CHARS`) is marked as it was filled, so that every view hides its value and every screenshot
@@ -1024,7 +1129,13 @@ async def remark_held(page: Page, held: Collection[HeldValue]) -> None:
     that moves between the reading and the script is one Dot has not looked at). A frame that does not answer in time
     is left and the log says so; the view asks each of its fields about its mark all the same, and a field that cannot
     be asked counts as secret."""
-    work: list[Awaitable[None]] = []
+    await _any_field_holds(page, [one for one in held if one.typed], mark=True)
+
+
+async def _any_field_holds(page: Page, held: Collection[HeldValue], mark: bool) -> bool:
+    """Whether a field of ``page`` holds one of ``held``, in the documents each covers, or a frame did not say; with
+    ``mark`` each such field is marked."""
+    work: list[Awaitable[bool]] = []
     for frame in page.frames:
         if frame.is_detached():
             continue
@@ -1038,24 +1149,25 @@ async def remark_held(page: Page, held: Collection[HeldValue]) -> None:
             if len(core) >= _HELD_FROM_CHARS
         )
         if wanted:
-            work.append(_remark_frame(frame, expected, wanted))
-    await asyncio.gather(*work)
+            work.append(_remark_frame(frame, expected, wanted, mark))
+    return any(await asyncio.gather(*work))
 
 
-async def _remark_frame(frame: Frame, expected: str, wanted: frozenset[str]) -> None:
-    """:func:`remark_held` in one frame, which has :data:`_FIELD_PROBE_TIMEOUT_MS` twice over to answer. ``expected``
-    is the address the frame had when Dot read it: the script returns before it touches a field if the document is
-    another."""
+async def _remark_frame(frame: Frame, expected: str, wanted: frozenset[str], mark: bool = True) -> bool:
+    """:func:`_any_field_holds` in one frame, which has :data:`_FIELD_PROBE_TIMEOUT_MS` twice over to answer.
+    ``expected`` is the address the frame had when Dot read it: the script returns before it touches a field if the
+    document is another."""
     try:
         async with asyncio.timeout(2 * _FIELD_PROBE_TIMEOUT_MS / 1000):
             fields: JSHandle = await frame.evaluate_handle(_ALL_FIELDS_SCRIPT, expected)
             try:
                 if await fields.evaluate("(found) => found === null"):
                     _log.debug("browser_frame_moved", url=truncate_middle(expected, _ERROR_CHARS))
-                    return
+                    return True
                 found: list[int] = _holding(await fields.evaluate(_FIELD_VALUES_SCRIPT), wanted)
-                if found:
+                if found and mark:
                     await fields.evaluate(_REMARK_SCRIPT, found)
+                return bool(found)
             finally:
                 await fields.dispose()
     except (PlaywrightError, TimeoutError) as error:
@@ -1064,6 +1176,7 @@ async def _remark_frame(frame: Frame, expected: str, wanted: frozenset[str]) -> 
             url=truncate_middle(frame.url, _ERROR_CHARS),
             error=truncate_middle(str(error), _ERROR_CHARS),
         )
+        return True
 
 
 async def page_title(page: Page) -> str:
@@ -3099,6 +3212,7 @@ async def visible_text(page: Page, ref: str | None, timeout_ms: int) -> tuple[st
 _EVALUATE_PREFIXES: tuple[str, ...] = (
     "Page.evaluate_handle: ",
     "Frame.evaluate_handle: ",
+    "JSHandle.evaluate_handle: ",
     "JSHandle.evaluate: ",
 )
 _STACK_LINE: str = "    at "
@@ -3200,8 +3314,31 @@ async def _read_script_handle(held: JSHandle, deadline: float) -> tuple[bool, ob
     return cut, value
 
 
+async def _script_place(
+    page: Page, element: ElementHandle | None, timeout_s: float
+) -> tuple[JSHandle, SameOrigin | None]:
+    """The document a script is about to run in, the one of ``element`` when it is given one, as a handle of this
+    document and of no other, and its origin (item 4459): a page cannot change ``location``, and a blank document has
+    the origin of the one that made it, which ``self.origin`` alone tells. ``None`` for one of no origin."""
+    try:
+        async with asyncio.timeout(timeout_s):
+            here: JSHandle = element if element is not None else await page.evaluate_handle("undefined")
+            said: object = await here.evaluate("() => location.origin === 'null' ? self.origin : location.origin")
+    except (PlaywrightError, TimeoutError) as error:
+        raise BrowserError(
+            "the script was not run: the page did not answer, or went to another before the script began; look at the "
+            "page and call again",
+            {"url": page.url, "error": type(error).__name__},
+        ) from error
+    return here, SameOrigin.of(str(said))
+
+
 async def run_script(
-    page: Page, script: str, timeout_s: float, refs: Sequence[str], starting: Callable[[], None]
+    page: Page,
+    script: str,
+    timeout_s: float,
+    refs: Sequence[str],
+    let_in: Callable[[SameOrigin | None], Awaitable[None]],
 ) -> tuple[ScriptEnd, str, bool]:
     """Run ``script`` in the page's own JavaScript world (item 263) and wait at most ``timeout_s`` for its value:
     Playwright calls a function and evaluates anything else, and waits for a promise either gives. With ``refs`` (item
@@ -3211,10 +3348,12 @@ async def run_script(
     a value JSON cannot hold, a DOM node, comes as Playwright writes it) or the message it threw, and whether
     the value was cut at :data:`SCRIPT_VALUE_CHARS` and its margin, or its JSON is longer than both. A script still
     running when the wait ends goes on in the page. The elements are found before the wait starts: a wait that ends
-    while they are found would say a script runs that never began. ``starting`` is called once they are, right before
-    the script is given to the page, and what it raises keeps the script out."""
+    while they are found would say a script runs that never began. ``let_in`` is asked once they are, with the origin
+    the script runs in, and what it raises keeps the script out. The script runs in the document it was asked about or
+    not at all: the one a tab goes to meanwhile is another (item 4459)."""
     elements: tuple[Frame, list[ElementHandle]] | None = await _elements_of(page, refs) if refs else None
-    starting()
+    here, origin = await _script_place(page, None if elements is None else elements[1][0], timeout_s)
+    await let_in(origin)
     deadline: float = asyncio.get_running_loop().time() + timeout_s
     try:
         async with asyncio.timeout_at(deadline):
@@ -3228,7 +3367,7 @@ async def run_script(
                 )
                 held: JSHandle = await frame.evaluate_handle(called, handles)
             else:
-                held = await page.evaluate_handle(script)
+                held = await here.evaluate_handle(script)
         cut, value = await _read_script_handle(held, deadline)
     except TimeoutError:
         return "timeout", "", False
@@ -3283,6 +3422,12 @@ async def holds_secret_field(page: Page) -> bool:
     except (TimeoutError, PlaywrightError):
         return True
     return any(counts)
+
+
+async def shows_filled(page: Page, held: Collection[HeldValue]) -> bool:
+    """Whether a field of ``page`` holds one of ``held``, typed into an earlier page of the tab (item 4459). None is
+    marked. A page that does not say in time holds one."""
+    return await _any_field_holds(page, held, mark=False)
 
 
 def _applies_to(domain: str, host: str) -> bool:

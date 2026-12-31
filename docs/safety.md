@@ -1116,7 +1116,7 @@ checks hold for such a run, and neither asks you:
     them. The password is masked in what tools return. The username is no secret, as a saved login's is not: it is often
     your own address, so only the browser results of a chat it was typed in mask it.
     - `browser_fill_login` alone types them, on pages of exactly that scheme, host and port: no host under it, no
-      sign-in host beside it. No script runs beside them.
+      sign-in host beside it. No script of the run gets into the page that holds them.
     - **Your answer is the question, once.** In `ask` and `auto` the username and the password are each typed once
       without asking again, together or one page after the other, for the run that asked or the one the card starts.
       Another task at work in the chat asks. A rule of yours that asks or hands off there still does, and every later
@@ -1269,13 +1269,45 @@ checks hold for such a run, and neither asks you:
     is (the files a crawl writes, an MCP tool). The desktop tools are not wrapped: their screenshots show Dot's Chrome
     as the screen does, and they read Chrome's values of a plain field, a code there, or a password a page shows as
     plain text ("show password").
-  - No script runs in the chat's tabs while the tab they were filled into is open, whatever page it went on to:
-    going back can bring the filled page back whole. A page opened there (`browser_open`) opens in a new tab in its
-    place and the filled tab closes, as a run would close it itself: the sign-in holds, and scripts run again once
-    no other tab a login was filled into is open. An address the rules refuse leaves the filled tab as it was. Once a
-    script of the run ran in a tab of the chat, no tab of it gets a login until all of them are closed: the script
-    could have left a listener that copies what is typed, in its page, in a tab it opened, or in a page Chrome brings
-    back from its cache.
+  - **Where a script of the run may be** (item 4459). A script of the run (`browser_eval`) never runs in, nor gets into,
+    a page that may hold a login Dot typed or that one is typed into, and nothing else is closed to it. A script lives
+    in its document: once a tab has gone to another one, the listeners and timers left in the first are gone with it.
+    Chrome lets a document into others of its own origin alone, in the windows and frames it has a tie to.
+    - From the moment a login is typed into a tab, every page the tab goes on to by itself counts as one that may hold
+      it: the answer to the form, a page that shows it once, one that took it out of the tab's storage, the form Chrome
+      fills again as it goes back. So does every window with a tie to it, one such a page opens and one that was open
+      before, as a page hands what it has to any of them. No script runs there, nor in a tab of the chat that shows the
+      same origin. Everywhere else scripts run meanwhile.
+    - It ends as Dot opens an address in that tab (`browser_open`), which the refusal says: the same tab, as some sites
+      sign out one that closed. Nothing of the pages goes along. They end on a blank page, the tab forgets the way back
+      to them, and the window keeps the name it had before the login, or none.
+    - What the tab keeps for a site has to stay, as the session may hang on it. Dot looks there for a copy: in the
+      session storage of each origin that was given the value, the one it was typed into and those a page that had it
+      sent it to, in the address or the body of any request. It looks in empty pages it puts at these origins itself, so
+      that no script of the site takes the copy out first, and once more before the first script. Scripts stay off a
+      site in that tab while it keeps one there, or Dot cannot tell; in a new tab they run.
+    - Dot looks on no other origin, and marks a field for holding the value on the one it was typed into alone. A site
+      you sign in to with your bank gets the bank's answer, not the password: it could write words down and learn, by
+      which one Dot marks or by whether a script comes, which of them it is.
+    - Not found is a copy in a form that masking does not know (reversed, hexadecimal or encrypted, say), and one that a
+      page handed on where Dot cannot tell: by a message to a frame or a web socket, in a request it sent as it was left
+      or as its window had just opened, by a form or a link to another origin, one of the same site too, that keeps back
+      who sent it (`no-referrer`), as another page may have, to a window that opened as Dot was about to type, or to one
+      where Dot had opened an address already. What a site keeps outside the tab (its local storage, a cookie, its
+      server) a script there could always read.
+    - Two things are weaker than in a new tab. What the tab keeps for a site besides a copy, the key of a session say, a
+      script on that origin reads once Dot opened an address there. And a site the bank sends the tab back to can have
+      words of its own come along, as OpenID's `state` does: with the password among them it counts as given it, and
+      learns so by whether a script comes, for one `browser_open` and one `browser_eval` a list.
+    - A login goes into the page that is open when no script of the run ran on its origin, or on that of a frame of it
+      on the login's own sites, in a tab the chat still has. A window with a tie to another takes none once a script ran
+      in the chat: a script left in the other window gets into the pages it goes on to. Where a script could copy the
+      login, the call fills, closes and loads nothing: it says which page would be loaded again, since an address may
+      work only once, and leaves that to a second call (`reopen`), which closes the chat's tabs and opens the page in a
+      new one. What a script wrote into the site's lasting storage stays for every later page of the site, as it did: a
+      sign-in page that runs what it finds there is not held.
+    - No page of Dot's own Chrome registers a service worker, which would answer for the site's sign-in page: the method
+      is taken from every document before a script of it runs. One a site registered in the sign-in window stays.
   - A login is filled only on a page of one of its own websites, or a host under one, on the port the website names
     (its scheme's own when it names none), over https (plain http on this Mac alone). Each field must be in a
     document of those sites, by the address the browser knows for its frame, which no script of the frame changes,
@@ -1342,7 +1374,7 @@ checks hold for such a run, and neither asks you:
     `known_secrets` has no default for `filled`: each place that asks for the secrets Dot holds says whether it masks
     (it asks with the values filled) or refuses (it asks without them), and a test holds who asks which. The field the
     value went into is marked: a screenshot of the browser covers it, and its value shows as `[hidden]` in every view of
-    the page in every mode, `yolo` too. No script runs in the chat's tabs while the tab is open. A ref that names an
+    the page in every mode, `yolo` too. No script of the run gets into that page (item 4459, above). A ref that names an
     element inside the label of a field (the snapshot gives a div or a span in a label a ref of its own) names that
     field: Dot finds the label's input once, and every check, the form it makes send by POST, the mark and the fill are
     of it, so such a ref fills the input as the input's own does. The value is written from the field's own document into
@@ -1390,12 +1422,14 @@ checks hold for such a run, and neither asks you:
     rule that acts by what a secret is tells whoever can try addresses and watch which are refused, and a dictionary of
     passwords would give a weak one away in a dozen requests; and whoever can run a script of their own can try
     addresses: a page of another origin (in another chat, another tab, or a frame of the page itself), and the run
-    itself, whose `browser_eval` runs in a page of the very same origin in another chat, or in this chat once it closed
-    the tab it filled. That page is not the site's but the
+    itself, whose `browser_eval` runs in a page of the very same origin in another chat, or in this chat once Dot opened
+    an address in the tab. That page is not the site's but the
     run's, and the run was never given the password, so the page of the same origin is no longer taken for the site's.
-    In the tab the password was typed into no script of the run runs while it is open, so the guard holds it there
-    alone. The tab's own address is not a request a page sends but the run's: the address it opens,
-    the link it clicks, the form it types in and the page then sends are judged by the rules on addresses and by no
+    So the guard ends in the tab as Dot opens an address there (item 4459): neither a script of the run nor a page it
+    opened, whose window can send the tab from word to word, sees a refusal for the value. And a frame is held to the
+    value only when each page around it is of its own site, since a page that holds a frame can do the same with it. The
+    tab's own address is not a request a page sends but the run's: the address it opens, the link it clicks, the form it
+    types in and the page then sends are judged by the rules on addresses and by no
     value filled, since a run cannot carry a value it never saw, and a refusal by a value would tell it whether a guess
     is the password (the review found one in 22 calls from a list of 1,640 words). So a page whose script sends the tab
     to an address that holds the password, or a form of it that sends by GET what the run typed, is not stopped: the
@@ -1418,8 +1452,9 @@ checks hold for such a run, and neither asks you:
     one that was filled. The mask keeps the digits out of what Dot stores, logs and sends on by chance, and not from a
     run that looks for them.
   - **The rule, and where Dot keeps to it.** A check that decides by a password a login filled is an oracle wherever
-    the run can act and watch. So Dot decides by that value in the documents of the tab it was typed into alone, where
-    no script of the run runs (the guard of requests, and the marking of a field again), and nowhere else: your rules,
+    the run can act and watch. So Dot decides by that value in the tab it was typed into alone, and there on the origins
+    that were given it: the guard of requests, until Dot opens an address in the tab; the marking of a field again and
+    the look for a copy the tab keeps, until a script of the run is let onto such an origin. And nowhere else: your rules,
     the size of a note, the refusal of a note, a line of the owner section or an exported agent, and
     the check of a run that read outside content judge the text as it was written or look for the keys Dot holds, and
     never for a password a login filled (roadmap 621 lists every place). The keys Dot holds, those of your `.env` and
@@ -1428,8 +1463,9 @@ checks hold for such a run, and neither asks you:
     often a site is acted on (the pace of public posts and the caps of a payment) counts by the site's name as the
     step shows it, a name that holds the password included, which needs a site of that name and as many posts as
     guesses. Not held: a site whose own scripts share what its tabs hold (a `BroadcastChannel`, the `storage` event)
-    and have the filled tab fetch an address built from it would let a script of the run in another tab of that site
-    steer the filled tab's requests and read back what came of them; it needs the site to do both, and was not seen.
+    and have the filled tab fetch an address built from it would let a script of a run in another chat's tab of that
+    site steer the filled tab's requests and read back what came of them; it needs the site to do both, and was not
+    seen.
   - **The eye and the screen.** While Dot Pair shows a saved secret, and for thirty seconds after, Dot leaves its own
     windows (Dot Pair's) out of a screenshot of the Mac that a run takes (`desktop_screenshot`), as a password manager's windows always are, and refuses to read
     them: `desktop_snapshot`, `desktop_read` and the view that follows a step or an opening are refused for an
@@ -1487,9 +1523,11 @@ checks hold for such a run, and neither asks you:
   typed from the screen that shows the page (item 470), it goes to the page and nowhere else: the daemon keeps how many
   clicks and scrolls there were and whether anything was typed, and a failure of the page is told without what you
   typed. A script of the run (`browser_eval`) could have left a listener in the page, or in a tab it opened, that copies
-  what you type there, so taking over a chat in which one ran closes the chat's other tabs and opens the page again from
-  its address first, a new document with no script of the run in it (item 554); a form the page was the answer of is not
-  sent again, and the run is told in its next view.
+  what you type there, so taking over a chat in which one ran closes the chat's other tabs, and a page such a script may
+  have got into is opened again from its address first, a new document with no script of the run in it (item 554); a form
+  the page was the answer of is not sent again. A page of an origin none ran on, in a tab with no tie to another window,
+  stays as it is, with what stands in it (item 4459): the address of a sign-in may work once. The run is told in its
+  next view.
   You act there, not Dot: nothing passes the policy,
   and in Dot's own Chrome the URL rules judge where your taps lead as they judge a run's; in your own Chrome (`attach`)
   they do not, as for a run's clicks. In `yolo` nothing is masked (item 443): the run reads all it is shown. A page

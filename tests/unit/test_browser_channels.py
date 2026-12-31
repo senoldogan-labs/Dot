@@ -107,6 +107,9 @@ class _Context:
     async def route(self, *_args: object, **_kwargs: object) -> None:
         return None
 
+    async def add_init_script(self, _script: str) -> None:
+        return None
+
     def set_default_timeout(self, _ms: float) -> None:
         return None
 

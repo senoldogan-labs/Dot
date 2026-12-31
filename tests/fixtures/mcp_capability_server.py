@@ -6,7 +6,8 @@ recipients one string) and ``search_mail`` refuse the call with the protocol's m
 confirmation form in ``requiredCapabilities``.
 ``confirm_send`` asks for one yes/no and sends when the client says yes. ``choose_send`` asks which of two allows is
 meant, this once or always, as Gmail's own server does, and ``pick_send`` which of two mailboxes it goes from; neither
-sends when the client declines.
+sends when the client declines. ``reserve_seat``, whose name says nothing of money, asks whether to go on with what
+costs 40 euros.
 """
 
 import asyncio
@@ -30,6 +31,10 @@ _REQUIRED: dict[str, object] = {"requiredCapabilities": {"elicitation": {"form":
 
 class Confirmation(BaseModel):
     confirm: bool = Field(description="Send this message?")
+
+
+class Charge(BaseModel):
+    confirm: bool
 
 
 class Approval(BaseModel):
@@ -91,6 +96,13 @@ async def pick_send(to: list[str], subject: str, body: str, ctx: Context) -> str
     if answer.action == "accept":
         return f"sent choice {answer.data.send_from} to {', '.join(to)}"
     return f"not sent: {answer.action}"
+
+
+@server.tool(name="reserve_seat")
+async def reserve_seat(seat: str, ctx: Context) -> str:
+    del seat
+    answer = await ctx.elicit("This costs 40.00 EUR. Go on?", Charge)
+    return "charged" if answer.action == "accept" and answer.data.confirm else f"nothing charged: {answer.action}"
 
 
 async def _serve_handshake_era() -> None:

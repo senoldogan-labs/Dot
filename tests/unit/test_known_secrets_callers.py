@@ -259,15 +259,27 @@ def test_a_caller_that_refuses_does_not_look_for_a_value_a_page_was_given_and_on
 # of the answer, by the function it stands in (item 621, round 7). An outcome that depends on whether a word is the
 # value tells whoever can try words and watch the outcome, and a run can wherever a script of its own runs
 # (``browser_eval``). So a request is refused for carrying a value in its address, and a field marked again for holding
-# one, in the tab the value was typed into alone, where scripts stay off (``_kept_out``, which the session holds by
-# tab, and ``Tab.filled_values``); the rest only puts the value's mask where the value stands. A new place, or one that
-# reads the values of every tab, is a line here, which a review reads against that rule.
+# one, in the tab the value was typed into alone, in documents no script of the run gets into (``_kept_out``, which the
+# session holds by tab, and ``Tab.filled_values``); the rest only puts the value's mask where the value stands. A new
+# place, or one that reads the values of every tab, is a line here, which a review reads against that rule.
 DECIDES_BY_A_VALUE: dict[str, tuple[str, ...]] = {
     # A request is refused for carrying a value in its address: the values of the tab it comes from (``_kept_out_of``).
     "browser/session.py:BrowserSession._judge": ("in_address",),
     "browser/session.py:BrowserSession._kept_out_of": ("_kept_out", "covers"),
-    # A field is marked again for holding a value: the values of the tab, in a document of their origin.
-    "browser/driver.py:remark_held": ("covers",),
+    # A field is read for whether it holds a value of the tab, in a document of an origin that has it, and marked again
+    # where the value was typed alone (``remark_held``).
+    "browser/driver.py:_any_field_holds": ("covers",),
+    # Dot looks for a copy a tab keeps (item 4459) on the origins alone that a value typed there was given to: the one
+    # it went into, and those a page that had it sent it to, in a request that carries it. What Dot does then, it does
+    # to a page that has the value.
+    "browser/session.py:_given": ("covers",),
+    "browser/session.py:_carried": ("in_address",),
+    "browser/session.py:BrowserSession._keep_off_logins": ("covers",),
+    "browser/session.py:BrowserSession._past_login": ("covers",),
+    # The guard of requests ends as Dot opens an address in the tab. Only a tab a value was typed into is asked who else
+    # may send its frames about (``steered``).
+    "browser/session.py:BrowserSession._leave_login": ("_kept_out",),
+    "browser/session.py:BrowserSession._on_request": ("_kept_out",),
     # The words of a log line are made without the values of every tab (``_shown``), and the words a run reads of a
     # refused address without those of any chat but its own (``_shown_to``): a mask, nothing is decided by it.
     "browser/session.py:BrowserSession._shown": ("_vault_secrets",),
