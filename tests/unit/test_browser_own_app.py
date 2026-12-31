@@ -7,14 +7,16 @@ import contextlib
 import plistlib
 import sqlite3
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
-from dotagent.browser import carry, channels, own_app
+from dotagent.browser import carry, channels, own_app, ready_copy
 from dotagent.browser import session as browser_session
 from dotagent.browser.kept import kept_copy
 from dotagent.browser.login import chrome_arguments
@@ -23,6 +25,7 @@ from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.config import load_default_config
 from dotagent.core.errors import BrowserError
 from dotagent.core.types import JsonObject
+from dotagent.server import daemon
 
 
 def _install(applications: Path, name: str, version: str) -> Path:
@@ -38,6 +41,7 @@ def applications(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A folder of apps, and a home of Dot's beside it; a system other than the Mac's copies instead of cloning. An app
     of the test's is signed as long as its program does not say that it was changed."""
     monkeypatch.setenv("DOT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DOT_BROWSER_APP_DIR", str(tmp_path / "home" / "browser-app"))
     monkeypatch.setattr(channels, "APPLICATIONS", tmp_path / "Applications")
     monkeypatch.setattr(
         own_app, "signed_by_google", lambda app: "changed" not in own_app.app_program(app).read_text(encoding="utf-8")
@@ -115,6 +119,137 @@ def test_the_copy_of_an_older_version_goes_when_chrome_was_updated(applications:
 
     assert _copies(tmp_path / "home") == ["161.0.1.1/Google Chrome Beta.app", "161.0.1.1/Google Chrome.app"]
     assert not (tmp_path / "home" / "browser-app" / "159.0.1.1").exists()
+
+
+def test_a_copy_leaves_out_what_chrome_kept_of_the_version_before(applications: Path) -> None:
+    """Item 4447: macOS read the last version's framework through too, as large as the one in use."""
+    installed: Path = _install(applications, "Google Chrome", "159.0.1.1")
+    inside: Path = Path("Contents", "Frameworks", "Google Chrome Framework.framework", "Versions")
+    for version in ("158.0.9.9", "159.0.1.1"):
+        (installed / inside / version).mkdir(parents=True)
+    (installed / inside / "Current").symlink_to("159.0.1.1")
+    (installed / inside / ".DS_Store").write_text("a mark of the Finder's", encoding="utf-8")
+
+    copy: Path = own_app.own_app("chrome")
+
+    assert sorted(entry.name for entry in (copy / inside).iterdir()) == [".DS_Store", "159.0.1.1", "Current"]
+    assert (installed / inside / "158.0.9.9").is_dir(), "the owner's Chrome is not touched"
+
+
+def test_throwaway_homes_run_from_one_copy_and_the_owners_dot_from_its_own(
+    applications: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4447: each test, eval and review made a copy in its throwaway home, and macOS read every one through, with a
+    window that counts to 100 over the owner's work: 19 times in one evening."""
+    monkeypatch.delenv("DOT_BROWSER_APP_DIR")
+    monkeypatch.setenv("HOME", str(tmp_path / "user"))
+    _install(applications, "Google Chrome", "159.0.1.1")
+    shared: set[Path] = set()
+    for home in ("one", "two"):
+        monkeypatch.setenv("DOT_HOME", str(tmp_path / home))
+        shared.add(own_app.own_app("chrome"))
+    assert len(shared) == 1
+
+    monkeypatch.delenv("DOT_HOME")
+    owners: Path = tmp_path / "user" / "Library" / "Application Support" / "Dot" / "browser-app"
+    assert own_app.own_app("chrome") == owners / "159.0.1.1" / "Google Chrome.app"
+
+
+def _writes_down_its_starts(program: Path, started: Path) -> None:
+    program.write_text(f'#!/bin/sh\necho "$0" "$@" >> "{started}"\n', encoding="utf-8")
+    program.chmod(0o755)
+
+
+def _browser(folder: Path) -> BrowserSession:
+    """Dot's own browser, which nothing has opened yet."""
+    settings = load_default_config()
+    config = settings.browser.model_copy(update={"channel": "chrome", "mode": "own"})
+    return BrowserSession(config, settings.server, profile_dir("default"), folder, no_runs_at_work)
+
+
+@contextlib.asynccontextmanager
+async def _kept_ready(browser: BrowserSession, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[asyncio.Semaphore]:
+    """The daemon's job at work on ``browser``, look after look; each look that is over is one release."""
+    looks: asyncio.Semaphore = asyncio.Semaphore(0)
+
+    async def next_look(_seconds: float) -> None:
+        looks.release()
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(ready_copy, "asyncio", SimpleNamespace(sleep=next_look, to_thread=asyncio.to_thread))
+    job: asyncio.Task[None] = asyncio.create_task(ready_copy.keep_copy_ready(browser))
+    try:
+        await looks.acquire()  # the wait before the first look
+        yield looks
+    finally:
+        job.cancel()
+
+
+async def test_the_copy_of_an_updated_chrome_draws_once_before_it_is_needed(
+    applications: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4447: the first start after an update of Chrome drew nothing for 16 to 20 s, while macOS read the new copy
+    through. It is read ahead for a browser nothing opened yet too, and on a profile that is not the owner's."""
+    started: Path = tmp_path / "started.txt"
+    _writes_down_its_starts(own_app.app_program(_install(applications, "Google Chrome", "159.0.1.1")), started)
+
+    async with _kept_ready(_browser(tmp_path), monkeypatch) as looks, asyncio.timeout(20):
+        for _ in range(3):
+            await looks.acquire()
+
+    (start,) = (await asyncio.to_thread(started.read_text, encoding="utf-8")).splitlines()
+    assert start.startswith(str(own_app.app_program(own_app.own_app("chrome"))))
+    assert "--headless=new" in start and "--use-mock-keychain" in start
+    assert str(profile_dir("default")) not in start
+
+
+async def test_the_daemon_has_the_copy_kept_ready_from_its_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first version of item 4447 began with the first use of the browser: a Dot that had not used it since it
+    started readied nothing."""
+    kept: AsyncMock = AsyncMock()
+    monkeypatch.setattr(daemon, "keep_copy_ready", kept)
+    for other in ("watch_revisions", "watch_memory", "rest_unused"):
+        monkeypatch.setattr(daemon, other, AsyncMock())
+    config = load_default_config()
+    store = config.store.model_copy(update={"backup_every_hours": 0, "min_free_gb": 0})
+    runtime = SimpleNamespace(store=None, bus=None, mcp=None, browsers=SimpleNamespace(main="the browser"))
+    manager = SimpleNamespace(watch_commands=AsyncMock(), relay_elsewhere=AsyncMock(), active_run_ids=tuple)
+    async with contextlib.AsyncExitStack() as cleanup:
+        daemon._start_state_watches(
+            cleanup, cast(Any, runtime), cast(Any, manager), config.model_copy(update={"store": store})
+        )
+        await asyncio.sleep(0)
+    kept.assert_awaited_once_with("the browser")
+
+
+async def test_a_copy_that_cannot_be_made_ahead_is_tried_once(
+    applications: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk would otherwise have Chrome copied and refused every minute (item 4447)."""
+    _install(applications, "Google Chrome", "159.0.1.1")
+    tries: Path = tmp_path / "tries.txt"
+    monkeypatch.setattr(own_app, "_CLONE", ("/bin/sh", "-c", f"echo tried >> '{tries}'; exit 1"))
+
+    async with _kept_ready(_browser(tmp_path), monkeypatch) as looks, asyncio.timeout(20):
+        for _ in range(3):
+            await looks.acquire()
+
+    assert await asyncio.to_thread(tries.read_text, encoding="utf-8") == "tried\n"
+
+
+async def test_no_copy_is_made_ahead_while_dots_chrome_runs_from_the_last_one(
+    applications: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The older copy goes when the next is made, unless something runs from it: it would have stayed until the version
+    after that, as large as Chrome (item 4447)."""
+    _install(applications, "Google Chrome", "159.0.1.1")
+    monkeypatch.setattr(BrowserSession, "connected", property(lambda _: True))
+
+    async with _kept_ready(_browser(tmp_path), monkeypatch) as looks, asyncio.timeout(20):
+        for _ in range(3):
+            await looks.acquire()
+
+    assert _copies(tmp_path / "home") == []
 
 
 def test_a_copy_something_runs_from_stays(applications: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

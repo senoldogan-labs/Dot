@@ -17,9 +17,11 @@ error: they are dropped before validation, and one log line names them (items 26
 the campaign keys (`[agent] campaign_*`, `[judge] draft_check_threshold`), the old repair keys in `[repair]`,
 `[assistant] introduced`, the old context, model and memory keys in `[agent]`, `[models]`, `[memory]` and
 `[initiative]`, the old lesson keys in `[agent]`, `[server] hook_hosts`, `[channels] links` (the link of a message to a page of the web interface), and the whole `[budget]`,
-`[posts]`, `[harness]`, `[meetings]`, `[phone]`, `[desktop_app]`, `[snapshots]`, `[notify]` and `[pr_review]` tables. Four environment variables of the process move the folders: `DOT_HOME` (the home directory), `DOT_LOG_DIR` (the
-logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot reads only when you ask) and
-`DOT_STAGING_DIR` (where Dot copies a picture it sends over iMessage, `~/Pictures/Dot` by default).
+`[posts]`, `[harness]`, `[meetings]`, `[phone]`, `[desktop_app]`, `[snapshots]`, `[notify]` and `[pr_review]` tables. Five environment variables of the process move the folders: `DOT_HOME` (the home directory), `DOT_LOG_DIR` (the
+logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot reads only when you ask),
+`DOT_STAGING_DIR` (where Dot copies a picture it sends over iMessage, `~/Pictures/Dot` by default) and
+`DOT_BROWSER_APP_DIR` (the copy of Chrome that Dot's browser runs from: `browser-app/` below, or
+`~/Library/Caches/Dot/browser-app` with a `DOT_HOME`, item 4447).
 
 | Path (under `~/Library/Application Support/Dot`) | Content                                                              |
 | ------------------------------------------------ | -------------------------------------------------------------------- |
