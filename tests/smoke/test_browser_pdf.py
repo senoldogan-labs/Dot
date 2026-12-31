@@ -479,7 +479,7 @@ async def test_a_late_pdf_inside_a_page_is_asked_for_once_and_taken_for_no_other
     monkeypatch.setattr("dotagent.browser.pdfs._BEGIN_MS", 1500)
     await browser.open_url("waits", f"{portal.address}/waits", True)
     told: str = "\n".join(await browser.save_shown_pdfs("waits"))
-    assert re.search(r"no download of it has begun yet.*/late\?embed", told), told
+    assert re.search(r"no download that is surely its own has begun yet.*/late\?embed", told), told
     kept: list[bytes] = [await asyncio.to_thread(Path(path).read_bytes) for path in _SAVED.findall(told)]
     assert sorted(kept) == sorted([_pdf("/late?embed"), _pdf("/frees?embed")]), told
     again: str = "\n".join(await browser.save_shown_pdfs("waits"))

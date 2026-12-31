@@ -26,7 +26,7 @@ _BEGIN_MS: int = 5_000
 _FETCH_BYTES: int = 30 * 1024 * 1024
 _FETCH_MS: int = 10_000
 _ERROR_CHARS: int = 300
-_NOT_YET: str = "no download of it has begun yet, and a later view tells of one that does"
+_NOT_YET: str = "no download that is surely its own has begun yet, and a later view tells of one that does"
 _DATA: str = "data:"
 # When a document was loaded, and the addresses of the PDFs it shows.
 _SHOWN: str = """() => {
