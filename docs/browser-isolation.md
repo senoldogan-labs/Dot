@@ -9,7 +9,8 @@ the evidence behind it (item 805, 2026-10-28).
   cannot click, read or close another thread's tab, and never touches the tabs the owner opened.
 - **Eval attempts.** Every eval attempt runs with a throw-away `DOT_HOME` and a `DOT_CHROME_DIR` under it
   (`eval_environment` in `src/dotagent/evals/runner.py`). It starts with no cookies, no sign-ins and no database; the
-  owner's Chrome profile is never opened.
+  owner's Chrome profile is never opened. The program its browser runs is the one copy of Chrome all attempts share,
+  which keeps nothing of an attempt (item 4447).
 - **The owner's own Chrome.** Dot's own Chrome (`mode = "own"`) uses a profile under Dot's home, not the owner's
   default Chrome profile; in attach mode Dot works only in tabs it opened.
 

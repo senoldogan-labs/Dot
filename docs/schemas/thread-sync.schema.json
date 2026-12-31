@@ -1,5 +1,5 @@
 {
-  "$comment": "Made by scripts/thread_sync_schema.py from dotagent.server.thread_sync (item 1686); stream kinds of the thread stream's own: thread_changed, synchronized; keepalive every 5 s.",
+  "$comment": "Made by scripts/thread_sync_schema.py from dotagent.server.thread_sync (item 1686); stream kinds of the thread stream's own: thread_changed, synchronized, history_sent; keepalive every 5 s.",
   "$defs": {
     "AgentLook": {
       "additionalProperties": false,
@@ -1093,6 +1093,33 @@
         "stop"
       ],
       "title": "HelperView",
+      "type": "object"
+    },
+    "HistorySent": {
+      "additionalProperties": false,
+      "description": "The data of ``history_sent``: the stream sent the older events of ``run_id`` up to ``sent_to`` and goes on with\nthem; ``None`` once nothing is missing.",
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "sent_to": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sent To"
+        }
+      },
+      "required": [
+        "run_id",
+        "sent_to"
+      ],
+      "title": "HistorySent",
       "type": "object"
     },
     "JsonObject": {
@@ -2799,7 +2826,7 @@
     },
     "Synchronized": {
       "additionalProperties": false,
-      "description": "The data of ``synchronized``: the stream sent every run it follows up to its stored tail; ``runs`` is the newest\nevent id sent of each (absent for one that has none yet), ``revision`` the chat's revision then. The list's stream\nbegins with one: the newest revision of any chat, and no runs.",
+      "description": "The data of ``synchronized``: the stream sent every run it follows up to its stored tail, but for the older\nevents a ``history_sent`` before it says are still to come; ``runs`` is the newest event id sent of each (absent for\none that has none yet), ``revision`` the chat's revision then. The list's stream begins with one: the newest\nrevision of any chat, and no runs.",
       "properties": {
         "revision": {
           "title": "Revision",
@@ -3467,8 +3494,11 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The root of the contract's schema file (``docs/schemas/thread-sync.schema.json``), never sent: what\n``/threads/{id}/view`` (``thread_view``) and ``/threads/view`` (``threads_view``) answer, the data of every frame\nof the two streams (``stream_event``, an event as ``/runs/{id}/stream`` sends it), and the data of the two kinds\nof the thread stream's own (``thread_changed``, ``synchronized``).",
+  "description": "The root of the contract's schema file (``docs/schemas/thread-sync.schema.json``), never sent: what\n``/threads/{id}/view`` (``thread_view``) and ``/threads/view`` (``threads_view``) answer, the data of every frame\nof the two streams (``stream_event``, an event as ``/runs/{id}/stream`` sends it), and the data of the three\nkinds of the thread stream's own (``thread_changed``, ``synchronized``, ``history_sent``).",
   "properties": {
+    "history_sent": {
+      "$ref": "#/$defs/HistorySent"
+    },
     "stream_event": {
       "$ref": "#/$defs/EventRecord"
     },
@@ -3490,7 +3520,8 @@
     "threads_view",
     "stream_event",
     "thread_changed",
-    "synchronized"
+    "synchronized",
+    "history_sent"
   ],
   "title": "ThreadSyncContract",
   "type": "object"

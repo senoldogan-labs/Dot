@@ -427,7 +427,7 @@ final class ChatWordsTests: XCTestCase {
         func helper(_ name: String?) -> HelperView {
             HelperView(
                 runId: "a", parentRunId: "r", threadId: "ta", agentId: name == nil ? nil : "agent_scout", agentName: name,
-                title: "Work order: Check the launch date", status: "running", startedAt: 0, finishedAt: nil, provider: "anthropic",
+                title: "Check the launch date", status: "running", startedAt: 0, finishedAt: nil, provider: "anthropic",
                 model: "claude-sonnet-5-5", effort: "high", step: nil, blocking: true, stop: "")
         }
         let named: HelperRowFacts = helperRowFacts(helper("Sitcom Writer-Director"), stopsAsked: [])

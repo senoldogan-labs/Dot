@@ -13,7 +13,8 @@ whole, a revision that says when to read it again, and one stream per chat.
   own cursor (``cursors``), runs that start later in the chat and helpers they start on the same stream, never ended
   by a run's end; ``thread_changed`` each time the chat's revision moves, and ``synchronized`` once every run it
   follows was sent up to its stored tail. A client that draws no words being written is sent only some of their
-  batches (:mod:`dotagent.server.live_words`, item 4254).
+  batches (:mod:`dotagent.server.live_words`, item 4254). One that asks for it is sent the newest events of a long run
+  first and the older ones after ``synchronized`` (:mod:`dotagent.server.history_fill`, item 4445).
 - ``GET /api/threads/stream``: ``synchronized`` first, with the newest revision of any chat once the stream hears every
   change; then the lifecycle kinds of ``/api/stream`` and ``thread_changed`` of every chat, a deleted one among them;
   never a run's own events.
@@ -56,6 +57,7 @@ from dotagent.scheduler.loops import is_loop
 from dotagent.scheduler.plans import schedule_order
 from dotagent.server import APP_MESSAGE_SOURCES
 from dotagent.server.context import ServerContext
+from dotagent.server.history_fill import HISTORY_SENT_EVENT, HistoryFill, HistorySent
 from dotagent.server.live_words import WordSigns
 from dotagent.server.routes_data import thread_automations
 from dotagent.server.routes_queue import queue_view, queued_views
@@ -159,9 +161,10 @@ class ThreadChanged(FrozenModel):
 
 
 class Synchronized(FrozenModel):
-    """The data of ``synchronized``: the stream sent every run it follows up to its stored tail; ``runs`` is the newest
-    event id sent of each (absent for one that has none yet), ``revision`` the chat's revision then. The list's stream
-    begins with one: the newest revision of any chat, and no runs."""
+    """The data of ``synchronized``: the stream sent every run it follows up to its stored tail, but for the older
+    events a ``history_sent`` before it says are still to come; ``runs`` is the newest event id sent of each (absent for
+    one that has none yet), ``revision`` the chat's revision then. The list's stream begins with one: the newest
+    revision of any chat, and no runs."""
 
     revision: int
     runs: dict[str, int]
@@ -355,14 +358,15 @@ def step_of(event: EventRecord) -> HelperStep:
 class ThreadSyncContract(FrozenModel):
     """The root of the contract's schema file (``docs/schemas/thread-sync.schema.json``), never sent: what
     ``/threads/{id}/view`` (``thread_view``) and ``/threads/view`` (``threads_view``) answer, the data of every frame
-    of the two streams (``stream_event``, an event as ``/runs/{id}/stream`` sends it), and the data of the two kinds
-    of the thread stream's own (``thread_changed``, ``synchronized``)."""
+    of the two streams (``stream_event``, an event as ``/runs/{id}/stream`` sends it), and the data of the three
+    kinds of the thread stream's own (``thread_changed``, ``synchronized``, ``history_sent``)."""
 
     thread_view: ThreadView
     threads_view: ThreadsView
     stream_event: EventRecord
     thread_changed: ThreadChanged
     synchronized: Synchronized
+    history_sent: HistorySent
 
 
 def contract_schema() -> str:
@@ -371,7 +375,8 @@ def contract_schema() -> str:
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$comment": (
             "Made by scripts/thread_sync_schema.py from dotagent.server.thread_sync (item 1686); "
-            f"stream kinds of the thread stream's own: {THREAD_CHANGED_EVENT}, {SYNCHRONIZED_EVENT}; "
+            f"stream kinds of the thread stream's own: {THREAD_CHANGED_EVENT}, {SYNCHRONIZED_EVENT}, "
+            f"{HISTORY_SENT_EVENT}; "
             f"keepalive every {HEARTBEAT_S:g} s."
         ),
         **ThreadSyncContract.model_json_schema(mode="serialization"),
@@ -996,6 +1001,17 @@ def _idle_frame(held: _HeldDelta | None) -> tuple[bytes, bool]:
     return _held_prefix(held), True
 
 
+async def _quiet_frame(
+    held: _HeldDelta | None, due: bool, fill: HistoryFill | None
+) -> tuple[bytes, _HeldDelta | None, bool]:
+    """What goes out when nothing new came, the delta still held and whether a flush keepalive is owed: a page of the
+    history ``fill`` owes unless the held delta is ``due``, else :func:`_idle_frame`."""
+    if fill is not None and fill.owes and not due:
+        return await fill.page(), held, True
+    frame, owed = _idle_frame(held)
+    return frame, None, owed
+
+
 def _thread_changed_frame(held: _HeldDelta | None, incoming: EventRecord) -> tuple[bytes, bool]:
     """Flush any held delta before a ``thread_changed`` event, and say whether the chat was deleted."""
     change: ThreadChanged = ThreadChanged.model_validate(incoming.data)
@@ -1020,15 +1036,16 @@ async def _opening_frames(
     cursors: Mapping[str, int],
     family: set[str],
     sent: SentEvents,
+    fill: HistoryFill | None,
 ) -> tuple[bytes, bool]:
-    """The initial stored replay plus ``synchronized`` (or ``thread_changed`` if deleted), and ``deleted``."""
+    """The initial stored replay plus ``synchronized`` (or ``thread_changed`` if deleted), and ``deleted``. With
+    ``fill`` the replay is each run's newest events, and the rest is owed."""
     store: Store = ctx.runtime.store
     family.update(await _members(ctx, thread_id, cursors))
     working: set[str] = {*ctx.manager.active_run_ids(), *ctx.manager.elsewhere_run_ids()}
-    lacking: list[EventRecord] = await _lacking(
-        store, thread_id, await _unsent(store, family, sent), cursors, family, working
-    )
-    frames: bytes = _frames(lacking, sent)
+    unsent: list[EventRecord] = await (_unsent(store, family, sent) if fill is None else fill.newest(family, cursors))
+    lacking: list[EventRecord] = await _lacking(store, thread_id, unsent, cursors, family, working)
+    frames: bytes = (b"" if fill is None else fill.opening()) + _frames(lacking, sent)
     try:
         revision: int = await store.thread_revision(thread_id)
     except NotFoundError:
@@ -1108,6 +1125,7 @@ async def follow_thread(
     thread_id: str,
     cursors: Mapping[str, int],
     signs: WordSigns | None,
+    fill: HistoryFill | None,
     *,
     heartbeat_s: float = HEARTBEAT_S,
 ) -> AsyncIterator[bytes]:
@@ -1115,8 +1133,9 @@ async def follow_thread(
     client holds), the runs at work from their start, then live events, those of a run of a ``dotx`` command as the
     daemon relays them; of the words being written, those ``signs`` sends, all of them when it is ``None``. The opening
     sends a named run's events at or below its cursor only when one may have been told late (:func:`_lacking`, item
-    4225), so a caught-up phone is sent little again. A run that starts in the chat, or that a followed run starts,
-    joins before its next event.
+    4225), so a caught-up phone is sent little again. With ``fill`` a long run's older events go out after the opening,
+    while nothing new waits (item 4445). A run that starts in the chat, or that a followed run starts, joins before its
+    next event.
     The stored events are read again a little behind each run's newest one sent after the bus dropped events (as
     :func:`follow_run` does), so an event may come twice: a client keeps one per id. Ends when the chat is deleted or
     the daemon stops."""
@@ -1129,7 +1148,7 @@ async def follow_thread(
         ctx.runtime.bus.subscribe_thread(thread_id, family) as feed,
         EventReader(feed.queue, ctx.stopping) as reader,
     ):
-        opening, deleted = await _opening_frames(ctx, thread_id, cursors, family, sent)
+        opening, deleted = await _opening_frames(ctx, thread_id, cursors, family, sent, fill)
         yield opening
         if deleted:
             return
@@ -1147,13 +1166,14 @@ async def follow_thread(
                 held=held,
             )
             # Even a perpetually busy queue cannot postpone a held batch beyond its deadline.
-            incoming: EventRecord | None = None if wait_s is None else await reader.next_event(wait_s)
+            quiet_s: float | None = 0.0 if wait_s is not None and fill is not None and fill.owes else wait_s
+            incoming: EventRecord | None = None if quiet_s is None else await reader.next_event(quiet_s)
             if incoming is None:
                 if ctx.stopping.is_set():
                     return
-                idle, owed = _idle_frame(held)
-                held, written = None, time.monotonic()
-                yield idle
+                quiet, held, owed = await _quiet_frame(held, wait_s is None, fill)
+                written = time.monotonic()
+                yield quiet
                 continue
             if feed.dropped != dropped:
                 dropped = feed.dropped

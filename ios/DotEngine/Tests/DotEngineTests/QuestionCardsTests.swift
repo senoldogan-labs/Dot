@@ -215,6 +215,34 @@ final class QuestionCardsTests: XCTestCase {
         XCTAssertEqual(next.view?.asks.map(\.id), ["apr_q", "apr_a"], "the question alone would have left")
     }
 
+    /// Item 4444: the owner answers a question after its run ended. The end takes the words that say the answer again out
+    /// of the rows, so the card no longer stands where it was asked: the answer landed on another card, or past the last
+    /// row, which stopped the app.
+    func testAnAnswerAfterTheRunsEndLandsOnItsOwnCard() {
+        func event(_ id: Int, _ kind: String, _ data: [String: JSONValue]) -> EventRecord {
+            EventRecord(id: id, runId: "run_a", ts: Double(id), kind: kind, data: data)
+        }
+        func words(_ id: Int) -> EventRecord { event(id, "assistant", ["text": .string("The list is ready."), "step": .int(id)]) }
+        func left(_ id: Int, _ approval: String) -> EventRecord {
+            event(id, "question_left", ["approval_id": .string(approval), "severity": .string("question"), "summary": .string("Which day?")])
+        }
+        func statuses(_ events: [EventRecord]) -> [String] {
+            var chat: ChatProjection = projection([])
+            for event in events { (chat, _) = ChatReducer.frame(chat, .event(event), connection: 3) }
+            return transcript(of: chat, pending: [], mode: .hideAll, streaming: true, context: .none)
+                .compactMap { if case .decision(let anchor) = $0 { "\(anchor.approvalId) \(anchor.status)" } else { nil } }
+        }
+        let end: EventRecord = event(20, "run_finished", ["status": .string("done"), "result": .string("The list is ready.")])
+        XCTAssertEqual(
+            statuses([words(10), left(11, "apr_1"), left(12, "apr_2"), end, decided("apr_1", at: 21, status: "approved")]),
+            ["apr_1 approved", "apr_2 left"], "the other card stays open")
+        XCTAssertEqual(
+            statuses([words(10), left(11, "apr_1"), end, left(21, "apr_1")]), ["apr_1 left"], "a card left again at Dot's start stands once")
+        XCTAssertEqual(
+            statuses([words(10), words(11), left(12, "apr_1"), end, decided("apr_1", at: 21, status: "approved")]), ["apr_1 approved"],
+            "two rows taken away: the place was past the last row")
+    }
+
     /// Item 4382: a run that ended with Dot itself is cancelled too, and its question waits on, on the dock and in the chat.
     func testARunThatEndedWithDotKeepsItsOpenQuestionCard() {
         let left: EventRecord = EventRecord(
