@@ -2927,7 +2927,8 @@ def masked_tool(tool: RegisteredTool) -> RegisteredTool:
 
 
 # The browser tools that change no page. Every other one takes the admission desktop input takes (item 3773), so a tool
-# added later is held while the owner holds the Mac unless it is named here.
+# added later is held while the owner holds the Mac unless it is named here. ``browser_read_text`` saves none of the
+# PDFs its page shows meanwhile (:meth:`BrowserSession.save_shown_pdfs`).
 PAGE_READING_TOOLS: frozenset[str] = frozenset(
     {
         "browser_console",

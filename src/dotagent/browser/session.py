@@ -419,6 +419,9 @@ _TAB_AWAITED: str = (
 )
 # What an empty view says of a page that shows a PDF, which Chrome draws where no view reads it (item 4455).
 _SHOWS_A_PDF: str = "the page shows a PDF, which no view reads: browser_read_text saves it and says where"
+# How long the PDFs of a page may take together until each has come or begun to, well within its tool's time.
+_SHOWN_PDFS_S: float = 20.0
+_PDFS_LATE: str = "not every PDF the page shows has come: read the page's text again for the rest"
 # How often an unowned page on a URL the rules forbid is reset before it is closed (item 3993).
 _ORPHAN_RESET_TRIES: int = 2
 _BLANK_URLS: frozenset[str] = frozenset({"about:blank", "chrome://newtab/", "chrome://new-tab-page/"})
@@ -4088,9 +4091,12 @@ class BrowserSession:
             view: PageView = await self._load(thread, tab, url, hide_secrets)
             if before is None or before not in thread.tabs or tab.page.url not in _BLANK_URLS:
                 return view
-            # The address was a file, which left the new tab blank: the chat goes on in the tab it had (item 4455).
-            await self._close_tab_object(thread, tab)
+            # The address was a file, which left the new tab blank: the chat goes on in the tab it had and is told there
+            # what becomes of the file (item 4455). While it still comes in, the blank tab hears how large it grows.
+            tab.notes = before.notes
             thread.active = thread.tabs.index(before)
+            if not tab.downloading:
+                await self._close_tab_object(thread, tab)
             back: PageView = await self._full_view(thread, before, hide_secrets)
             return back.model_copy(update={"notes": (*view.notes, *back.notes)})
 
@@ -4585,35 +4591,47 @@ class BrowserSession:
 
     async def save_shown_pdfs(self, thread_id: str) -> tuple[str, ...]:
         """Save the PDFs the page of the thread's current tab shows (:func:`shown_pdfs`), which no view and no text of
-        it holds, with the page's own session, and give what there is to tell of the tab then (item 4455)."""
+        it holds, with the page's own session, and give what there is to tell of the tab then (item 4455). None is saved
+        while the owner holds the Mac from the phone: the page is theirs, and what it asks its site for."""
         async with self._locked(thread_id) as thread:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
-            for address, frame in (await shown_pdfs(tab.page)).items():
-                try:
-                    await self._save_shown(tab, frame, address)
-                except BrowserError as error:
-                    where: str = short_address(address, _SHOWN_URL_CHARS)
-                    add_note(tab, f"the PDF the page shows from {where} was not saved: {error.message}")
+            try:
+                async with asyncio.timeout(_SHOWN_PDFS_S):
+                    for address, frame in (await shown_pdfs(tab.page)).items():
+                        await self._save_shown(tab, frame, address)
+            except TimeoutError:
+                add_note(tab, _PDFS_LATE)
+            except DesktopInputPaused as pause:
+                add_note(tab, f"the PDFs the page shows were not saved: {pause.message}")
             await self._let_files_land(thread)
             told: tuple[str, ...] = tuple(tab.notes)
             tab.notes.clear()
             return told
 
     async def _save_shown(self, tab: Tab, frame: PlaywrightFrame, address: str) -> None:
-        """Save the PDF at ``address`` that the page in ``frame`` shows. Dot's own Chrome downloads it; the Chrome of
-        the user would put it into a folder of theirs, so there its page hands it over and Dot saves it. The address is
-        judged here, as the page's other requests are: Dot is not asked about the download a link of a page starts."""
+        """Save the PDF at ``address`` that the page in ``frame`` shows, unless it was. Dot's own Chrome downloads it;
+        the Chrome of the user would put it into a folder of theirs, so there its page hands it over and Dot saves it.
+        The address is judged here, as the page's other requests are: Dot is not asked about the download a link of a
+        page starts. A hold asked for meanwhile waits for this one PDF, as for a step (:meth:`_acting`)."""
+        if address in tab.saved:
+            add_note(tab, f"a PDF the page shows was saved before, to {tab.saved[address]}")
+            return
         sender: str | None = document_of(frame)
         navigation: bool = _judged_in_frame(address)
-        verdict: UrlVerdict = self._judge(address, navigation, _DOCUMENT_RESOURCE, None, sender, tab.page)
-        if not verdict.allowed:
-            raise BrowserError(verdict.reason, {})
-        if self._config.mode == "own":
-            await download_in(frame, address)
-        else:
-            given: FetchedPdf = FetchedPdf(tab.page, address, await fetch_pdf(frame, address))
-            await save_held(tab, self._downloads, self._download_limits(), given)
+        try:
+            with self._owner_hold.admit(self._owner_hold.ticket()):
+                verdict: UrlVerdict = self._judge(address, navigation, _DOCUMENT_RESOURCE, None, sender, tab.page)
+                if not verdict.allowed:
+                    raise BrowserError(verdict.reason, {})
+                if self._config.mode == "own":
+                    await download_in(frame, address)
+                else:
+                    given: FetchedPdf = FetchedPdf(tab.page, address, await fetch_pdf(frame, address))
+                    await save_held(tab, self._downloads, self._download_limits(), given)
+        except BrowserError as error:
+            where: str = short_address(self._shown_to(tab.page, address), _SHOWN_URL_CHARS)
+            add_note(tab, f"the PDF the page shows from {where} was not saved: {error.message}")
 
     async def screenshot(self, thread_id: str, hide_secrets: bool) -> Screenshot:
         async with self._locked(thread_id) as thread:

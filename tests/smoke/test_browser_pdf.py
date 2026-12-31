@@ -96,6 +96,7 @@ _PAGES: dict[str, str] = {
 <a href="/slow-body" target="_blank">Slow body</a><a href="/to-blocked" target="_blank">Blocked</a>""",
     "/inside": "<title>Inside</title><h1>Your letters</h1><iframe src='/plain?frame'></iframe>"
     "<embed src='/plain?embed' type='application/pdf'><object data='/plain?object' type='application/pdf'></object>"
+    "<button onclick=\"document.querySelector('iframe').src += ''\">Newer</button>"
     f"<iframe class=made></iframe>{_DRAWS_A_BLOB}",
 }
 
@@ -381,6 +382,21 @@ async def test_the_address_of_a_pdf_opens_in_the_tab_the_chat_has(browser: Brows
         assert [(tab.url, tab.active) for tab in view.tabs] == [(f"{portal.address}/ways", True)]
 
 
+async def test_a_file_that_still_comes_in_is_told_in_the_tab_the_chat_has(
+    browser: BrowserSession, portal: _Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new tab that began it is not the chat's current one any more, and what it was told nobody read."""
+    await browser.open_url("slow", f"{portal.address}/ways", True)
+    with monkeypatch.context() as patch:
+        patch.setattr("dotagent.browser.session._FILE_WAIT_S", 0.1)
+        view: PageView = await browser.new_tab("slow", f"{portal.address}/slow-body", True)
+    assert "download started: slow-body" in "\n".join(view.notes), view.notes
+    assert [tab.url for tab in view.tabs if tab.active] == [f"{portal.address}/ways"]
+    later: PageView = await browser.snapshot("slow", True)
+    path: str = _path_in("\n".join(later.notes))
+    assert path and await asyncio.to_thread(Path(path).read_bytes) == _pdf("/slow-body"), later.notes
+
+
 async def test_a_letter_that_comes_late_is_asked_for_once(
     dot: tuple[Runtime, _Reader], portal: _Portal, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -419,7 +435,10 @@ async def test_the_pdfs_inside_a_page_are_saved_when_its_text_is_read(
     dot: tuple[Runtime, _Reader], portal: _Portal
 ) -> None:
     def walk() -> _Walk:
-        yield _call("browser_open", url=f"{portal.address}/inside")
+        page: str = yield _call("browser_open", url=f"{portal.address}/inside")
+        yield _call("browser_read_text")
+        yield _call("browser_read_text")
+        yield _click(page, 'button "Newer"')
         yield _call("browser_read_text")
         yield _finish()
 
@@ -429,6 +448,11 @@ async def test_the_pdfs_inside_a_page_are_saved_when_its_text_is_read(
     paths: list[str] = _SAVED.findall(read[1])
     kept: list[bytes] = [await asyncio.to_thread(Path(path).read_bytes) for path in paths]
     assert sorted(kept) == sorted(_pdf(f"/plain?{one}") for one in ("frame", "embed", "object", "made")), read[1]
+    # Read again, none is asked for again but the one its page loaded anew: another may stand at its address now.
+    assert all(f"was saved before, to {path}" in read[2] for path in paths), read[2]
+    assert (len(_SAVED.findall(read[4])), read[4].count("was saved before")) == (1, 3), read[4]
+    # Chrome itself asks for a framed one each time its frame is loaded, and shows it nowhere.
+    assert [portal.asked.count(f"/plain?{one}") for one in ("frame", "embed", "object", "made")] == [4, 1, 1, 1]
 
 
 async def test_a_pdf_open_in_the_owners_chrome_is_saved_when_it_is_read(

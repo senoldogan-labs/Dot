@@ -62,6 +62,7 @@ _UNPAUSED: frozenset[str] = frozenset(
         "find",
         "links",
         "read_text",
+        "save_shown_pdfs",  # reads which PDFs the page shows, and is admitted for each it saves (item 4455)
         "screenshot",
         "snapshot",
         "under_press",  # reads a frame before a step in it is judged (item 4284)

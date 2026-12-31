@@ -61,7 +61,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         page: bytes = (
-            b'<html><body><a href="/endless">Download endless</a> <a href="/small">Download small</a></body></html>'
+            b'<html><body><a href="/endless">Download endless</a> <a href="/small">Download small</a>'
+            b'<a href="/endless" target="_blank">New tab endless</a></body></html>'
         )
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -155,17 +156,20 @@ async def _click(session: BrowserSession, thread: str, site: str, label: str) ->
     return " | ".join(notes)
 
 
+@pytest.mark.parametrize("label", ['link "Download endless"', 'link "New tab endless"'])
 async def test_a_download_past_the_cap_is_cancelled_as_it_comes_in_and_deleted(
-    capped: BrowserSession, capped_downloads: Path, site: str
+    capped: BrowserSession, capped_downloads: Path, site: str, label: str
 ) -> None:
-    notes: str = await _click(capped, "endless", site, 'link "Download endless"')
+    """Chrome tells the bytes of a download that a new tab began to no tab Dot knows (item 4455)."""
+    _Handler.over.clear()
+    notes: str = await _click(capped, "endless", site, label)
 
     assert "endless.bin was cancelled and deleted" in notes, notes
     assert "download_max_mb" in notes, notes
     assert _names(capped_downloads) == []
     # Chrome stopped reading: the server was not made to send all of what it had.
-    await asyncio.sleep(0.5)
-    assert _Handler.sent and _Handler.sent[-1] < _STREAMED_CHUNKS, _Handler.sent
+    assert await asyncio.to_thread(_Handler.over.wait, _STREAMED_CHUNKS * 0.03 + 10)
+    assert _Handler.sent[-1] < _STREAMED_CHUNKS, _Handler.sent
 
 
 async def test_a_download_within_the_cap_is_saved_as_before(

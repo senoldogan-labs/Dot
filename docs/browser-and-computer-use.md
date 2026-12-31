@@ -192,8 +192,9 @@ Both modes share what follows.
   at most,
   and says when it cut a longer one (item 3704). A PDF inside the page (a frame, an `embed` or an `object`), which
   Chrome draws where no view and no text of the page has it, is saved by a read of the whole page, five at most, with
-  the page's own session, and named with it (item 4455). Chrome drops what came for a PDF in a frame and asks for it
-  again as it is saved, so one whose address works once is lost there. Change views keep the
+  the page's own session, and named with it (item 4455). One saved before is named and not asked for again, until the
+  page or its frame is loaded anew. Chrome drops what came for a PDF in a frame and asks for it once more as it is
+  saved, so one whose address works once is lost there. Change views keep the
   changed text. A page
   too heavy to be read whole within `action_timeout_s` (Slack, LinkedIn, a webmail) is not a failed call: the snapshot is
   taken of the biggest part of it around the middle of the window that holds at most 3 000 elements, and the view's notes
@@ -271,8 +272,8 @@ Both modes share what follows.
   folder holds); 0 takes a limit off (item 1298). Each tab has a DevTools session of its own for it, since Chrome tells
   the bytes taken only to one enabled before the download began; a download that passes its room is cancelled as it
   comes in, what was saved is deleted and the tab's notes say which limit it passed, and a download of a folder
-  already at its quota is turned away before it is saved. Where the session cannot be made the size is judged when the
-  download has finished and the file is deleted then. A read
+  already at its quota is turned away before it is saved. Where Chrome tells no bytes, of a download that a new tab
+  began or without such a session, the file itself is looked at four times a second (item 4455). A read
   of the page (its settling, its size, its snapshot, its whole text, item 1135) whose document is replaced under it, as a sign-in that hops through
   several pages replaces it, is made again on the new document once it is parsed, five times at most (item 752). The
   result is the part of the page that changed, with the refs of the last snapshot still valid; a page that did not
@@ -986,7 +987,8 @@ from the phone alone. Dot's own browser opens again after you gave the Mac back;
 after that window, the run goes on without the page and opens it later.
 
 Reading goes on: snapshot, find, links, text, records, requests, console, screenshot, waiting for a text, the saved
-logins, and the web tools' reads in a background tab of their own. A read in a chat with no tab yet still opens a blank
+logins, and the web tools' reads in a background tab of their own. A read of a page's text saves none of the PDFs the
+page shows meanwhile, and says so (item 4455). A read in a chat with no tab yet still opens a blank
 one, but none starts Dot's own Chrome. A page at a URL the rules forbid is not read, and is left as it is until the hold
 is over. The tabs of a run that ends, and those that stood unused, are closed after the hold, and Dot's own Chrome is
 neither closed (but for the window of a human check, above) nor handed to another Dot process during it. What Dot put into a page stays at work: a dialog of the page

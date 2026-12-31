@@ -20,9 +20,9 @@ _FRAMES: int = 10
 _ASK_S: float = 1.0
 _MOST: int = 5
 _BEGIN_MS: int = 5_000
-# The largest PDF a page is asked to hand over, and how long its site may take: what the web tools read of one.
+# The largest PDF a page is asked to hand over, what the web tools read of one, and how long its site may take.
 _FETCH_BYTES: int = 30 * 1024 * 1024
-_FETCH_MS: int = 20_000
+_FETCH_MS: int = 10_000
 _ERROR_CHARS: int = 300
 _DATA: str = "data:"
 _SHOWN: str = """() => {

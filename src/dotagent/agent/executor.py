@@ -68,8 +68,8 @@ _BROKEN_ARGUMENTS_CHARS: int = 600
 # process that is killed as the call is cut takes a few seconds, and more means the tool held the cut call.
 _OVERRUN_GRACE_S: float = 5.0
 # Read-only tools: one whose call failed for a passing cause (:data:`_TRANSIENT_FAILURES`) may be tried once more, as a
-# second call changes nothing. A tool that acts on a page or a window is never in this set: a second call could repeat
-# the action.
+# second call changes nothing (``browser_read_text`` saves a PDF its page shows once, item 4455). A tool that acts on a
+# page or a window is never in this set: a second call could repeat the action.
 _READ_ONLY_TOOLS: frozenset[str] = frozenset(
     {
         "web_search",
