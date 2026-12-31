@@ -99,7 +99,10 @@ Dot works with are the ones of your Chrome, so nothing is copied and nothing goe
   that stops a script pressing a control that pays is in Dot's tabs alone, never in yours, and in a tab of Dot's
   only once a script has run in the connection (item 4050).
 - Downloads go to the download folder of Chrome, not to Dot's `downloads/`, and `[browser] download_max_mb` and
-  `download_quota_mb` do not apply to them (item 1298).
+  `download_quota_mb` do not apply to them (item 1298). Your Chrome goes on showing a PDF in its own viewer: Dot changes
+  none of its settings. `browser_read_text` has the page ask for the PDF again, with its session or from Chrome's
+  cache, and saves it to Dot's `downloads/`, under those limits (item 4455). A PDF whose address works once, or that a
+  form brought, cannot be asked for again, and the run is told so.
 - Dot closes the tabs it opened as a chat's do (below). If Dot itself does not end cleanly (a crash, a kill), the next
   Dot that attaches to that Chrome closes them (item 703): each Dot process writes the ids Chrome gave its tabs to
   `<home>/browser-tabs.json`, and the tabs of a process that no longer runs are closed when they still have that id in
@@ -187,7 +190,11 @@ Both modes share what follows.
   `browser_find` or `browser_links` that stops at its `limit` is headed "20 of 137" (item 3718).
   `browser_read_text` reads the full text of a paragraph by its ref or of the whole page, about 2,000,000 characters
   at most,
-  and says when it cut a longer one (item 3704). Change views keep the
+  and says when it cut a longer one (item 3704). A PDF inside the page (a frame, an `embed` or an `object`), which
+  Chrome draws where no view and no text of the page has it, is saved by a read of the whole page, five at most, with
+  the page's own session, and named with it (item 4455). None is asked for twice until the page or its frame is loaded
+  anew: the next read says that it was asked for and where files are saved. Chrome drops what came for a PDF in a frame
+  and asks for it once more as it is saved, so one whose address works once is lost there. Change views keep the
   changed text. A page
   too heavy to be read whole within `action_timeout_s` (Slack, LinkedIn, a webmail) is not a failed call: the snapshot is
   taken of the biggest part of it around the middle of the window that holds at most 3 000 elements, and the view's notes
@@ -246,16 +253,27 @@ Both modes share what follows.
   description says so before the call (item 2415): text goes
   only into a field the step names, which the policy weighs (item 1133), never where a click left the focus. After a step that can open a tab or a dialog (a click, `select`, `press`, `check`, `drag`) Dot lets
   the page take one turn of its event loop, by which Chrome has told of a dialog, a file chooser, a navigation or a tab
-  the step set off, and waits for such a tab until it is the run's, at most a second (item 342): a tab whose page
-  answers later stops the batch with a line that it is opening. Then Dot waits until the page has settled (no DOM change
+  the step set off, and waits for such a tab until it is the run's, at most five seconds (items 342 and 4455): a tab
+  whose page answers later stops the batch with a line that it is opening, every view says so until it has answered,
+  and the click counts as one that did something, which is not made again. Then Dot waits until the page has settled
+  (no DOM change
   for `settle_quiet_ms`, 60 ms, at most `settle_max_ms`) and reports popups, dialogs and downloads that appeared (two
-  downloads of one name at once are saved as `name` and `name-1`, item 800). A download of Dot's own Chrome is held
+  downloads of one name at once are saved as `name` and `name-1`, item 800). A view waits up to five seconds for a
+  file that has just begun to come in, so that the result of the click that began it says where it is. Dot's own
+  Chrome saves a PDF rather than show it (item 4455, Chrome's own setting "Download PDFs", which Dot writes into the
+  profile in use before each start, so the window of Sign in… then does so too): the request the click made is the
+  download, sent once and with the page's session, the tab or window opened for it closes, and the chat stays on the
+  page it had, signed in. So a site that gives an address once, or allows one tab, keeps the session. The address of a
+  PDF given to `browser_open` or `browser_new_tab` is saved the same way, and leaves the chat in the tab it had. The
+  note names the file and says that `read_file` gives its text, which marks the run untrusted as a page's does; a PDF
+  sent with no type or no name is saved with a name that ends in `.pdf`. You see no PDF in that Chrome either, when
+  you watch it or take it over. A download of Dot's own Chrome is held
   to `[browser] download_max_mb` (500 MB; the largest file) and `download_quota_mb` (5120 MB; the most the downloads
   folder holds); 0 takes a limit off (item 1298). Each tab has a DevTools session of its own for it, since Chrome tells
   the bytes taken only to one enabled before the download began; a download that passes its room is cancelled as it
   comes in, what was saved is deleted and the tab's notes say which limit it passed, and a download of a folder
-  already at its quota is turned away before it is saved. Where the session cannot be made the size is judged when the
-  download has finished and the file is deleted then. A read
+  already at its quota is turned away before it is saved. The file itself is looked at too, four times a second (item
+  4455), since Chrome tells no bytes of a download that a new tab began or whose tab has closed. A read
   of the page (its settling, its size, its snapshot, its whole text, item 1135) whose document is replaced under it, as a sign-in that hops through
   several pages replaces it, is made again on the new document once it is parsed, five times at most (item 752). The
   result is the part of the page that changed, with the refs of the last snapshot still valid; a page that did not
@@ -494,6 +512,15 @@ Both modes share what follows.
   a busy Mac, where a page read too soon said "no change". A wheel that moves nothing (a page at its end), or a page
   that does not answer where it stands, is waited for one second at most. A call that names no direction scrolls
   down, and the distance is read by the name `amount` as well as `pixels` (item 2601).
+- An address in a result is shortened (item 4455), since a signed sign-in leaves thousands of characters in one: a value
+  of its query or its fragment of more than 200 characters reads `[shortened: 2800 characters]`, and the host, the path,
+  the names and the shorter values stay. That goes for the head of every result, the list of tabs, the notes, where a
+  step or a script led the tab, the links, the background calls, the console and the errors. None of such a value is
+  shown, as a part of a secret would pass the masks. An address still longer than its place takes (1,000 characters at
+  the head, 300 for a tab, a link or a note, 500 for a background call) ends after a whole part of it. A shortened
+  address opens nothing: `browser_open`, `web_fetch` and the others refuse it and say how to go on. `browser_links` has
+  the whole ones, the page's own at its head and a link's when it lists that link alone, and so has `browser_requests`
+  for a call listed alone. The policy, the approvals and the log read an address whole.
 - `browser_wait_text` waits until a text is visible and says after how long. The text counts as the page view names
   it (item 1154): visible words, or the placeholder of a field, the `aria-label` or label of an element (an icon
   button) and the alt text of an image; a step's `expect_text` is read the same way. A wait that begins while the page is
@@ -708,7 +735,8 @@ Both modes share what follows.
   not sent, since the page is not that form's answer (item 4156). In your Chrome (`mode = "attach"`) Dot holds none of
   its requests, so as not to slow or stall your own tabs.
   What is not held is judged where it lands (item 554): a tab of Dot's on a refused address, and a frame of its page on
-  one, is reset before anything is read from it or done in it. Every view, text, picture and search of a tab, every
+  one, is reset before anything is read from it or done in it, and a file that came from one is cancelled and deleted
+  (item 4455). Every view, text, picture and search of a tab, every
   step, script, scroll, wait and upload asks first; a tab a page opens (a popup) is asked as the chat takes it in, also
   when the tab that opened it closed first: Dot remembers the ids of its tabs and of what they opened (item 3993), and
   closes a popup whose chat let go of its tabs, or made them clean for a login or for you, meanwhile. A page of Dot's
@@ -959,7 +987,8 @@ from the phone alone. Dot's own browser opens again after you gave the Mac back;
 after that window, the run goes on without the page and opens it later.
 
 Reading goes on: snapshot, find, links, text, records, requests, console, screenshot, waiting for a text, the saved
-logins, and the web tools' reads in a background tab of their own. A read in a chat with no tab yet still opens a blank
+logins, and the web tools' reads in a background tab of their own. A read of a page's text saves none of the PDFs the
+page shows meanwhile, and says so (item 4455). A read in a chat with no tab yet still opens a blank
 one, but none starts Dot's own Chrome. A page at a URL the rules forbid is not read, and is left as it is until the hold
 is over. The tabs of a run that ends, and those that stood unused, are closed after the hold, and Dot's own Chrome is
 neither closed (but for the window of a human check, above) nor handed to another Dot process during it. What Dot put into a page stays at work: a dialog of the page

@@ -3,7 +3,8 @@
 nothing, as its folder is emptied before Chrome starts on it and after it closes; the ones the owner adds live under
 ``browser-profiles``, a folder each, named as the profile. The Chrome of the user has its own profiles, so these apply
 to Dot's own Chrome only. The zoom Dot's own Chrome draws pages at (item 358) is written into the preferences of the
-profile in use before Chrome starts on it, and so is the word that keeps its session cookies (item 453).
+profile in use before Chrome starts on it, and so are the word that keeps its session cookies (item 453) and the one
+that has it save a PDF rather than show it (item 4455).
 """
 
 import math
@@ -38,6 +39,9 @@ _PROFILE_KEY: str = "profile"
 _EXIT_TYPE: str = "exit_type"
 _EXITED_CLEANLY: str = "exited_cleanly"
 _CRASHED: str = "Crashed"
+# Chrome's own setting "Download PDFs" (item 4455), as its settings page writes it.
+_PLUGINS_KEY: str = "plugins"
+_SAVES_PDFS: str = "always_open_pdf_externally"
 # Chrome's switch that keeps the bubble offering to restore the pages of a run that crashed away: a profile marked so
 # opens no page of its last run either way (measured 2026-10-21), and the bubble would ask the owner for nothing.
 HIDE_CRASH_BUBBLE: str = "--hide-crash-restore-bubble"
@@ -204,14 +208,27 @@ def write_default_zoom(folder: Path, percent: int) -> None:
         **kept,
         "partition": {**partition, "default_zoom_level": {**zooms, _DEFAULT_PARTITION: wanted}},
     }
-    try:
-        preferences.parent.mkdir(mode=_PROFILE_FOLDER_MODE, parents=True, exist_ok=True)
-        write_whole(preferences, _JSON_OBJECT.dump_json(changed).decode("utf-8"))
-    except OSError as error:
+    _write_preferences(preferences, changed, "the zoom could not be written into Chrome's preferences of the profile")
+
+
+def save_opened_pdfs(folder: Path) -> None:
+    """Have the Chrome that starts on the profile in ``folder`` save a PDF a page opens, as its own setting "Download
+    PDFs" does (item 4455). Its viewer draws one where no snapshot and no text of the page reads it. With the setting
+    the very request the click made is the download, sent once and with the page's session, the tab opened for it
+    closes, and the chat stays on its page: a site that gives an address once, or allows one tab, keeps the session.
+    Blocking, and while no Chrome holds the profile; the other preferences stay as they are."""
+    preferences: Path = folder / _PROFILE_DIR / _PREFERENCES
+    kept: JsonObject = _preferences(preferences)
+    plugins: JsonValue = kept.get(_PLUGINS_KEY, {})
+    if not isinstance(plugins, dict):
         raise BrowserError(
-            "the zoom could not be written into Chrome's preferences of the profile",
-            {"path": str(preferences), "error": str(error)},
-        ) from error
+            "Chrome's preferences of the profile keep its plugins in a way Dot does not know",
+            {"path": str(preferences)},
+        )
+    if plugins.get(_SAVES_PDFS) is True:
+        return
+    changed: JsonObject = {**kept, _PLUGINS_KEY: {**plugins, _SAVES_PDFS: True}}
+    _write_preferences(preferences, changed, "Chrome's preferences of the profile could not be told to save PDFs")
 
 
 def keep_session_cookies(folder: Path, *, create: bool = False) -> None:
@@ -240,14 +257,18 @@ def keep_session_cookies(folder: Path, *, create: bool = False) -> None:
     if ending.get(_EXIT_TYPE) == _CRASHED and ending.get(_EXITED_CLEANLY) is False:
         return
     changed: JsonObject = {**kept, _PROFILE_KEY: {**ending, _EXIT_TYPE: _CRASHED, _EXITED_CLEANLY: False}}
+    _write_preferences(
+        preferences, changed, "the session cookies could not be kept in Chrome's preferences of the profile"
+    )
+
+
+def _write_preferences(path: Path, changed: JsonObject, failed: str) -> None:
+    """Write ``changed`` as the preferences Chrome keeps in ``path``; ``failed`` is what the error says."""
     try:
-        preferences.parent.mkdir(mode=_PROFILE_FOLDER_MODE, parents=True, exist_ok=True)
-        write_whole(preferences, _JSON_OBJECT.dump_json(changed).decode("utf-8"))
+        path.parent.mkdir(mode=_PROFILE_FOLDER_MODE, parents=True, exist_ok=True)
+        write_whole(path, _JSON_OBJECT.dump_json(changed).decode("utf-8"))
     except OSError as error:
-        raise BrowserError(
-            "the session cookies could not be kept in Chrome's preferences of the profile",
-            {"path": str(preferences), "error": str(error)},
-        ) from error
+        raise BrowserError(failed, {"path": str(path), "error": str(error)}) from error
 
 
 def _preferences(path: Path) -> JsonObject:

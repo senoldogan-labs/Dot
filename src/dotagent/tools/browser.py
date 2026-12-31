@@ -43,6 +43,7 @@ from dotagent.agent.sign_ins import FILL_LOGIN_TOOL as FILL_LOGIN_TOOL
 from dotagent.browser.render import (
     counted,
     describe_step,
+    fence_page,
     render_act_outcome,
     render_cut_view,
     render_find,
@@ -70,7 +71,6 @@ from dotagent.browser.safety import (
     url_flags,
 )
 from dotagent.browser.session import FILES_GIVEN, _landing_after, _steps_said, same_page_origin
-from dotagent.browser.snapshot import fence_untrusted
 from dotagent.browser.types import (
     PAGE_UNCHANGED,
     WRITING_ACTIONS,
@@ -111,7 +111,7 @@ from dotagent.core.outcomes import (
     tally_of,
 )
 from dotagent.core.paths import uploads_dir, workspace_dir
-from dotagent.core.text import redact_known
+from dotagent.core.text import is_shortened, redact_known
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
 from dotagent.notify.owner import tell_owner
@@ -257,8 +257,15 @@ def _local_file_hint(url: str) -> str:
 
 def checked_url(raw: str, config: AppConfig) -> str:
     """The absolute URL the browser may open for ``raw``; anything else is an error the model can act on, a file of this
-    Mac with what to do instead (item 596)."""
+    Mac with what to do instead (item 596), and so is an address a result showed shortened, which leads nowhere."""
     url: str = normalize_url(raw)
+    if is_shortened(url):
+        raise ToolInputError(
+            "this address was shortened in the result it is from, so it opens nothing: go on in the tab that is at it, "
+            "click its link by its ref, or read it whole with browser_links, which has the page's own at its head and "
+            "a link's when text matches that link alone",
+            {},
+        )
     verdict = check_browser_url(
         url,
         config.browser.allowed_hosts,
@@ -431,9 +438,9 @@ def _links_tool() -> RegisteredTool:
     return make_tool(
         name="browser_links",
         description=(
-            "List the links of the whole page with their full web addresses (the element list leaves addresses out). "
-            "Use it to learn where a link goes, to copy a URL into your answer, or to open a page directly with "
-            "browser_open instead of clicking."
+            "List the links of the whole page with their addresses (the element list leaves them out; a shortened one "
+            "is whole when text matches its link alone): to learn where a link goes, copy a URL to your answer, or "
+            "open it in this tab with browser_open."
         ),
         args_model=LinksArgs,
         modes=ALL_MODES,
@@ -1735,13 +1742,15 @@ def _read_text_tool() -> RegisteredTool:
         config: BrowserConfig = ctx.runtime.config.browser
         limit: int = min(args.max_chars or config.read_text_chars, text_room(ctx.output_chars, _HEADROOM_CHARS))
         text: TextView = await ctx.browser.read_text(ctx.thread_id, args.ref, args.offset or 0, limit)
-        return ok(render_text_view(text, _nonce()))
+        whole: bool = args.ref is None and not args.offset
+        notes: tuple[str, ...] = await ctx.browser.save_shown_pdfs(ctx.thread_id) if whole else ()
+        return ok(render_text_view(text, notes, _nonce()))
 
     return make_tool(
         name="browser_read_text",
         description=(
-            "Read the visible text of the page as plain text, in pages. Use it to read articles, results and long "
-            "content that the element list shortens. The result says which offset to continue from."
+            "Read the page's visible text in parts, for articles, results and long content the element list "
+            "shortens; the result says which offset is next. It saves the PDFs the page shows."
         ),
         args_model=ReadTextArgs,
         modes=ALL_MODES,
@@ -1780,7 +1789,7 @@ def _requests_tool() -> RegisteredTool:
                 "(browser_snapshot, browser_extract), or come once you scroll or search."
             )
         heading: str = f"{counted(found, 'background calls')}, newest first (#number method status type size address)"
-        listed: str = fence_untrusted(found.url, "\n".join(found.hits), _nonce())
+        listed: str = fence_page(found.url, "\n".join(found.hits), _nonce())
         return mark_untrusted(ok(f"{heading}\n{listed}"))
 
     return make_tool(
@@ -1819,7 +1828,7 @@ def _console_tool() -> RegisteredTool:
         if not found.hits:
             return ok(f"The page wrote no console message{of} since it was loaded, and threw no uncaught error.")
         heading: str = f"{counted(found, 'console messages')}, newest first (level, text, where it was written)"
-        listed: str = fence_untrusted(found.url, "\n".join(found.hits), _nonce())
+        listed: str = fence_page(found.url, "\n".join(found.hits), _nonce())
         return mark_untrusted(ok(f"{heading}\n{listed}"))
 
     return make_tool(
@@ -2918,7 +2927,8 @@ def masked_tool(tool: RegisteredTool) -> RegisteredTool:
 
 
 # The browser tools that change no page. Every other one takes the admission desktop input takes (item 3773), so a tool
-# added later is held while the owner holds the Mac unless it is named here.
+# added later is held while the owner holds the Mac unless it is named here. ``browser_read_text`` saves none of the
+# PDFs its page shows meanwhile (:meth:`BrowserSession.save_shown_pdfs`).
 PAGE_READING_TOOLS: frozenset[str] = frozenset(
     {
         "browser_console",

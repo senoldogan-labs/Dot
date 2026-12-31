@@ -23,6 +23,7 @@ def test_the_notes_name_the_page_and_say_where_the_model_stands() -> None:
     assert closed_popup_note("https://a.example/callback?code=1") == (
         "a tab opened and closed itself (https://a.example/callback?code=1); there is no tab to switch to"
     )
+    assert closed_popup_note("") == "a tab opened and closed itself; there is no tab to switch to"
     assert closed_tab_stop("https://a.example/done") == (
         "the tab was closed by the page (it was at https://a.example/done); the tab now current is shown below"
     )

@@ -579,7 +579,7 @@
     }
   },
   {
-    "description": "List the links of the whole page with their full web addresses (the element list leaves addresses out). Use it to learn where a link goes, to copy a URL into your answer, or to open a page directly with browser_open instead of clicking.",
+    "description": "List the links of the whole page with their addresses (the element list leaves them out; a shortened one is whole when text matches its link alone): to learn where a link goes, copy a URL to your answer, or open it in this tab with browser_open.",
     "name": "browser_links",
     "parameters": {
       "additionalProperties": false,
@@ -647,7 +647,7 @@
     }
   },
   {
-    "description": "Read the visible text of the page as plain text, in pages. Use it to read articles, results and long content that the element list shortens. The result says which offset to continue from.",
+    "description": "Read the page's visible text in parts, for articles, results and long content the element list shortens; the result says which offset is next. It saves the PDFs the page shows.",
     "name": "browser_read_text",
     "parameters": {
       "additionalProperties": false,

@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from typing import Self
 from urllib.parse import urlsplit
 
 from playwright.async_api import CDPSession, Dialog, Download, FileChooser, Frame, Page, Request, Response, WebSocket
@@ -20,12 +21,13 @@ from playwright.async_api import Error as PlaywrightError
 from dotagent.browser.challenge import challenge_answer
 from dotagent.browser.console import KEPT_MESSAGES, ConsoleEntry, note_message, note_page_error
 from dotagent.browser.network import KEPT_CALLS, Fetched, note_call
+from dotagent.browser.pdfs import FetchedPdf
 from dotagent.browser.safety import dialog_is_financial, safe_download_name
 from dotagent.browser.snapshot import SnapshotLine
 from dotagent.browser.types import HeldValue, Viewport
 from dotagent.core.errors import BrowserError
 from dotagent.core.logs import get_logger
-from dotagent.core.text import truncate_middle
+from dotagent.core.text import short_address, truncate_middle
 
 _log = get_logger("dotagent.browser.pages")
 
@@ -72,6 +74,11 @@ class Tab:
     download_begun: dict[str, str] = field(default_factory=dict)
     download_ids: set[str] = field(default_factory=set)
     download_watches: list["_Watch"] = field(default_factory=list)
+    # The files coming in now, each by the event of its end, with when it began (``time.monotonic``, item 4455).
+    downloading: dict[asyncio.Event, float] = field(default_factory=dict)
+    # The PDFs its page shows that Dot asked for, by address, with when the document that shows each was loaded: none is
+    # asked for twice in one document (item 4455).
+    asked: dict[str, float] = field(default_factory=dict)
     nav_idle: asyncio.Event = field(default_factory=_set_event)
     status: int | None = None
     # The document of the tab was answered with a Cloudflare challenge (:func:`challenge_answer`, item 4071).
@@ -229,7 +236,7 @@ class Lineages:
 
 def note_closed(thread: ThreadTabs, url: str, why: str) -> None:
     """Remember that the tab at ``url`` of ``thread`` closed, and what closed it (item 1209)."""
-    thread.closed.append(f"{truncate_middle(url, _CLOSED_URL_CHARS)} ({why})")
+    thread.closed.append(f"{short_address(url, _CLOSED_URL_CHARS)} ({why})")
 
 
 def missing_tab(index: int, thread: ThreadTabs) -> str:
@@ -242,7 +249,7 @@ def missing_tab(index: int, thread: ThreadTabs) -> str:
         if not thread.tabs
         else "these tabs open: "
         + "; ".join(
-            f"[{number}]{'*' if number - 1 == thread.active else ''} {truncate_middle(tab.page.url, _CLOSED_URL_CHARS)}"
+            f"[{number}]{'*' if number - 1 == thread.active else ''} {short_address(tab.page.url, _CLOSED_URL_CHARS)}"
             for number, tab in enumerate(thread.tabs, start=1)
         )
     )
@@ -409,15 +416,24 @@ class EarlyEvents:
 
 
 _MEGABYTE: int = 1024 * 1024
+# How often the file of a download that comes in is looked at for its size (:class:`_Watch`).
+_WEIGH_S: float = 0.25
+# What the bytes of a PDF begin with, whatever type its site sends it as.
+_PDF_HEAD: bytes = b"%PDF-"
+
+
+def _refuses_none(_url: str) -> str:
+    return ""
 
 
 @dataclass(frozen=True, slots=True)
 class DownloadLimits:
     """What a download may take (item 1298): the largest file, and the most the downloads folder may hold, in bytes; 0
-    is no limit."""
+    is no limit. ``refuses`` says why nothing is kept of what came from an address, "" when it may be (item 4455)."""
 
     max_bytes: int = 0
     quota_bytes: int = 0
+    refuses: Callable[[str], str] = _refuses_none
 
 
 def _megabytes(size: int) -> str:
@@ -456,12 +472,40 @@ def _room(limits: DownloadLimits, held: int) -> tuple[int | None, str]:
     return min(rooms, key=lambda room: room[0])
 
 
+def _turned_away(limits: DownloadLimits, url: str, room: int | None, why: str) -> str:
+    """Why a download from ``url`` is not begun, "" when it is. The first redirect of a new tab is followed before Dot
+    is told of the tab, so where it led is judged here (item 4455)."""
+    refused: str = limits.refuses(url)
+    if refused:
+        return f"its address may not be opened ({refused})"
+    return f"the downloads folder is at its limit, {why}" if room is not None and room <= 0 else ""
+
+
+def _written(download: Download) -> int:
+    """How much of ``download`` Chrome has written: into a file of its own beside the place Playwright gives the whole
+    one at, which Playwright's own object names from the start and its ``path`` only at the end."""
+    kept: Path = Path(download._impl_obj._artifact.absolute_path)
+    try:
+        return kept.with_name(f"{kept.name}.crdownload").stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
+def _log_weighing_end(task: asyncio.Task[None]) -> None:
+    """The look at a file that failed is logged: its size is then judged only when all of it is here."""
+    if task.cancelled() or task.exception() is None:
+        return
+    _log.error("browser_download_unweighed", error=repr(task.exception()))
+
+
 class _Watch:
     """The bytes a download has taken so far, from Chrome's own progress events for the tab, and the cancel of a
-    download that passes its room. Chrome names a download by an id that Playwright's ``Download`` does not carry, so
-    the id is the one begun for the same address that no other watch has taken."""
+    download that passes its room, while it is saved. Chrome names a download by an id that Playwright's ``Download``
+    does not carry, so the id is the one begun for the same address that no other watch has taken. Of one that a new
+    tab began, and of one whose tab has closed, Chrome tells nobody more: so the file itself is looked at too (item
+    4455)."""
 
-    def __init__(self, tab: Tab, download: Download, room: int | None, why: str) -> None:
+    def __init__(self, tab: Tab, download: Download | FetchedPdf, room: int | None, why: str) -> None:
         self.tab = tab
         self.download = download
         self.room = room
@@ -469,6 +513,39 @@ class _Watch:
         self.guid: str | None = None
         self.exceeded: bool = False
         self.cancelling: asyncio.Task[None] | None = None
+        self.weighing: asyncio.Task[None] | None = None
+
+    async def __aenter__(self) -> Self:
+        for guid, url in list(self.tab.download_begun.items()):
+            self.begun(guid, url)
+        self.tab.download_watches.append(self)
+        if self.room is not None and isinstance(self.download, Download):
+            self.weighing = asyncio.create_task(self._weigh(self.download))
+            self.weighing.add_done_callback(_log_weighing_end)
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        self.tab.download_watches.remove(self)
+        if self.weighing is not None:
+            self.weighing.cancel()
+        if self.guid is not None:
+            self.tab.download_begun.pop(self.guid, None)
+            self.tab.download_ids.discard(self.guid)
+        else:
+            _forget_unclaimed(self.tab, self.download.url)
+        if self.cancelling is not None:
+            with contextlib.suppress(PlaywrightError):
+                await self.cancelling
+
+    async def _weigh(self, download: Download) -> None:
+        while not self.exceeded:
+            await asyncio.sleep(_WEIGH_S)
+            self._took(_written(download))
+
+    def _took(self, size: int) -> None:
+        if not self.exceeded and self.room is not None and size > self.room:
+            self.exceeded = True
+            self.cancelling = asyncio.create_task(self.download.cancel())
 
     def begun(self, guid: str, url: str) -> None:
         if self.guid is None and url == self.download.url and guid not in self.tab.download_ids:
@@ -476,16 +553,14 @@ class _Watch:
             self.tab.download_ids.add(guid)
 
     def progress(self, event: Mapping[str, object]) -> None:
-        if self.room is None or self.exceeded or event.get("guid") != self.guid or self.guid is None:
+        if event.get("guid") != self.guid or self.guid is None:
             return
         sizes: list[int] = [
             size
             for size in (event.get("receivedBytes"), event.get("totalBytes"))
             if isinstance(size, int) and not isinstance(size, bool)
         ]
-        if sizes and max(sizes) > self.room:
-            self.exceeded = True
-            self.cancelling = asyncio.create_task(self.download.cancel())
+        self._took(max(sizes, default=0))
 
 
 def _on_download_begun(tab: Tab, event: Mapping[str, object]) -> None:
@@ -514,7 +589,7 @@ def _forget_unclaimed(tab: Tab, url: str) -> None:
 async def watch_downloads(tab: Tab) -> None:
     """Have the tab's downloads watched for their size while they come in (item 1298): Chrome reports the bytes taken
     only to a DevTools session that was enabled before the download began, so the tab gets one when it is registered.
-    A session that cannot be made is logged: the size is then judged when the download has finished."""
+    A session that cannot be made is logged: the file itself is looked at all the same (:class:`_Watch`)."""
     try:
         cdp: CDPSession = await tab.page.context.new_cdp_session(tab.page)
         cdp.on("Page.downloadWillBegin", partial(_on_download_begun, tab))
@@ -526,42 +601,45 @@ async def watch_downloads(tab: Tab) -> None:
     tab.downloads_cdp = cdp
 
 
-async def _on_download(tab: Tab, directory: Path, limits: DownloadLimits, download: Download) -> None:
+async def _on_download(tab: Tab, directory: Path, limits: DownloadLimits, download: Download | FetchedPdf) -> None:
     tab.events += 1
     if download.page is tab.page:
         # A download is not a navigation, so nothing is left to wait for. One of a tab that closed itself is noted on
         # another tab (item 4012), whose own navigation goes on.
         tab.nav_inflight = 0
         tab.nav_idle.set()
+    ended: asyncio.Event = asyncio.Event()
+    tab.downloading[ended] = time.monotonic()
+    try:
+        await _save(tab, directory, limits, download)
+    finally:
+        del tab.downloading[ended]
+        ended.set()
+
+
+async def _save(tab: Tab, directory: Path, limits: DownloadLimits, download: Download | FetchedPdf) -> None:
     name: str = safe_download_name(download.suggested_filename)
     target: Path = await asyncio.to_thread(unique_download_path, directory, name)
     held: int = await asyncio.to_thread(folder_bytes, directory, target) if limits.quota_bytes > 0 else 0
     room, why = _room(limits, held)
-    if room is not None and room <= 0:
-        await _refuse(tab, download, target, f"the downloads folder is at its limit, {why}")
+    turned_away: str = _turned_away(limits, download.url, room, why)
+    if turned_away:
+        await _refuse(tab, download, target, turned_away)
         _forget_unclaimed(tab, download.url)
         return
-    add_note(tab, f"download started: {target.name}")
+    started: str = f"download started: {target.name}"
+    add_note(tab, started)
     watch: _Watch = _Watch(tab, download, room, why)
-    for guid, url in list(tab.download_begun.items()):
-        watch.begun(guid, url)
-    tab.download_watches.append(watch)
     try:
-        await download.save_as(target)
-        failure: str | None = await download.failure()
+        async with watch:
+            await download.save_as(target)
+            failure: str | None = await download.failure()
     except PlaywrightError as error:
         await _ended_badly(tab, target, watch, error)
         return
     finally:
-        tab.download_watches.remove(watch)
-        if watch.guid is not None:
-            tab.download_begun.pop(watch.guid, None)
-            tab.download_ids.discard(watch.guid)
-        else:
-            _forget_unclaimed(tab, download.url)
-        if watch.cancelling is not None:
-            with contextlib.suppress(PlaywrightError):
-                await watch.cancelling
+        if started in tab.notes:
+            tab.notes.remove(started)  # not told yet, and what became of it is told next
     if watch.exceeded:
         await _discard(tab, target, f"it passed {why}")
         return
@@ -571,10 +649,27 @@ async def _on_download(tab: Tab, directory: Path, limits: DownloadLimits, downlo
         return
     size: int = await asyncio.to_thread(lambda: target.stat().st_size)
     if room is not None and size > room:
-        # Finished before a progress event said how large it was, or the watch could not be made.
+        # Finished before anything said how large it was.
         await _discard(tab, target, f"it was {_megabytes(size)}, which passes {why}")
         return
-    add_note(tab, f"download saved to {target} ({size} bytes); it was not opened")
+    pdf: Path | None = await asyncio.to_thread(_as_pdf, target)
+    add_note(
+        tab,
+        f"download saved to {target} ({size} bytes); it was not opened"
+        if pdf is None
+        else f"download saved to {pdf} ({size} bytes); it was not opened: read_file gives its text",
+    )
+
+
+def _as_pdf(target: Path) -> Path | None:
+    """The file saved at ``target`` when it is a PDF, under a name that says so: a site may send one with no type and no
+    name, and what reads a file goes by its name. ``None`` for any other file."""
+    with target.open("rb") as saved:
+        if saved.read(len(_PDF_HEAD)) != _PDF_HEAD:
+            return None
+    if target.suffix.lower() == ".pdf":
+        return target
+    return target.replace(unique_download_path(target.parent, f"{target.name}.pdf"))
 
 
 async def _discard(tab: Tab, target: Path, reason: str) -> None:
@@ -585,7 +680,7 @@ async def _discard(tab: Tab, target: Path, reason: str) -> None:
     add_note(tab, f"download of {target.name} was cancelled and deleted: {reason}")
 
 
-async def _refuse(tab: Tab, download: Download, target: Path, reason: str) -> None:
+async def _refuse(tab: Tab, download: Download | FetchedPdf, target: Path, reason: str) -> None:
     """Turn a download away before any of it is saved."""
     with contextlib.suppress(PlaywrightError):
         await download.cancel()
@@ -839,8 +934,9 @@ async def cancel_held(downloads: Sequence[Download]) -> None:
             await download.cancel()
 
 
-async def save_held(tab: Tab, directory: Path, limits: DownloadLimits, download: Download) -> None:
-    """Save, as the tab's own are, a download its page began before it was a tab (item 3993)."""
+async def save_held(tab: Tab, directory: Path, limits: DownloadLimits, download: Download | FetchedPdf) -> None:
+    """Save, as the tab's own are, a download its page began before it was a tab (item 3993), or a PDF its page gave
+    (item 4455)."""
     await _on_download(tab, directory, limits, download)
 
 

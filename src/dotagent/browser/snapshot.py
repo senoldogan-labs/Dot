@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from urllib.parse import urljoin
 
 from dotagent.browser.types import Dropdown, DropdownOption
-from dotagent.core.text import unclosing, without_trailing_blanks
+from dotagent.core.text import unclosing, with_addresses, without_trailing_blanks
 
 _INDENT: re.Pattern[str] = re.compile(r"^( *)- ")
 _BOX: re.Pattern[str] = re.compile(r" \[box=(-?[\d.]+),(-?[\d.]+),([\d.]+),([\d.]+)\]")
@@ -418,9 +418,10 @@ def _link_targets(lines: Sequence[SnapshotLine]) -> dict[int, str | None]:
 
 
 def link_lines(lines: Sequence[SnapshotLine], base_url: str, needle: str, limit: int) -> tuple[str, ...]:
-    """Links of the whole page as ``ref  text -> absolute URL``; ``needle`` filters on text and URL (any case)."""
+    """Links of the whole page as ``ref  text -> absolute URL``, shortened but for a link that is listed alone
+    (:func:`with_addresses`); ``needle`` filters on text and URL (any case)."""
     lowered: str = needle.lower()
-    hits: list[str] = []
+    hits: list[tuple[str, str]] = []
     targets: dict[int, str | None] = _link_targets(lines)
     for index, line in enumerate(lines):
         if line.role != "link" or line.ref is None:
@@ -429,13 +430,12 @@ def link_lines(lines: Sequence[SnapshotLine], base_url: str, needle: str, limit:
         if href is None or href.lower().startswith(_HIDDEN_SCHEMES):
             continue
         target: str = urljoin(base_url, href)
-        shown_target: str = target if len(target) <= _MAX_LINK_CHARS else f"{target[: _MAX_LINK_CHARS - 1]}…"
         label: str = " ".join(line.name.split()) or "(no text)"
         if lowered in f"{label} {target}".lower():
-            hits.append(f"{line.ref}  {label} -> {shown_target}")
+            hits.append((f"{line.ref}  {label} -> ", target))
             if len(hits) >= limit:
                 break
-    return tuple(hits)
+    return with_addresses(hits, _MAX_LINK_CHARS)
 
 
 _FRAME_OF_REF: re.Pattern[str] = re.compile(r"^(f\d+)?e")

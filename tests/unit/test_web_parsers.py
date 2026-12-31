@@ -128,6 +128,13 @@ def test_the_links_of_a_page_of_many_are_listed_in_a_moment() -> None:
         "e1  outer -> https://docs.test/out",
         "e2  inner -> https://docs.test/in",
     )
+    # A long value of an address is left out of a list, and there for a link that is listed alone (item 4455).
+    long: str = f"/letter?signed={'k' * 900}&page=2"
+    signed = parse_snapshot(nested.replace("/in\n", f"{long}\n"))
+    assert link_lines(signed, "https://docs.test/", "", 10)[1] == (
+        "e2  inner -> https://docs.test/letter?signed=[shortened: 900 characters]&page=2"
+    )
+    assert link_lines(signed, "https://docs.test/", "inner", 10) == (f"e2  inner -> https://docs.test{long}",)
 
 
 _METADATA_AND_BREAKS: str = """<!doctype html><html><head>

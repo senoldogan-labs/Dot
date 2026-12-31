@@ -4,7 +4,11 @@ defaults the config ships with."""
 import asyncio
 from pathlib import Path
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from playwright.async_api import Download
+from structlog.testing import capture_logs
 
 from dotagent.browser.pages import (
     DownloadLimits,
@@ -127,3 +131,18 @@ async def test_a_download_of_another_tab_leaves_the_wait_for_this_ones_navigatio
 
     await _on_download(tab, tmp_path, full, cast(Any, _Download(tab, url, "second", [])))
     assert tab.nav_inflight == 0 and tab.nav_idle.is_set()
+
+
+async def test_a_file_that_cannot_be_looked_at_while_it_comes_in_is_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where Playwright keeps it is Playwright's own (item 4455): moved by an update, the limit would hold no longer."""
+    monkeypatch.setattr("dotagent.browser.pages._WEIGH_S", 0.0)
+    tab: Tab = Tab(page=cast(Any, MagicMock()))
+    download = MagicMock(spec=Download, url="https://files.example/talk.bin", suggested_filename="talk.bin")
+    download.save_as = lambda _: asyncio.sleep(0.05)
+    download.failure = AsyncMock(return_value=None)
+    with capture_logs() as logs:
+        await _on_download(tab, tmp_path, DownloadLimits(max_bytes=_MB), cast(Any, download))
+    assert [entry["event"] for entry in logs] == ["browser_download_unweighed"]
+    assert "download saved to" in tab.notes[-1]

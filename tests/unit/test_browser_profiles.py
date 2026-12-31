@@ -21,6 +21,7 @@ from dotagent.browser.profiles import (
     keep_session_cookies,
     listed_profiles,
     profile_dir,
+    save_opened_pdfs,
     write_default_zoom,
 )
 from dotagent.config import BrowserProfileName
@@ -226,3 +227,18 @@ def test_a_profile_state_dot_does_not_know_is_refused_and_left_as_it_was(tmp_pat
     with pytest.raises(BrowserError):
         keep_session_cookies(tmp_path)
     assert (tmp_path / "Default" / "Preferences").read_text(encoding="utf-8") == '{"profile": "Dot"}'
+
+
+def test_a_profile_is_told_to_save_pdfs_and_its_other_preferences_stay(tmp_path: Path) -> None:
+    """Item 4455: Chrome reads the word as it starts, on a profile it never started on as on any other."""
+    preferences: Path = tmp_path / "Default" / "Preferences"
+    save_opened_pdfs(tmp_path)
+    assert json.loads(preferences.read_text(encoding="utf-8")) == {"plugins": {"always_open_pdf_externally": True}}
+    preferences.write_text(
+        '{"zoom": 1, "plugins": {"migrated": 2, "always_open_pdf_externally": false}}', encoding="utf-8"
+    )
+    save_opened_pdfs(tmp_path)
+    assert json.loads(preferences.read_text(encoding="utf-8")) == {
+        "zoom": 1,
+        "plugins": {"migrated": 2, "always_open_pdf_externally": True},
+    }

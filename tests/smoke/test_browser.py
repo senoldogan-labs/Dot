@@ -687,7 +687,10 @@ async def test_a_tab_whose_page_answers_late_still_stops_the_batch(browser: Brow
     ]
     outcome: ActOutcome = await act(browser, "late-tab", steps, False)
     assert [report.outcome for report in outcome.steps] == ["done", "skipped"]
-    assert outcome.stopped == "a new tab opened; use browser_switch_tab to work in it"
+    assert outcome.stopped == (
+        "a new tab opened; use browser_switch_tab to work in it, or, for a site that allows one tab, close it and open "
+        "its address here with browser_open"
+    )
     assert [tab.title for tab in outcome.view.tabs] == ["Opens late", "Late tab"]
 
 

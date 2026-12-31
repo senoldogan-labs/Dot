@@ -2,6 +2,7 @@
 a call made during it, the steps left of a batch at work when it is asked for, and a value not yet typed."""
 
 import asyncio
+import os
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -113,6 +114,23 @@ async def test_a_call_during_a_hold_is_refused_and_runs_after_it(held: tuple[Bro
     _drop(hold)
     outcome: ActOutcome = await session.act("chat", click, False, refuse_secret_field, True)
     assert "Saved" in outcome.view.body
+
+
+async def test_a_read_during_a_hold_saves_no_pdf_the_page_shows(
+    held: tuple[BrowserSession, RemoteHold], tmp_path: Path
+) -> None:
+    """Reading goes on during a hold; a PDF would be asked of the site with the owner's session (item 4455)."""
+    session, hold = held
+    downloads: Path = tmp_path / "downloads"
+    await asyncio.to_thread(downloads.mkdir)
+    await session.open_url("chat", "about:blank", True)
+    shown: str = "<embed type='application/pdf' src='data:application/pdf,%25PDF-1.4'>"
+    await session.run_script("chat", f"document.body.innerHTML = {shown!r}", 10, False)
+    _phone(hold)()
+    assert "were not saved: Desktop input paused" in " ".join(await session.save_shown_pdfs("chat"))
+    assert await asyncio.to_thread(os.listdir, downloads) == []
+    _drop(hold)
+    assert "download saved to" in " ".join(await session.save_shown_pdfs("chat"))
 
 
 async def test_a_hold_asked_for_during_a_batch_waits_for_it_and_stops_its_next_step(
