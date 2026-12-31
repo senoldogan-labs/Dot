@@ -667,6 +667,13 @@ Both modes share what follows.
   clicked in its place. When no chooser opens and the page has exactly one file field, that field takes them, since no
   other control can be the one meant. A field beside the element, on a page with several, is not taken, as it may be
   another control's.
+  On a page with exactly one file field (item 4442) an element that never holds still, while it stays on top under its
+  own middle, is clicked as it moves after a quarter of a second, once the page has been open for eight seconds: before
+  that its script may not hear a click yet. One that is disabled, or that an animation moves which ends, is waited for
+  as above. A click made without that wait leaves the chooser the five seconds in which Chrome lets a page open one.
+  On every page a form control that is still disabled after `action_timeout_s` is not clicked, as Chrome gives it no
+  click. Files that an opened chooser does not take go to no other field. A page that does not answer within that time
+  once an opened chooser was given them counts as holding them, and the result says so.
   A control the page drew anew since the view that showed its ref (a mail or post composer redraws its toolbar, also
   while the upload waits for its yes; the ref was then "not in the latest snapshot") is looked for in a new snapshot of
   the whole page (item 1199): the one control of the same role and name, in the same frame, takes the files, and the

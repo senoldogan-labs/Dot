@@ -251,6 +251,39 @@ setTimeout(tick, 1500)</script>""",
 <input type="file" hidden><p>File: <span id="got">none</span></p>
 <script>function draw(count) { document.getElementById('bar').innerHTML =
   '<button type="button" aria-controls="f">Attach file</button>'.repeat(count) } draw(1)</script>""",
+    # Item 4442: an upload button that an ordinary click does not get to press, beside the page's one file field: it
+    # never holds still, or (#off) it is disabled, or (#off-soon) both, disabled for a second. A click opens nothing, or
+    # a chooser for a field made only then: at once, after 4.5 s, or once its script held the page for 2.5 s. #busy
+    # works on the file for longer than the action timeout. The page has faded in and says that it was opened a minute
+    # ago, but for #late: opened just now, it hears a click only after two seconds.
+    "/upload-held": """<!doctype html><title>Held</title>
+<style>@keyframes drift { from { transform: translateX(0) } to { transform: translateX(4px) } }
+@keyframes come { from { opacity: 0 } } body { animation: come 1ms both }
+#attach { width: 200px; height: 40px } .restless { animation: drift 40ms infinite alternate }</style>
+<button type="button" id="attach">Attach CV</button><input type="file" multiple id="field" hidden>
+<p id="given">Nothing given</p>
+<script>
+const attach = document.getElementById('attach');
+let gifts = 0;
+const hold = (ms) => { const end = performance.now() + ms; while (performance.now() < end); };
+const takes = (input, whose) => { input.type = 'file'; input.onchange = () => {
+  document.getElementById('given').textContent = `${++gifts} given, to the ${whose} field: ${input.files[0].name}`;
+  if (way === 'busy') hold(8500); };
+  return input; };
+takes(document.getElementById('field'), 'only');
+const chooser = () => takes(document.createElement('input'), 'made').click();
+const way = location.hash.slice(1), now = performance.now.bind(performance);
+if (way !== 'late') performance.now = () => now() + 60000;
+const click = {
+  timer: () => setTimeout(chooser, 4500),
+  script: () => { hold(2500); chooser(); },
+  soon: chooser, busy: chooser, late: chooser, 'off-soon': chooser,
+}[way];
+setTimeout(() => { attach.onclick = click; }, way === 'late' ? 2000 : 0);
+attach.disabled = way.startsWith('off');
+attach.className = way === 'off' ? '' : 'restless';
+if (way === 'off-soon') setTimeout(() => { attach.disabled = false; }, 1000);
+</script>""",
     # A dialog opens 0.9 s after the first click (past the watch of its effect, item 739), one that says the order is
     # placed after the second (item 698).
     "/asks": """<!doctype html><title>Asks</title>
@@ -1048,6 +1081,47 @@ async def test_a_control_that_names_its_field_or_never_holds_still_or_opens_noth
     with pytest.raises(BrowserError, match="uploading the files failed"):
         await browser.upload("upload2", ref_of(view.body, 'button "Choose file"'), [str(cv)], True)
     assert "Layer: untouched" in (await browser.read_text("upload2", None, 0, 2000)).text
+
+
+@pytest.mark.parametrize(
+    ("way", "whose"),
+    (
+        ("nothing", "only"),
+        ("timer", "made"),
+        ("script", "made"),
+        ("busy", "made"),
+        ("late", "made"),
+        ("off", "only"),
+        ("off-soon", "made"),
+    ),
+)
+async def test_an_upload_button_that_moves_or_is_disabled_costs_no_wait_in_vain_and_no_wrong_field(
+    browser: BrowserSession, site: str, tmp_path: Path, way: str, whose: str
+) -> None:
+    """Item 4442: such an upload took 12 s, 8 of them for a button to hold still that never did. It is clicked as it
+    moves, unless its page was opened just now, and its chooser has Chrome's five seconds: one that came after four, or
+    that a script took more than two to open, found the files in the page's only field, another control's, and so did
+    one whose page was long at work on the file. A disabled button is waited for as before, and not clicked in vain."""
+    cv: Path = _file(tmp_path / "cv.pdf")
+    thread: str = f"held-{way}"  # a tab of its own: one that only gets another fragment keeps its document
+    view: PageView = await browser.open_url(thread, f"{site}/upload-held#{way}", True)
+    started: float = time.monotonic()
+    after: PageView = await browser.upload(thread, ref_of(view.body, 'button "Attach CV"'), [str(cv)], True)
+    took: float = time.monotonic() - started
+    assert f"1 given, to the {whose} field: cv.pdf" in after.body, after.body
+    assert any("did not answer in time" in note for note in after.notes) == (way == "busy"), after.notes
+    assert took < 12.0  # the two waits in vain, for eight seconds and for four, never took less
+
+
+async def test_files_an_opened_chooser_does_not_take_go_to_no_other_field(
+    browser: BrowserSession, site: str, tmp_path: Path
+) -> None:
+    """Item 4442: two files for a chooser that takes one went to the page's only file field, another control's."""
+    files: list[str] = [str(_file(tmp_path / name)) for name in ("cv.pdf", "letter.pdf")]
+    view: PageView = await browser.open_url("one-only", f"{site}/upload-held#soon", True)
+    with pytest.raises(BrowserError, match="uploading the files failed"):
+        await browser.upload("one-only", ref_of(view.body, 'button "Attach CV"'), files, True)
+    assert "Nothing given" in (await browser.read_text("one-only", None, 0, 2000)).text
 
 
 async def test_an_upload_control_the_page_drew_anew_since_it_was_read_still_takes_the_files(

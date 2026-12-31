@@ -719,7 +719,8 @@ async def _on_file_chooser(tab: Tab, chooser: FileChooser) -> None:
     tab.events += 1
     add_note(
         tab,
-        "a file chooser tried to open and was cancelled; use browser_upload with the ref of the upload button or input",
+        "a file chooser tried to open and was cancelled; for files the page does not hold yet, use browser_upload with "
+        "the ref of the upload button or input",
     )
 
 

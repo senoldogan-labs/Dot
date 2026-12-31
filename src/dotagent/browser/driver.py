@@ -3677,32 +3677,81 @@ async def _document_mark(page: Page) -> object:
         return None
 
 
-async def _chooser_files(page: Page, trigger: Locator, paths: list[str], timeout_ms: int) -> None:
+async def _says(trigger: Locator, script: str) -> bool:
+    """Whether ``trigger`` answers ``script`` with true, and in time."""
+    try:
+        async with asyncio.timeout(_COUNT_TIMEOUT_S):
+            return await trigger.evaluate(script) is True
+    except TimeoutError:
+        return False
+
+
+async def _click_once(trigger: Locator, timeout_ms: int, force: bool) -> None:
+    """Click ``trigger``. A click that went out counts as made although its answer comes late: the page is at work on
+    it, perhaps on the file chooser."""
+    try:
+        await trigger.click(timeout=timeout_ms, force=force)
+    except PlaywrightTimeoutError as error:
+        if not press_may_have_landed(str(error)):
+            raise
+
+
+async def _chooser_files(
+    page: Page, trigger: Locator, paths: list[str], timeout_ms: int, patience_ms: int, latest_ms: int
+) -> bool:
     """Click ``trigger`` and hand the files to the file chooser it opens. A click that waits for the element to hold
-    still and does not get it within ``timeout_ms`` is made once more without that wait, which a custom button that a
+    still and does not get it within ``patience_ms`` is made once more without that wait, which a custom button that a
     script keeps redrawing never passes (item 745), but only when the element itself is what lies at its middle
     (:data:`_ON_TOP_SCRIPT`): a forced click lands on whatever is there, and a layer over the button (a bar that sends a
-    form, a cookie banner) is never clicked in its place."""
+    form, a cookie banner) is never clicked in its place. That click and its chooser have ``latest_ms``. Returns whether
+    the page did not answer in time once the chooser was given the files: it may be at work on them."""
     try:
         async with page.expect_file_chooser(timeout=timeout_ms) as chooser_info:
-            await trigger.click(timeout=timeout_ms)
+            await _click_once(trigger, patience_ms, False)
     except PlaywrightTimeoutError as error:
         if "filechooser" in str(error):
             raise  # the click went through and opened no chooser: a second click would not
-        try:
-            async with asyncio.timeout(_COUNT_TIMEOUT_S):
-                on_top: object = await trigger.evaluate(_ON_TOP_SCRIPT)
-        except TimeoutError:
-            on_top = False
-        if on_top is not True:
-            raise  # something else lies over it, and a forced click would land on that
-        async with page.expect_file_chooser(timeout=_FORCED_CLICK_TIMEOUT_MS * 2) as chooser_info:
-            await trigger.click(timeout=_FORCED_CLICK_TIMEOUT_MS, force=True)
+        if not await _says(trigger, _ON_TOP_SCRIPT) or await _says(trigger, "(el) => el.matches(':disabled')"):
+            if patience_ms == timeout_ms:
+                raise  # a forced click would land on what lies over it, and Chrome gives a disabled control none
+            return await _chooser_files(page, trigger, paths, timeout_ms, timeout_ms, latest_ms)  # that may change
+        async with page.expect_file_chooser(timeout=latest_ms) as chooser_info:
+            await _click_once(trigger, _FORCED_CLICK_TIMEOUT_MS, True)
     chooser = await chooser_info.value
-    await chooser.set_files(paths)
+    try:
+        await chooser.set_files(paths)
+    except PlaywrightTimeoutError as error:
+        _log.info("browser_upload_answered_late", url=page.url, error=truncate_middle(str(error), 300))
+        return True
+    return False
 
 
 _FORCED_CLICK_TIMEOUT_MS: int = 2000
+# How long a forced click and its file chooser may take: Chrome lets a page open one for five seconds after a click.
+_CHOOSER_LATEST_MS: int = 5500
+# Whether the element never holds still and is yet what a click at its middle reaches (item 4442): for a quarter of a
+# second it stood nowhere for three frames, on top all the while at the middle it had in the first. (Two alike are no
+# rest: the page's clock may stand at the next frame already as the look begins, and a script's timer misses a frame.)
+# Never while a wait may still help: on a page opened less than eight seconds ago, whose script may not hear a click
+# yet, for a disabled element, and while an animation runs that ends.
+_RESTLESS_SCRIPT: str = """(el) => new Promise((resolve) => {
+  const began = performance.now();
+  if (began < 8000 || el.closest(':disabled, [aria-disabled=true]')) return resolve(false);
+  const ends = (one) => one.playState === 'running' && one.effect?.target?.contains(el)
+    && Number.isFinite(one.effect.getComputedTiming().endTime);
+  let last = el.getBoundingClientRect(), alike = 0;
+  const x = last.x + last.width / 2, y = last.y + last.height / 2;
+  const look = () => {
+    const box = el.getBoundingClientRect(), hit = el.getRootNode().elementFromPoint(x, y);
+    alike = ['x', 'y', 'width', 'height'].every((side) => box[side] === last[side]) ? alike + 1 : 0;
+    last = box;
+    if (alike === 2 || !(hit === el || el.contains(hit))) return resolve(false);
+    if (performance.now() - began < 250) return requestAnimationFrame(look);
+    resolve(!document.getAnimations().some(ends));
+  };
+  requestAnimationFrame(look);
+  setTimeout(() => resolve(false), 500);  // a page that draws no frames
+})"""
 # Whether the element is what a click at its middle reaches: itself or an element inside it is the topmost there.
 _ON_TOP_SCRIPT: str = """(el) => {
   const box = el.getBoundingClientRect();
@@ -3711,11 +3760,12 @@ _ON_TOP_SCRIPT: str = """(el) => {
 }"""
 
 
-async def upload_files(page: Page, ref: str, paths: list[str], timeout_ms: int) -> None:
+async def upload_files(page: Page, ref: str, paths: list[str], timeout_ms: int) -> bool:
     """Hand the files to the file field of the element ``ref`` (:func:`_file_field_of`): straight into it, without a
     click, since sites hide the field off the screen or under an icon and a click on it waits for nothing; else click
     the element and hand them to the file chooser it opens (:func:`_chooser_files`); when that opens none, the only
-    file field of the page takes them (item 745)."""
+    file field of the page takes them (item 745). On a page with one, an element that never holds still is clicked
+    without waiting for it to (item 4442). Returns whether the page did not answer in time once a chooser had them."""
     trigger: Locator = await live_locator(page, ref, "upload")
     try:
         field: Locator | ElementHandle | None = await _file_field_of(trigger)
@@ -3724,19 +3774,25 @@ async def upload_files(page: Page, ref: str, paths: list[str], timeout_ms: int) 
                 await field.set_input_files(paths, timeout=timeout_ms)
             finally:
                 await field.dispose()
-            return
+            return False
         if field is not None:
             await field.set_input_files(paths, timeout=timeout_ms)
-            return
+            return False
         document: object = await _document_mark(page)
+        patience_ms, latest_ms = timeout_ms, _FORCED_CLICK_TIMEOUT_MS * 2
+        if await _only_file_field(page, document) is not None:
+            latest_ms = _CHOOSER_LATEST_MS
+            if await _says(trigger, _RESTLESS_SCRIPT):
+                patience_ms = 1  # Playwright takes 0 for no limit
         try:
-            await _chooser_files(page, trigger, paths, timeout_ms)
-        except PlaywrightError as chooser_error:
+            return await _chooser_files(page, trigger, paths, timeout_ms, patience_ms, latest_ms)
+        except PlaywrightTimeoutError as chooser_error:  # no chooser: files that one refuses go to no other field
             only: Locator | None = await _only_file_field(page, document)
             if only is None:
                 raise
             _log.info("browser_upload_by_only_field", url=page.url, error=truncate_middle(str(chooser_error), 300))
             await only.set_input_files(paths, timeout=timeout_ms)
+            return False
     except PlaywrightError as error:
         raise _failure("uploading the files failed", page, {"ref": ref}, error) from error
 
