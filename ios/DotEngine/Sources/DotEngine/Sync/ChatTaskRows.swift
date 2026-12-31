@@ -119,7 +119,7 @@ private func builtTask(_ run: RunRecord, events: [EventRecord], schedules: [Chat
         writing: nil, thinking: nil, printing: [:])
     if let kept: MemoRun = memo.tasks[run.id], kept.inputs == inputs { return kept.built.rows }
     let made: MemoRun = MemoRun(
-        inputs: inputs, stored: storedRows(inputs.stored, timeline: timeline, ended: [], images: madeImages(of: run.id, events: timeline.events)))
+        inputs: inputs, stored: storedRows(inputs.stored, timeline: timeline, from: nil, ended: [], images: madeImages(of: run.id, events: timeline.events)))
     memo.tasks[run.id] = made
     return made.built.rows
 }
