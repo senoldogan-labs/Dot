@@ -28,7 +28,7 @@ final class TranscriptPlace {
     fileprivate weak var probe: UIView?
 
     /// Older rows join above what is on the screen. The lazy stack makes its rows anew then, in a pass or two, so no row tells
-    /// how far it moved: for that moment what is read keeps its way to the transcript's end.
+    /// how far it moved: for that moment what is read keeps its way to the transcript's end, but for what is written there.
     func olderRowsJoin() { joining = true }
 
     /// How far the offset was moved here since the last call, so that it is not taken for the owner's scroll.
@@ -52,7 +52,8 @@ final class TranscriptPlace {
         if joining, grown != 0 { (joining, joinedUntil) = (false, CACurrentMediaTime() + 0.1) }
         let screen: ClosedRange<CGFloat> = scroll.contentOffset.y...(scroll.contentOffset.y + scroll.bounds.height)
         let top = stood.filter { $0.value.maxY > screen.lowerBound && $0.value.minY < screen.upperBound }.min { $0.value.minY < $1.value.minY }
-        let shift: CGFloat = CACurrentMediaTime() < joinedUntil ? grown : top.map { (stands[$0.key] ?? $0.value).minY - $0.value.minY } ?? 0
+        let written: CGFloat = stands.reduce(0) { sum, row in sum + row.value.height - (stood[row.key] ?? row.value).height }
+        let shift: CGFloat = CACurrentMediaTime() < joinedUntil ? grown - written : top.map { (stands[$0.key] ?? $0.value).minY - $0.value.minY } ?? 0
         height = scroll.contentSize.height
         stood.merge(stands) { _, now in now }
         stands.removeAll(keepingCapacity: true)
@@ -60,8 +61,9 @@ final class TranscriptPlace {
         // The end's anchor follows by itself, but for a second change in one pass: the page stands where the end was then.
         let end: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
         guard !endIsHeld || abs(scroll.contentOffset.y + shift - end) < 1 else { return }
-        moved += shift
-        scroll.contentOffset.y += shift
+        let from: CGFloat = scroll.contentOffset.y
+        scroll.contentOffset.y = max(from + shift, -scroll.adjustedContentInset.top)
+        moved += scroll.contentOffset.y - from
     }
 }
 

@@ -1076,7 +1076,7 @@ struct ChatScreen: View {
             // What is read stays in its place as rows above it are measured, change or join (item 4469).
             .background { HoldsTranscriptPlace(place: place, endIsHeld: { pinned && !ownerScrolls }) }
             .coordinateSpace(.named(TranscriptPlace.space))
-            .onChange(of: ids.first) { place.olderRowsJoin() }
+            .onChange(of: ids.first) { before, _ in if let before, ids.dropFirst().contains(before) { place.olderRowsJoin() } }
         }
         // The window's first block stays where it is once the chat's view is in (item 2633): a block that streams in at the
         // end adds to the window and never pushes one out of its top, which would move the rows under the owner's eyes.

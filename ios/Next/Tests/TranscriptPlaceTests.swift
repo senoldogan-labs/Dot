@@ -32,7 +32,7 @@ final class TranscriptPlaceTests: XCTestCase {
                 stack(AnyView(ForEach(page.rows) { row in Color.gray.frame(height: row.height).stands(in: page.place, as: String(row.id)).id(row.id) }))
                     .background { HoldsTranscriptPlace(place: page.place, endIsHeld: { page.endIsHeld }) }
                     .coordinateSpace(.named(TranscriptPlace.space))
-                    .onChange(of: page.rows.first?.id) { page.place.olderRowsJoin() }
+                    .onChange(of: page.rows.first?.id) { before, _ in if page.rows.dropFirst().contains(where: { $0.id == before }) { page.place.olderRowsJoin() } }
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
         }
@@ -96,6 +96,20 @@ final class TranscriptPlaceTests: XCTestCase {
         page.rows.insert(contentsOf: (60..<100).map { Row(id: $0, height: 90) }, at: 0)
         laidOut(page, scroll)
         XCTAssertEqual(scroll.contentSize.height - scroll.contentOffset.y, read, accuracy: 1)
+    }
+
+    /// Find in chat draws every row, and closing it the newest alone: what left above a match the owner went to is no join, and
+    /// the page stays on the rows that are left.
+    func testRowsThatLeaveTheTopLeaveThePageOnTheRest() throws {
+        let page: Page = Page(Array(repeating: 90, count: 130))
+        let (window, scroll) = try shown(page) { rows in LazyVStack(spacing: 0) { rows } }
+        defer { window.isHidden = true }
+        scroll.contentOffset.y = 2_000
+        laidOut(page, scroll)
+        page.rows.removeFirst(100)
+        laidOut(page, scroll)
+        XCTAssertGreaterThanOrEqual(scroll.contentOffset.y, -scroll.adjustedContentInset.top)
+        XCTAssertLessThanOrEqual(scroll.contentOffset.y, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height + 1)
     }
 
     private func shown(_ page: Page, @ViewBuilder stack: @escaping (AnyView) -> some View) throws -> (UIWindow, UIScrollView) {
