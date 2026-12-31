@@ -57,7 +57,7 @@ async def cmd_schedule_list(command: ScheduleListCommand) -> int:
         records: list[ScheduleRecord] = sorted(await store.list_schedules(), key=schedule_order)
     for record in records:
         sys.stdout.write(f"{render_schedule_entry(record, await schedule_zone(record.options, zone))}\n")
-    sys.stderr.write(f"{render_schedule_header(len(records), zone)}\n")
+    sys.stderr.write(f"{render_schedule_header(len(records), zone)} {DAEMON_NOTE}\n")
     return 0
 
 

@@ -21,6 +21,7 @@ from pydantic import Field
 from dotagent.core.errors import NotFoundError, ToolInputError
 from dotagent.core.text import redact_known, truncate_tail, unclosing
 from dotagent.policy.types import ActionInfo
+from dotagent.scheduler.plans import schedule_revision
 from dotagent.secrets import known_secrets
 from dotagent.store.db import Store
 from dotagent.store.models import ApprovalRecord, DeletedRunRecord, RunRecord, ThreadRecord, TodoRecord
@@ -130,7 +131,8 @@ async def _schedule(store: Store, record_id: str) -> _Recalled:
     lines: list[str] = [
         f"Schedule {schedule.id}: {schedule.name} ({'on' if schedule.enabled else 'off'}, last {schedule.last_status})"
         + ("" if schedule.thread_id is None else f", chat {schedule.thread_id}"),
-        f"Goal: {_clip(schedule.goal, _GOAL_CHARS)}",
+        # Whole, with what a rewrite of it names (item 4443): a goal written from a part of it would lose the rest.
+        f"Goal (revision {schedule_revision(schedule)}):\n{schedule.goal}",
     ]
     # A schedule a run made after it read outside content may hold those words in its name and goal, as its firings
     # start marked for (item 978, the security audit of 2026-11-05).

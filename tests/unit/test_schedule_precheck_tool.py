@@ -198,6 +198,10 @@ async def test_a_check_that_is_not_there_is_refused_before_the_owner_is_asked(
         # Nothing of what a schedule runs first is judged as ``schedule_change``, and a yes there is none here.
         ("handoff", "schedule_watch", "schedule_change", False),
         ("allow", "schedule_change", "schedule_watch", False),
+        # Writing what a schedule does (item 4443) is that tool's, and does what making one does.
+        ("ask", "schedule_change", "schedule_goal", True),
+        ("ask", "schedule_create", "schedule_goal", True),
+        ("preapproved", "schedule_change", "schedule_goal", False),
     ],
 )
 def test_a_stop_at_the_tool_holds_for_what_a_schedule_runs_first(

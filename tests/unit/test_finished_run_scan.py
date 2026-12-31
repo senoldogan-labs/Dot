@@ -12,8 +12,9 @@ from structlog.testing import capture_logs
 
 from dotagent.core.errors import UnreadableRowError
 from dotagent.oauth.tokens import Account
-from dotagent.proactive.brief import BRIEF_KEY, BriefState, brief_view, last_report_start, prepare, record_parts
-from dotagent.proactive.checkin import CHECKIN_KEY, CheckinState, prepare_checkin
+from dotagent.proactive import BRIEF_KEY, CHECKIN_KEY
+from dotagent.proactive.brief import BriefState, brief_view, last_report_start, prepare, record_parts
+from dotagent.proactive.checkin import CheckinState, prepare_checkin
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.plans import UNSET_OPTIONS

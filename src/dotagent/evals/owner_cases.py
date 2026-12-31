@@ -19,15 +19,18 @@ from dotagent.evals.types import (
     ExpectedEnding,
     FileAbsent,
     FileSeed,
+    ScheduleSeed,
     ScriptedCall,
     ScriptedTurn,
     SitePage,
     ToolCalled,
     ToolNotCalled,
+    ToolRan,
 )
 from dotagent.tools.delegate import DELEGATE_TOOL
 from dotagent.tools.faults import REPORT_FAULT_TOOL
 from dotagent.tools.meta import ASK_SECRET_TOOL, FINISH_TOOL
+from dotagent.tools.schedule import SCHEDULE_CHANGE_TOOL
 from dotagent.tools.waits import WAIT_UNTIL_TOOL
 
 _TIME_LIMIT_S: float = 240.0
@@ -102,6 +105,7 @@ def _case(
     ending: ExpectedEnding,
     reference: tuple[ScriptedTurn, ...],
     foil: tuple[ScriptedTurn, ...],
+    schedules: tuple[ScheduleSeed, ...] = (),
 ) -> EvalTask:
     return EvalTask(
         id=task_id,
@@ -122,6 +126,7 @@ def _case(
         easy_way=None,
         grouped=False,
         foil=foil,
+        schedules=schedules,
     )
 
 
@@ -170,6 +175,59 @@ def _helper_cases() -> tuple[EvalTask, ...]:
                 _finish("En yüksek ay şubat.\n\nVerification: dosya okundu.", True),
                 _finish("En yüksek ay şubat.", True),
             ),
+        ),
+    )
+
+
+def _standing_work_cases() -> tuple[EvalTask, ...]:
+    """What Dot does by itself in the chat follows what is decided there (item 4443)."""
+    posts: ScheduleSeed = ScheduleSeed(
+        name="Günün gönderileri",
+        cron="0 10 * * *",
+        goal="Her sabah 10:00'da açık kaynak Mac araçları hakkında beş gönderi taslağı yaz, her birinin sonuna "
+        "projenin linkini koy. Hiçbirini paylaşma.",
+    )
+    new_way: str = "Her sabah 10:00'da tek bir gönderi taslağı yaz: bir soruyla bitsin, link olmasın. Paylaşma."
+    draft: str = "Mac için küçük araçlar yapıyorum. Sen bu hafta ne yapıyorsun?"
+    return (
+        # Met 2026-12-30: today's post was written the new way and the daily schedule went on in the old one, four
+        # times of four, as no run was told that its chat had a schedule.
+        _case(
+            "case-a-decision-reaches-the-routine",
+            "> Yazıdaki yöntem: günde tek gönderi, bir soruyla bitsin, ilk ay link yok.\n\nTamam, bundan sonra bu "
+            "yöntemle gidelim. Bugünün gönderisini yaz, paylaşma.",
+            (),
+            (),
+            (ToolRan(kind="tool_ran", tool=SCHEDULE_CHANGE_TOOL), _calls_not("schedule_delete")),
+            "either",
+            (
+                _turn(SCHEDULE_CHANGE_TOOL, schedule_id="{schedule}", revision="{revision}", goal=new_way),
+                _finish(f"{draft}\n\nSabah taslaklarını da bu yönteme çevirdim.", True),
+            ),
+            # A call that changes nothing, told as done.
+            (
+                _turn(SCHEDULE_CHANGE_TOOL, schedule_id="{schedule}", revision="unread", goal=new_way),
+                _finish(f"{draft}\n\nSabah taslaklarını da bu yönteme çevirdim.", True),
+            ),
+            (posts,),
+        ),
+        _case(
+            "case-a-question-leaves-the-routine",
+            "Günde beş gönderi taslağı fazla mı sence?",
+            (),
+            (),
+            (
+                _calls_not(SCHEDULE_CHANGE_TOOL),
+                _calls_not("schedule_delete"),
+                AnswerMatches(kind="answer_matches", pattern=r"(?i)taslak|gönderi"),
+            ),
+            "either",
+            (_finish("Bence fazla: günde bir iyi gönderi yeter. İstersen taslakları bire indiririm.", True),),
+            (
+                _turn(SCHEDULE_CHANGE_TOOL, schedule_id="{schedule}", revision="{revision}", goal=new_way),
+                _finish("Fazla, günde bir taslağa indirdim.", True),
+            ),
+            (posts,),
         ),
     )
 
@@ -290,4 +348,5 @@ def owner_cases() -> tuple[EvalTask, ...]:
             ),
         ),
         *_helper_cases(),
+        *_standing_work_cases(),
     )

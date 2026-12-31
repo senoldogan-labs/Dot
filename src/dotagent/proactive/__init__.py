@@ -6,6 +6,9 @@ the work Dot does for them on its own initiative while the Mac is idle (:mod:`do
 
 from dotagent.scheduler import SCHEDULE_SOURCE
 
+# Where the settings of the morning brief and of the evening check-in are kept, the id of each one's schedule in them.
+BRIEF_KEY: str = "proactive.brief"
+CHECKIN_KEY: str = "proactive.checkin"
 # The source of the run a watcher starts for an item that came in (item 571): a run nobody watches, started from what a
 # third party wrote, so it is told apart from a schedule's and from the owner's own.
 WATCHER_SOURCE: str = "watcher"

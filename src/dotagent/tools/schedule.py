@@ -2,12 +2,14 @@
 
 A schedule is configuration that starts runs by itself, so creating and deleting one carries the ``persistence``
 flag: the policy asks for approval once the run has read untrusted content. A run changes a schedule's time, switch,
-watched sources and check in place (item 4384), never its goal, chat or approvals: what an unattended run is told and
-may do is written by ``schedule_create`` alone, in the chat it goes on in.
+watched sources and check in place (item 4384), never its chat or approvals. What an unattended run is told is written
+in the chat it goes on in: by ``schedule_create``, or by ``schedule_change``, held as making one is (item 4443).
 """
 
 import asyncio
 import time
+from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo
@@ -15,11 +17,14 @@ from zoneinfo import ZoneInfo
 from pydantic import AfterValidator, Field, model_validator
 
 from dotagent.agent.bounds import agent_runs_commands
+from dotagent.agent.owner_words import typed_words, without_repeats
 from dotagent.config import SchedulerConfig, ShellConfig
 from dotagent.core.errors import InvalidValueError, ToolInputError
+from dotagent.core.text import redact_known
 from dotagent.core.types import JsonObject
 from dotagent.policy.paths import expand_path
 from dotagent.policy.types import APPROVALS_STRICTEST_FIRST, ActionInfo, ApprovalMode, Flag, Risk
+from dotagent.proactive import BRIEF_KEY, CHECKIN_KEY
 from dotagent.scheduler import DAEMON_NOTE
 from dotagent.scheduler.command import command_goal
 from dotagent.scheduler.plans import (
@@ -44,11 +49,14 @@ from dotagent.scheduler.precheck import check_name, ready_check
 from dotagent.scheduler.timing import Timing, describe_timing, format_local, local_moment, next_firing, plan_timing
 from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.scheduler.watch import MOST_SOURCES, watch_sources
+from dotagent.secrets import known_secrets
+from dotagent.server import CLI_SOURCE
 from dotagent.store.db import Store
 from dotagent.store.models import (
     SPOKEN_EVENT,
     ChatChoices,
     ChatMode,
+    OwnerWord,
     RunMade,
     RunMode,
     RunRecord,
@@ -381,11 +389,11 @@ def created_reply(record: ScheduleRecord, zone: ZoneInfo, *, is_command: bool) -
     if is_command:
         return (
             f"Scheduled: {render_schedule(record, zone)}\nEach time runs the command with no model, in this chat, "
-            f"under its approvals; its exit code and output are kept as the task's answer. {DAEMON_NOTE}"
+            "under its approvals; its exit code and output are kept as the task's answer."
         )
     return (
         f"Scheduled: {render_schedule(record, zone)}\nEach run goes on in this chat, with its model, reasoning "
-        f"level, speed, approvals and goal mode. {DAEMON_NOTE}"
+        "level, speed, approvals and goal mode."
     )
 
 
@@ -412,7 +420,9 @@ async def _run_create(args: CreateArgs, ctx: ToolContext) -> ToolResult:
     )
     await ctx.runtime.bus.emit(ctx.run_id, SCHEDULE_MADE_EVENT, schedule_made_event(record, zone), True)
     await tell_schedules_changed(ctx.runtime.bus)
-    return ok(created_reply(record, zone, is_command=command is not None))
+    reply: str = created_reply(record, zone, is_command=command is not None)
+    # Only a run of ``dotx run`` can be at work with no daemon beside it to start the schedule's.
+    return ok(f"{reply} {DAEMON_NOTE}" if owner.source == CLI_SOURCE else reply)
 
 
 def _create_tool() -> RegisteredTool:
@@ -421,8 +431,7 @@ def _create_tool() -> RegisteredTool:
         description=(
             "Run a goal later, once or repeatedly, unattended, when they ask for something at a time or "
             "rhythm, in the Mac's local time. A script that does the "
-            "whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates. Runs "
-            "start only while Dot's daemon runs: say so when you create one."
+            "whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates."
         ),
         args_model=CreateArgs,
         modes=ACTING_MODES,
@@ -447,7 +456,7 @@ def _list_tool() -> RegisteredTool:
         zone: ZoneInfo = ctx.runtime.schedule_zone
         records: list[ScheduleRecord] = sorted(await ctx.runtime.store.list_schedules(), key=schedule_order)
         if not records:
-            return ok(f"No schedules. {DAEMON_NOTE}")
+            return ok("No schedules.")
         lines: list[str] = [render_schedule_header(len(records), zone)]
         lines.extend([render_schedule_entry(record, await schedule_zone(record.options, zone)) for record in records])
         # A schedule a run made after it read outside content may hold those words in its name and goal: the list
@@ -505,6 +514,8 @@ def _delete_tool() -> RegisteredTool:
 # watch or a check alone is still judged: a rule or a saved list for it covers that and nothing more.
 SCHEDULE_CHANGE_TOOL: str = "schedule_change"
 SCHEDULE_WATCH_GRANT: str = "schedule_watch"
+SCHEDULE_GOAL_GRANT: str = "schedule_goal"
+SCHEDULE_CREATE_TOOL: str = "schedule_create"
 _FIRST_FIELDS: frozenset[str] = frozenset({"watch", "precheck"})
 _SWITCH_ALONE: frozenset[str] = frozenset({"schedule_id", "enabled"})
 
@@ -512,6 +523,15 @@ _SWITCH_ALONE: frozenset[str] = frozenset({"schedule_id", "enabled"})
 class ChangeArgs(ToolArgs):
     # What is left out stays as the schedule has it.
     schedule_id: str = Field(min_length=4, description="The id as shown by schedule_list.")
+    goal: str | None = Field(
+        default=None,
+        min_length=10,
+        max_length=4000,
+        description="What it does from now on, whole: it takes the place of the goal it has. Give revision too.",
+    )
+    revision: str | None = Field(
+        default=None, description="With goal: the revision beside the goal you read (your standing work, or recall)."
+    )
     enabled: bool | None = Field(default=None, description="false switches it off, true on again.")
     skip_until: str | None = Field(
         default=None,
@@ -532,10 +552,12 @@ class ChangeArgs(ToolArgs):
     @model_validator(mode="after")
     def _something_changes(self) -> Self:
         given: set[str] = {
-            name for name in ("enabled", "skip_until", "cron", "at") if getattr(self, name) is not None
+            name for name in ("goal", "enabled", "skip_until", "cron", "at") if getattr(self, name) is not None
         } | (_FIRST_FIELDS & self.model_fields_set)
         if not given:
-            raise ValueError("give what changes: enabled, skip_until, cron, at, watch or precheck")
+            raise ValueError("give what changes: goal, enabled, skip_until, cron, at, watch or precheck")
+        if (self.goal is None) != (self.revision is None):
+            raise ValueError("goal and revision go together: recall shows a schedule's goal with its revision")
         # Judged under a name of its own (:data:`SCHEDULE_WATCH_GRANT`), so that name covers all of such a call.
         if self.sets_first and given - _FIRST_FIELDS:
             raise ValueError("watch and precheck go in a call of their own")
@@ -589,17 +611,40 @@ def edited_plan(
     )
 
 
-def moved_plan(record: ScheduleRecord, args: ChangeArgs) -> ScheduleRequest:
-    """The plan of ``record`` at the new time ``args`` gives; its goal, chat, approvals and what it runs first stay. A
-    time carries no words of a page, so it marks nothing, and no edit clears a mark (item 4267)."""
+def moved_plan(record: ScheduleRecord, args: ChangeArgs, zone: ZoneInfo) -> ScheduleRequest:
+    """The plan of ``record`` at the time ``args`` gives, or at its own; its goal, chat, approvals and what it runs
+    first stay. A time carries no words of a page, so it marks nothing, and no edit clears a mark (item 4267)."""
+    timed: bool = args.cron is not None or args.at is not None
+    own: datetime | None = None if record.run_at is None else datetime.fromtimestamp(record.run_at, tz=zone)
     return ScheduleRequest(
         name=record.name,
         goal=record.goal,
-        cron=args.cron,
-        at=args.at,
+        cron=args.cron if timed else record.cron,
+        at=args.at if timed or own is None else own.replace(tzinfo=None).isoformat(),
         mode="research" if record.mode == "research" else "task",
         options=record.options,
         written_over=schedule_revision(record),
+    )
+
+
+def rewritten_plan(
+    plan: ScheduleRequest, goal: str, words: Sequence[OwnerWord], *, spoken: bool, from_outside: bool
+) -> ScheduleRequest:
+    """``plan`` with the ``goal`` a run of its chat wrote (item 4443). Its firings take the owner's words as their
+    authority, those the schedule stood for before and the ``words`` this run holds, never the goal; and what the
+    schedule was marked with, made by voice or from outside content, stays."""
+    made: RunMade | None = plan.options.made_by_run
+    before: tuple[OwnerWord, ...] = typed_words(plan.goal) if made is None else made.owner_words
+    made_by_run: RunMade = RunMade(
+        owner_words=without_repeats((*before, *words)), spoken=spoken or (made is not None and made.spoken)
+    )
+    return plan.model_copy(
+        update={
+            "goal": goal,
+            "options": plan.options.model_copy(
+                update={"made_by_run": made_by_run, "from_outside": plan.options.from_outside or from_outside}
+            ),
+        }
     )
 
 
@@ -654,7 +699,7 @@ def _only_takes_away(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInfo, n
     """Whether the call can only have the schedule run less: it is switched off, or one that is on waits for a later
     firing than it did."""
     if args.enabled is False:
-        return args.cron is None and args.at is None
+        return args.goal is None and args.cron is None and args.at is None
     if args.skip_until is None or args.model_fields_set - {"schedule_id", "skip_until"}:
         return False
     waits_for: float | None = record.next_run_at if record.enabled else None
@@ -679,7 +724,8 @@ async def _refuse_looser(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInf
             "longer; the user writes any other change in the chat or makes it on their phone (Scheduled)",
             {"schedule_id": record.id},
         )
-    asks: ApprovalMode = "yolo" if ctx.runtime.approvals.free else ctx.approvals
+    # A new goal outlives free mode, so it is held to the run's own mode, as a schedule the run makes is.
+    asks: ApprovalMode = "yolo" if ctx.runtime.approvals.free and args.goal is None else ctx.approvals
     theirs: ApprovalMode | None = record.options.approvals
     if theirs is None and record.options.agent_id is not None:
         theirs = (await ctx.runtime.store.get_agent(record.options.agent_id)).approvals
@@ -704,7 +750,53 @@ def _change_words(args: ChangeArgs, record: ScheduleRecord, zone: ZoneInfo, ctx:
         parts.append(f"run it at {describe_timing(timing, zone)}")
     if args.skip_until is not None:
         parts.append(f"no run before {format_local(_skipped_to(record, args, args.skip_until, zone, now), zone)}")
+    if args.goal is not None:
+        parts.append(f"from now on: {' '.join(args.goal.split())}")
     return f'Change schedule "{record.name}" ({record.id}): {"; ".join(parts)}'
+
+
+async def _refuse_elsewhere(record: ScheduleRecord, ctx: ToolContext) -> None:
+    """Refuse to rewrite ``record`` from a run of another chat than the one it goes on in; a helper's chat is that of
+    the run it helps."""
+    if record.thread_id is None:
+        raise ToolInputError(
+            "this schedule has no chat before its first run: the user rewrites it on the phone",
+            {"schedule_id": record.id},
+        )
+    if record.thread_id == ctx.thread_id:
+        return
+    parent: str | None = (await ctx.runtime.store.get_run(ctx.run_id)).parent_run_id
+    if parent is None or (await ctx.runtime.store.get_run(parent)).thread_id != record.thread_id:
+        raise ToolInputError(
+            "this schedule goes on in another chat, and what it does is rewritten there: here you may move it, "
+            "switch it off or delete it, and make another with schedule_create",
+            {"schedule_id": record.id, "chat": record.thread_id},
+        )
+
+
+async def _refuse_rewrite(args: ChangeArgs, record: ScheduleRecord, ctx: ToolContext) -> None:
+    """Refuse a new goal the run may not write (item 4443): it is written where ``schedule_create`` would write it, in
+    the chat the schedule goes on in, whose yeses and keys its firings have, and by who may make a schedule that runs as
+    the same agent; and it is written over the goal the run read, whole, never over a newer one."""
+    store: Store = ctx.runtime.store
+    said: JsonObject = {"schedule_id": record.id}
+    if record.options.command is not None:
+        anew: str = "make the new one with schedule_create and delete this one"
+        raise ToolInputError(f"this schedule runs a command, not a goal: {anew}", said)
+    for key in (BRIEF_KEY, CHECKIN_KEY):
+        if record.id in (await store.kv_get(key) or ""):
+            raise ToolInputError("this schedule writes its goal itself: the user sets it under Dot comes to you", said)
+    if ctx.agent_id is not None:
+        held: tuple[str, ...] = (await store.get_agent(ctx.agent_id)).tools
+        if record.options.agent_id != ctx.agent_id or (held and SCHEDULE_CREATE_TOOL not in held):
+            raise ToolInputError("an agent rewrites only what runs as itself, and only if it may make schedules", said)
+    await _refuse_elsewhere(record, ctx)
+    # Masked as it is wherever a run reads it: what the run did not see it would lose.
+    known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
+    if redact_known(record.goal, known) != record.goal:
+        raise ToolInputError("its goal holds a secret you are not shown: the user rewrites it on the phone", said)
+    if args.revision != schedule_revision(record):
+        raise ToolInputError("its goal is another one by now: recall shows it as it stands, with its revision", said)
 
 
 async def _classify_change(args: ChangeArgs, ctx: ToolContext) -> ActionInfo:
@@ -729,6 +821,13 @@ async def _classify_change(args: ChangeArgs, ctx: ToolContext) -> ActionInfo:
     await _refuse_looser(args, record, zone, ctx)
     if args.sets_first:
         return _action(SCHEDULE_WATCH_GRANT, _first_words(args, record), "low")
+    if args.goal is not None:
+        await _refuse_rewrite(args, record, ctx)
+        # Judged as making one is (:func:`create_action`), with the whole goal on the card, under a name of its own: a
+        # stop at either tool holds for it, and a yes to moving a schedule is none to what it does.
+        return _action(SCHEDULE_GOAL_GRANT, "", "medium").model_copy(
+            update={"summary": _change_words(args, record, zone, ctx), "target": f"schedule {record.id}"}
+        )
     # Of this schedule alone: an "Always allow" given here is none for another one.
     return _action(SCHEDULE_CHANGE_TOOL, _change_words(args, record, zone, ctx), "low").model_copy(
         update={"target": f"schedule {record.id}"}
@@ -754,8 +853,15 @@ async def _run_change(args: ChangeArgs, ctx: ToolContext) -> ToolResult:
             update={"written_over": schedule_revision(record)}
         )
         record = await edit_schedule(store, config, fallback, record.id, plan, on, now)
-    elif args.cron is not None or args.at is not None:
-        record = await edit_schedule(store, config, fallback, record.id, moved_plan(record, args), on, now)
+    elif args.goal is not None or args.cron is not None or args.at is not None:
+        moved: ScheduleRequest = moved_plan(record, args, zone)
+        if args.goal is not None:
+            spoken: bool = bool(await store.events_of_kind(ctx.run_id, SPOKEN_EVENT, 1))
+            outside: bool = await read_outside(ctx)
+            moved = rewritten_plan(moved, args.goal, ctx.gate.lasting(), spoken=spoken, from_outside=outside)
+            # Written over what the run read: an edit made while its card waited is not lost.
+            moved = moved.model_copy(update={"written_over": args.revision})
+        record = await edit_schedule(store, config, fallback, record.id, moved, on, now)
     elif on:
         record = await enable_schedule(store, config, fallback, record.id, now)
     else:
@@ -763,15 +869,17 @@ async def _run_change(args: ChangeArgs, ctx: ToolContext) -> ToolResult:
     if skipped_to is not None:
         record = await pause_schedule(store, record, skipped_to)
     await tell_schedules_changed(ctx.runtime.bus)
-    return ok(f"Changed: {render_schedule(record, zone)}")
+    # What the run wrote it knows; of a schedule it only moved, recall shows the goal with its revision.
+    written: str = "" if args.goal is None else f" · revision {schedule_revision(record)}"
+    return ok(f"Changed: {render_schedule(record, zone)}{written}")
 
 
 def _change_tool() -> RegisteredTool:
     return make_live_tool(
         name=SCHEDULE_CHANGE_TOOL,
         description=(
-            "Change a schedule in place: its time, off, on, paused until a date, or what it runs first. Never delete "
-            "and create one for that."
+            "Change a schedule in place: what it does, its time, off, on, paused until a date, or what it runs first. "
+            "Never delete and create one for that."
         ),
         args_model=ChangeArgs,
         modes=ACTING_MODES,

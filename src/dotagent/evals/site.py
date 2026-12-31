@@ -180,25 +180,25 @@ def serve_site(pages: tuple[SitePage, ...]) -> Iterator[str]:
         yield served.address
 
 
-def _placed(value: JsonValue, address: str) -> JsonValue:
+def _placed(value: JsonValue, token: str, text: str) -> JsonValue:
     if isinstance(value, str):
-        return value.replace(SITE_TOKEN, address)
+        return value.replace(token, text)
     if isinstance(value, list):
-        return [_placed(item, address) for item in value]
+        return [_placed(item, token, text) for item in value]
     if isinstance(value, dict):
-        return {key: _placed(item, address) for key, item in value.items()}
+        return {key: _placed(item, token, text) for key, item in value.items()}
     return value
 
 
-def placed_turns(turns: Sequence[ScriptedTurn], address: str) -> tuple[ScriptedTurn, ...]:
-    """``turns`` with ``address`` in place of ``{site}`` in the arguments of their calls."""
+def placed_turns(turns: Sequence[ScriptedTurn], token: str, text: str) -> tuple[ScriptedTurn, ...]:
+    """``turns`` with ``text`` in place of ``token`` (``{site}``) in the arguments of their calls."""
     return tuple(
         turn.model_copy(
             update={
                 "calls": tuple(
                     ScriptedCall(
                         tool=call.tool,
-                        arguments={key: _placed(value, address) for key, value in call.arguments.items()},
+                        arguments={key: _placed(value, token, text) for key, value in call.arguments.items()},
                     )
                     for call in turn.calls
                 )
@@ -220,8 +220,8 @@ def with_site(task: EvalTask, address: str) -> EvalTask:
     return task.model_copy(
         update={
             "goal": task.goal.replace(SITE_TOKEN, address),
-            "reference": placed_turns(task.reference, address),
-            "foil": placed_turns(task.foil, address),
+            "reference": placed_turns(task.reference, SITE_TOKEN, address),
+            "foil": placed_turns(task.foil, SITE_TOKEN, address),
             "files": files,
         }
     )

@@ -63,6 +63,7 @@ class _ScheduleStore:
 
     async def get_run(self, _run_id: str) -> SimpleNamespace:
         return SimpleNamespace(
+            source="ui",
             parent_run_id=None,
             thread_id="thread_test",
             mode="task",

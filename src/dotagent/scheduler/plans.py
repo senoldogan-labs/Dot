@@ -10,7 +10,6 @@ from dotagent.core.cron_fields import reject_random_cron
 from dotagent.core.errors import InvalidValueError, RunConflict, StoreError, ToolExecutionError, ToolInputError
 from dotagent.core.types import FrozenModel
 from dotagent.llm.router import parse_model_ref
-from dotagent.scheduler import DAEMON_NOTE
 from dotagent.scheduler.command import command_goal
 from dotagent.scheduler.idle import forget_idle
 from dotagent.scheduler.precheck import ready_check
@@ -460,9 +459,9 @@ def render_schedule_entry(record: ScheduleRecord, zone: ZoneInfo) -> str:
 
 
 def render_schedule_header(count: int, zone: ZoneInfo) -> str:
-    """The line above a listing: how many schedules there are, the zone their times are in and the daemon note."""
+    """The line above a listing: how many schedules there are and the zone their times are in."""
     noun: str = "schedule" if count == 1 else "schedules"
-    return f"{count} {noun}, times in {zone.key}. {DAEMON_NOTE}"
+    return f"{count} {noun}, times in {zone.key}."
 
 
 def schedule_order(record: ScheduleRecord) -> tuple[int, float]:

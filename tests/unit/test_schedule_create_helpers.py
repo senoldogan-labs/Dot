@@ -2,7 +2,6 @@
 
 from zoneinfo import ZoneInfo
 
-from dotagent.scheduler import DAEMON_NOTE
 from dotagent.scheduler.plans import UNSET_OPTIONS, render_schedule, schedule_timing
 from dotagent.store.models import ChatChoices, OwnerWord, RunMade, RunRecord, ScheduleCommand, ScheduleRecord
 from dotagent.tools.schedule import CreateArgs, create_request, created_reply, goal_create_action, schedule_made_event
@@ -116,9 +115,9 @@ def test_schedule_made_event_and_created_reply() -> None:
     assert schedule_made_event(once, _ZONE)["when"] == schedule_timing(once, _ZONE)
     assert created_reply(repeating, _ZONE, is_command=True) == (
         f"Scheduled: {render_schedule(repeating, _ZONE)}\nEach time runs the command with no model, in this chat, "
-        f"under its approvals; its exit code and output are kept as the task's answer. {DAEMON_NOTE}"
+        "under its approvals; its exit code and output are kept as the task's answer."
     )
     assert created_reply(repeating, _ZONE, is_command=False) == (
         f"Scheduled: {render_schedule(repeating, _ZONE)}\nEach run goes on in this chat, with its model, reasoning "
-        f"level, speed, approvals and goal mode. {DAEMON_NOTE}"
+        "level, speed, approvals and goal mode."
     )

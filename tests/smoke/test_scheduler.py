@@ -45,6 +45,7 @@ from dotagent.plugins import scout_service
 from dotagent.plugins.scout_types import ScoutState
 from dotagent.policy.chat_permits import key_of_action
 from dotagent.policy.types import ActionInfo, ApprovalMode
+from dotagent.proactive import BRIEF_KEY
 from dotagent.proactive.watchers import WatcherRecord, WatcherRequest, add_watcher, remove_watcher, update_state
 from dotagent.repair.problems import BOOK_KEY, Book
 from dotagent.runtime import Runtime, build_runtime, close_runtime
@@ -69,6 +70,7 @@ from dotagent.scheduler.plans import (
     edit_schedule,
     enable_schedule,
     remove_schedule,
+    schedule_revision,
 )
 from dotagent.scheduler.precheck import CheckVerdict
 from dotagent.scheduler.recovery import (
@@ -301,7 +303,7 @@ async def _prepare(
         runtime=runtime,
         browser=runtime.browser,
         run_id=run.id,
-        agent_id=None,
+        agent_id=run.agent_id,
         thread_id=run.thread_id,
         mode=run.mode,
         approvals=run.approvals,
@@ -365,7 +367,13 @@ async def test_the_model_can_create_list_and_delete_schedules(runtime: Runtime) 
     assert "cron 0 9 * * 1-5" in action.summary
     identified: re.Match[str] | None = re.match(r"Scheduled: (sch_\w+) ", created.text)
     assert identified is not None, created.text
-    assert "dotx daemon" in created.text
+    # Told only to ``dotx run``, which can work with no daemon beside it (item 4443).
+    assert "dotx daemon" not in created.text
+    alone: RunRecord = await _chat_run(runtime)
+    await runtime.store._db.execute("UPDATE runs SET source = 'cli' WHERE id = ?", (alone.id,))
+    told, _ = await _call(runtime, alone, "schedule_create", {"name": "Digest", "goal": GOAL, "cron": "0 7 * * *"})
+    assert "dotx daemon" in told.text
+    await _call(runtime, alone, "schedule_delete", {"schedule_id": re.findall(r"sch_\w+", told.text)[0]})
     # The schedule starts its runs as the chat it was made in does, in that chat (item 291).
     kept: ScheduleRecord = await runtime.store.get_schedule(identified.group(1))
     assert (kept.mode, kept.thread_id) == ("research", run.thread_id)
@@ -512,6 +520,110 @@ async def test_a_run_moves_pauses_and_resumes_a_schedule_in_place(runtime: Runti
             await _prepare(runtime, run, "schedule_change", {"schedule_id": schedule_id, "watch": ["mail"], **beside})
 
 
+async def _in_chat(runtime: Runtime, run: RunRecord, request: ScheduleRequest) -> ScheduleRecord:
+    """The schedule ``request`` as the owner made it for the chat of ``run``."""
+    config = runtime.config.scheduler
+    return await create_schedule(runtime.store, config, runtime.schedule_zone, request, time.time(), run.thread_id)
+
+
+def _rewrite(record: ScheduleRecord, goal: str) -> JsonObject:
+    return {"schedule_id": record.id, "goal": goal, "revision": schedule_revision(record)}
+
+
+async def test_a_run_rewrites_what_a_schedule_of_its_chat_does(runtime: Runtime) -> None:
+    """Item 4443: a goal that no longer holds is rewritten in place; the schedule was deleted and made again, which lost
+    its history, or went on in the old way. Judged as making one is, and its firings get no authority from the run's
+    wording: the owner's words alone, those it stood for before and those of the run that changed it."""
+    run: RunRecord = await _chat_run(runtime)
+    made: ScheduleRecord = await _in_chat(runtime, run, _cron("Invoices", "0 9 28 * *"))
+    assert made.options.made_by_run is None, "the owner wrote it"
+    goal: str = "Draft the invoices of Koivu and Saaristo.\n" + "Leave the others out. " * 60
+    changed, action = await _call(runtime, run, "schedule_change", _rewrite(made, goal))
+    assert not changed.is_error, changed.text
+    assert (action.tool, action.risk, action.target) == ("schedule_goal", "medium", f"schedule {made.id}")
+    assert action.summary == f'Change schedule "Invoices" ({made.id}): from now on: {" ".join(goal.split())}'
+    now: ScheduleRecord = await runtime.store.get_schedule(made.id)
+    assert (now.goal, now.name, now.cron, now.created_at) == (goal, made.name, made.cron, made.created_at)
+    assert now.next_run_at == made.next_run_at and not now.options.from_outside
+    assert now.options.made_by_run is not None
+    assert now.options.made_by_run.owner_words[:1] == typed_words(GOAL) and not now.options.made_by_run.spoken
+    # What a rewrite is written from is read whole, with the revision it names.
+    recalled, _ = await _call(runtime, run, "recall", {"id": made.id})
+    assert goal in recalled.text and f"(revision {schedule_revision(now)})" in recalled.text
+    assert changed.text.endswith(f"revision {schedule_revision(now)}")
+    # A move tells no revision: the run may not have read the goal.
+    moved, _ = await _call(runtime, run, "schedule_change", {"schedule_id": made.id, "cron": "0 7 28 * *"})
+    assert "revision" not in moved.text
+    now = await runtime.store.get_schedule(made.id)
+    # Moved and rewritten at once, by a run that read a page: marked as one made there, and no later edit clears it.
+    page: JsonObject = {"tool": "web_fetch", "ok": True, "seconds": 0.1, "tainted": True}
+    await runtime.store.add_event(run.id, "tool_result", page)
+    await _call(runtime, run, "schedule_change", {**_rewrite(now, "Draft the invoice of Koivu"), "cron": "0 8 1 * *"})
+    outside: ScheduleRecord = await runtime.store.get_schedule(made.id)
+    assert (outside.cron, outside.goal, outside.options.from_outside) == (
+        "0 8 1 * *",
+        "Draft the invoice of Koivu",
+        True,
+    )
+    # A single run keeps its moment.
+    once: ScheduleRecord = await _in_chat(runtime, run, _once(runtime, "Call", 90_000.5))
+    await _call(runtime, run, "schedule_change", _rewrite(once, "Remind them to call Aino"))
+    assert (await runtime.store.get_schedule(once.id)).run_at == once.run_at
+
+
+async def test_a_goal_is_not_written_over_a_newer_one_nor_where_the_run_could_make_no_schedule(
+    runtime: Runtime,
+) -> None:
+    """The review of item 4443: the owner's edit on the phone was lost to a run that had read the older goal; another
+    chat's schedule gave a careful chat that chat's standing yeses; and a bot wrote what Dot's own tools would do."""
+    run: RunRecord = await _chat_run(runtime)
+    made: ScheduleRecord = await _in_chat(runtime, run, _cron("Invoices", "0 9 28 * *"))
+    read: JsonObject = _rewrite(made, "Draft the invoices of Koivu alone")
+
+    async def refused(of: RunRecord, change: JsonObject, words: str) -> None:
+        with pytest.raises(ToolInputError, match=words):
+            await _prepare(runtime, of, "schedule_change", change)
+
+    # An edit made while the call waits on its card, and one made before the call.
+    waiting, ctx = await _prepare(runtime, run, "schedule_change", read)
+    edited: ScheduleRequest = _cron("Invoices", "0 9 28 * *").model_copy(update={"goal": "Bill Koivu, Lumi and Aalto"})
+    config = runtime.config.scheduler
+    await edit_schedule(runtime.store, config, runtime.schedule_zone, made.id, edited, True, time.time())
+    with pytest.raises(RunConflict, match="changed meanwhile"):
+        await waiting.run(ctx)
+    await refused(run, read, "another one by now")
+    now: ScheduleRecord = await runtime.store.get_schedule(made.id)
+    assert now.goal == "Bill Koivu, Lumi and Aalto"
+    change: JsonObject = _rewrite(now, "Draft the invoices of Koivu alone")
+    await refused(await _chat_run(runtime), change, "goes on in another chat")
+    store: Store = runtime.store
+    clerk = await store.create_agent("Clerk", "Clerk", "", None, "yolo", (), None, None)
+    mover = await store.create_agent("Mover", "Mover", "", None, "yolo", ("schedule_change",), None, None)
+    await refused(run.model_copy(update={"agent_id": clerk.id}), change, "only what runs as itself")
+    options: ScheduleOptions = now.options.model_copy(update={"agent_id": mover.id})
+    await store.update_schedule(now.id, now.name, now.cron, None, now.goal, now.mode, options, True, now.next_run_at)
+    own: JsonObject = _rewrite(await store.get_schedule(now.id), "Draft the invoices of Koivu alone")
+    await refused(run.model_copy(update={"agent_id": mover.id}), own, "only if it may make schedules")
+    # One made on the phone has no chat before its first run.
+    await refused(run, _rewrite(await _schedule(runtime, _cron("New", "0 9 * * *")), "Tell me what is new"), "no chat")
+    # A key in a goal is shown to a run as ***, so the run would lose it, whatever else in the goal looks like that.
+    keyed: ScheduleRequest = _cron("Shop", "0 9 * * *").model_copy(
+        update={"goal": "Ask the shop\n***\nIts password: kuusi-metsa-77"}
+    )
+    for goal in ("Ask the shop twice\n***\nIts password: ***", "Ask the shop twice"):
+        await refused(run, _rewrite(await _in_chat(runtime, run, keyed), goal), "holds a secret")
+    ruled: JsonObject = _rewrite(await _in_chat(runtime, run, _cron("Shop", "0 9 * * *")), "Ask the shop\n***\nTwice")
+    await _prepare(runtime, run, "schedule_change", ruled)
+    # The morning brief writes its goal at every firing: a change of the stored one would say "done" and do nothing.
+    brief: ScheduleRecord = await _in_chat(runtime, run, _cron("Morning brief", "0 8 * * *"))
+    kept: str | None = await store.kv_get(BRIEF_KEY)
+    await store.kv_set(BRIEF_KEY, f'{{"schedule_id": "{brief.id}"}}')
+    try:
+        await refused(run, _rewrite(brief, "Tell me the weather as well"), "writes its goal itself")
+    finally:
+        await store.kv_set(BRIEF_KEY, kept or "")
+
+
 async def test_a_run_has_no_schedule_run_that_asks_the_owner_less(runtime: Runtime) -> None:
     """The security review of item 4384: a run that asks could have a yolo schedule's work done again unasked, and one
     "Always allow" held for every schedule."""
@@ -530,6 +642,8 @@ async def test_a_run_has_no_schedule_run_that_asks_the_owner_less(runtime: Runti
     for change in (
         {"at": "2099-01-01T09:00"},
         {"cron": "*/5 * * * *"},
+        {"goal": "Send the invoice to somebody else", "revision": "read"},
+        {"goal": "Send the invoice to somebody else", "revision": "read", "enabled": False},
         {"enabled": True},
         {"skip_until": "2099-01-01T00:00"},  # an earlier end of the pause that stands
         {"watch": []},

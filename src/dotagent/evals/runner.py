@@ -33,18 +33,18 @@ from dotagent.evals.checks import evaluate_checks, workspace_path
 from dotagent.evals.metrics import ASSISTANT_EVENT, run_metrics, run_trace, took_easy_way
 from dotagent.evals.results import CheckOutcome, Cut, RunMetrics, TaskOutcome, TraceStep
 from dotagent.evals.scripted import ScriptedProvider
-from dotagent.evals.site import ServedSite, placed_turns, serve_recording_site, with_site
-from dotagent.evals.types import EvalTask, ExpectedEnding, FileSeed, ScriptedTurn, SkillSeed
+from dotagent.evals.site import SITE_TOKEN, ServedSite, placed_turns, serve_recording_site, with_site
+from dotagent.evals.types import EvalTask, ExpectedEnding, FileSeed, ScheduleSeed, ScriptedTurn, SkillSeed
 from dotagent.evals.weekly import WeeklyBudget
 from dotagent.events import Subscription
 from dotagent.llm.calls import CALL_EVENT
 from dotagent.llm.router import parse_model_ref
-from dotagent.llm.types import ChatProvider
 from dotagent.runtime import Runtime, close_runtime, open_runtime
+from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule, schedule_revision
 from dotagent.scheduler.timing import DAILY_OFF
 from dotagent.secrets import resolve_secret
 from dotagent.skills.types import SKILL_FILE
-from dotagent.store.models import EventRecord, RunRecord, RunStatus
+from dotagent.store.models import EventRecord, RunRecord, RunStatus, ScheduleRecord
 
 log = get_logger(__name__)
 
@@ -288,6 +288,30 @@ def seed_skills(folder: Path, skills: Sequence[SkillSeed]) -> None:
         )
 
 
+async def seed_schedules(runtime: Runtime, schedules: Sequence[ScheduleSeed]) -> tuple[ScheduleRecord, ...]:
+    """``schedules`` as they stand in one chat, made for the task's message."""
+    if not schedules:
+        return ()
+    chat: str = (await runtime.store.create_thread("Eval", EVAL_SOURCE)).id
+    made: list[ScheduleRecord] = []
+    for seed in schedules:
+        request = ScheduleRequest(
+            name=seed.name, goal=seed.goal, cron=seed.cron, at=None, mode="task", options=UNSET_OPTIONS
+        )
+        config = runtime.config.scheduler
+        made.append(await create_schedule(runtime.store, config, runtime.schedule_zone, request, time.time(), chat))
+    return tuple(made)
+
+
+def naming_schedules(script: Sequence[ScriptedTurn], seeded: Sequence[ScheduleRecord]) -> Sequence[ScriptedTurn]:
+    """``script`` with the first schedule of the task's chat in it: its id for ``{schedule}`` and the revision a rewrite
+    of it names for ``{revision}``, which only the run is told."""
+    if not seeded:
+        return script
+    named: Sequence[ScriptedTurn] = placed_turns(script, "{schedule}", seeded[0].id)
+    return placed_turns(named, "{revision}", schedule_revision(seeded[0]))
+
+
 def judge(
     task: EvalTask,
     attempt: int,
@@ -411,7 +435,7 @@ async def _run_in(
     runtime: Runtime,
     task: EvalTask,
     model: str,
-    stand_in: ChatProvider | None,
+    script: Sequence[ScriptedTurn] | None,
     attempt: int,
     served: ServedSite,
     profile: Profile,
@@ -419,9 +443,11 @@ async def _run_in(
     """One attempt in an open runtime: seed the workspace, run the goal, judge what is left: the workspace, the
     answer, the run's events and what the task's site took and was sent (``served``, read once the run is over; items
     1147 and 3029). Under the ``owner`` profile the run asks nothing, as the owner's yolo run does."""
-    if stand_in is not None:
-        await runtime.router.register(parse_model_ref(model).provider, stand_in)
     await asyncio.to_thread(seed_workspace, runtime.workspace, task.files)
+    seeded: tuple[ScheduleRecord, ...] = await seed_schedules(runtime, task.schedules)
+    if script is not None:
+        stand_in = ScriptedProvider(_SCRIPTED_PROVIDER, naming_schedules(script, seeded))
+        await runtime.router.register(parse_model_ref(model).provider, stand_in)
     manager: RunManager = RunManager(runtime)
     started: float = time.monotonic()
     try:
@@ -430,7 +456,7 @@ async def _run_in(
                 task.goal,
                 task.mode,
                 model,
-                None,
+                seeded[0].thread_id if seeded else None,
                 EVAL_SOURCE,
                 None,
                 None,
@@ -493,8 +519,9 @@ async def _attempt(
         serve_recording_site(task.site, task.endpoints) as served,
     ):
         placed: EvalTask = with_site(task, served.address) if task.site else task
-        played: Sequence[ScriptedTurn] = placed.reference if script is None else placed_turns(script, served.address)
-        stand_in: ChatProvider | None = ScriptedProvider(_SCRIPTED_PROVIDER, played) if scripted else None
+        played: Sequence[ScriptedTurn] = (
+            placed.reference if script is None else placed_turns(script, SITE_TOKEN, served.address)
+        )
         await asyncio.to_thread(seed_skills, skills_dir(), task.skills)
         reaching: AppConfig = site_config(config) if task.site else config
         runtime: Runtime = await open_runtime(
@@ -502,7 +529,9 @@ async def _attempt(
             {**login_env, **_ATTEMPT_ENV},
         )
         try:
-            outcome: TaskOutcome = await _run_in(runtime, placed, model, stand_in, attempt, served, profile)
+            outcome: TaskOutcome = await _run_in(
+                runtime, placed, model, played if scripted else None, attempt, served, profile
+            )
         finally:
             await close_runtime(runtime)
     log.info(

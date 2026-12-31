@@ -34,6 +34,7 @@ from dotagent.oauth.tokens import Account
 from dotagent.plugins import scout_service
 from dotagent.plugins.scout_types import Candidate, ScoutState, retired
 from dotagent.plugins.scout_types import waiting as is_waiting
+from dotagent.proactive import BRIEF_KEY
 from dotagent.proactive.text import one_line, quoted
 from dotagent.proactive.work import order_lines
 from dotagent.runtime import Runtime
@@ -64,7 +65,6 @@ from dotagent.tools.mail_calendar import account_reads
 log = get_logger(__name__)
 
 # The key of the kv table that holds the brief's settings, a :class:`BriefState` as JSON.
-BRIEF_KEY: str = "proactive.brief"
 # The name of the brief's schedule and of its chat.
 BRIEF_NAME: str = "Morning brief"
 # What the schedules list shows as the goal of the brief; the run's goal is built when it fires.
