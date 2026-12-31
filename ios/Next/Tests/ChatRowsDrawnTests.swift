@@ -19,7 +19,10 @@ final class ChatRowsDrawnTests: XCTestCase {
         RowMeter.drawn = nil
     }
 
+    /// Below iOS 27 it is left out: on GitHub's iOS 26 simulator the chat it opens never answered again (run 52960984747 stood
+    /// in it for 54 minutes, and the rest of its part never ran), as chats there do under the UI tests too (item 2355).
     func testAWordAStepAndATickEachDrawTheirOwnRow() throws {
+        guard #available(iOS 27, *) else { throw XCTSkip("a chat freezes on the iOS 26 simulator, item 2355") }
         for rows in [20, 500] {
             var chat: ChatProjection = chat(replies: rows)
             let model: AppModel = AppModel()
