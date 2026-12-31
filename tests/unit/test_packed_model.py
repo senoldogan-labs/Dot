@@ -1,7 +1,6 @@
 """The packed copy of the memory's model (item 4441), with the runtime itself on a model of three megabytes."""
 
 import io
-import os
 import shutil
 import struct
 from pathlib import Path
@@ -97,16 +96,19 @@ def test_a_copy_says_what_its_model_says_from_its_laid_out_weights(pinned: Path,
     assert len(model._laid_out) == 1 and struct.unpack("qi", model._laid_out[0])[1] >= _WIDTH * _WIDTH * 4
 
 
-@pytest.mark.parametrize(("damage", "refused"), [("cut short", "out of bounds"), ("changed", "does not answer")])
-def test_a_damaged_copy_is_refused_and_taken_away(pinned: Path, copy: Path, damage: str, refused: str) -> None:
-    weights: Path = copy / "weights"
+@pytest.mark.parametrize(
+    ("changed_at", "refused"), [(None, "out of bounds"), (-500_000, "does not answer"), (0, "do not match")]
+)
+def test_a_damaged_copy_is_refused_and_taken_away(
+    pinned: Path, copy: Path, changed_at: int | None, refused: str
+) -> None:
+    """Cut short, changed in a weight as it was, which the runtime writes before the same one laid out, and in that."""
     at, _ = struct.unpack("qi", packed_model.PackedModel(copy)._laid_out[0])
-    if damage == "cut short":
-        os.truncate(weights, at)
-    else:
-        # The runtime writes a weight as it was before the same weight as it lays it out.
-        with weights.open("r+b") as file:
-            file.seek(at - 500_000)
+    with (copy / "weights").open("r+b") as file:
+        if changed_at is None:
+            file.truncate(at)
+        else:
+            file.seek(at + changed_at)
             file.write(bytes(4096))
     with pytest.raises(Exception, match=refused):
         packed_model.answer_from(copy, pinned / "small.spm")
