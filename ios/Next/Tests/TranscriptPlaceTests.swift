@@ -303,9 +303,9 @@ final class TranscriptPlaceTests: XCTestCase {
 
     private final class Animating: UIScrollView { override var isScrollAnimating: Bool { true } }
 
-    /// A tap on the status bar takes the chat to its top, over rows that are measured as it passes them. The page moved for one of
-    /// them ends that scroll: from the end the first one kept it where it was.
-    func testAScrollOfTheScrollViewsOwnGoesOn() {
+    /// A tap on the status bar takes the chat to its top, over rows that are measured as it passes them. Moved for them too, the
+    /// page stood 228 to 1,347 pt off its way for a frame, in three taps of four from the middle of a long chat.
+    func testAScrollOfTheScrollViewsOwnIsLeftToIt() {
         for (endIsHeld, start): (Bool, CGFloat) in [(true, 5_200), (false, 3_600)] {
             let (scroll, place) = laidOut([("a", 3_000), ("b", 3_000)], in: Animating(), endIsHeld: endIsHeld) { _ in start }
             scroll.contentOffset.y = start - 4

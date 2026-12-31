@@ -77,7 +77,8 @@ final class TranscriptPlace {
             stands.removeAll(keepingCapacity: true)
             ways = []
         }
-        // A scroll of the scroll view's own, to the top as the status bar is tapped, goes on over rows that change: a move ends it.
+        // Each step of a scroll the scroll view makes itself, to the top as the status bar is tapped, says where the page stands: moved
+        // for a row beside that, the page stood off its way for one frame.
         if scroll.isScrollAnimating {
             if grown != 0 { join = .none }
             return
