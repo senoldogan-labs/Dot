@@ -122,8 +122,11 @@ final class TranscriptPlaceTests: XCTestCase {
     }
 
     /// A scroll view and rows of a transcript as a pass laid them out, for what one update of a page cannot bring about.
-    private func laidOut(_ rows: [(String, CGFloat)], endIsHeld: Bool, offset: (UIScrollView) -> CGFloat) -> (UIScrollView, TranscriptPlace) {
-        let (scroll, place) = (UIScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 800)), TranscriptPlace())
+    private func laidOut(
+        _ rows: [(String, CGFloat)], in scroll: UIScrollView = UIScrollView(), endIsHeld: Bool, offset: (UIScrollView) -> CGFloat
+    ) -> (UIScrollView, TranscriptPlace) {
+        let place: TranscriptPlace = TranscriptPlace()
+        scroll.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
         stand(rows, in: scroll, place)
         scroll.contentOffset.y = offset(scroll)
         place.laidOut(in: scroll, from: scroll.contentOffset.y, endIsHeld: endIsHeld)
@@ -158,16 +161,68 @@ final class TranscriptPlaceTests: XCTestCase {
         XCTAssertEqual(scroll.contentOffset.y, 4_800, accuracy: 1)
     }
 
-    /// Older rows join and the lazy stack makes its rows anew, while the last row is being written: only the join moves the page.
+    /// Older rows join and the lazy stack makes its rows anew, while the last row is being written and another comes under it with
+    /// the line of the work: only the join moves the page.
     func testWhatIsWrittenAsOlderRowsJoinMovesNothing() {
         let (scroll, place) = laidOut([("a", 90), ("b", 2_000), ("c", 90)], endIsHeld: false) { _ in 40 }
-        place.first(was: "a", of: ["y", "z", "a", "b", "c"])
+        place.first(was: "a", of: ["y", "z", "a", "b", "c", "d"])
         place.goes("a")
         place.goes("b")
         place.stands("c", at: CGRect(x: 0, y: 5_690, width: 400, height: 150))
-        scroll.contentSize.height = 5_840
+        place.stands("d", at: CGRect(x: 0, y: 5_840, width: 400, height: 400))
+        scroll.contentSize.height = 6_290
         place.laidOut(in: scroll, from: 40, endIsHeld: false)
         XCTAssertEqual(scroll.contentOffset.y, 3_640, accuracy: 1)
+    }
+
+    /// Find in chat closes on a match among rows that go: those that are left do not take the page along, and the scroll view pulls
+    /// it back to their end.
+    func testRowsThatGoFromTheScreenMoveNothing() {
+        let (scroll, place) = laidOut([("y", 6_000), ("z", 3_000), ("a", 900), ("b", 900)], endIsHeld: false) { _ in 6_500 }
+        place.first(was: "y", of: ["a", "b"])
+        place.goes("y")
+        place.goes("z")
+        stand([("a", 900), ("b", 900)], in: scroll, place)
+        scroll.contentOffset.y = 1_000
+        place.laidOut(in: scroll, from: 6_500, endIsHeld: false)
+        XCTAssertEqual(scroll.contentOffset.y, 1_000, accuracy: 1)
+    }
+
+    /// Forty older messages take the phone some 80 ms to lay out, and the glide goes on in that time: it moved the page after the
+    /// content's height had changed, which was taken for a scroll that was meant, and the page showed messages 10,800 pt further up.
+    func testAGlideThatMovesThePageAsOlderRowsJoinGoesOn() {
+        final class Gliding: UIScrollView { override var isDecelerating: Bool { true } }
+        let (scroll, place) = laidOut([("a", 700), ("b", 2_000)], in: Gliding(), endIsHeld: false) { _ in 605 }
+        place.first(was: "a", of: ["z", "a", "b"])
+        stand([("z", 10_800), ("a", 700), ("b", 2_000)], in: scroll, place)
+        scroll.contentOffset.y = 548
+        place.laidOut(in: scroll, from: 605, endIsHeld: false)
+        XCTAssertEqual(scroll.contentOffset.y, 11_348, accuracy: 1)
+        XCTAssertEqual(place.takeMoved(), 10_800, "the glide's part is the owner's")
+    }
+
+    /// Once the rows have told where they stand after a join, one that tells nothing has not moved: a new last row moves nothing.
+    func testARowThatComesAtTheEndAfterAJoinMovesNothing() {
+        let (scroll, place) = laidOut([("a", 90), ("b", 2_000)], endIsHeld: false) { _ in 40 }
+        place.first(was: "a", of: ["z", "a", "b"])
+        stand([("z", 1_000), ("a", 90), ("b", 2_000)], in: scroll, place)
+        place.laidOut(in: scroll, from: 40, endIsHeld: false)
+        XCTAssertEqual(scroll.contentOffset.y, 1_040, accuracy: 1)
+        place.stands("c", at: CGRect(x: 0, y: 3_090, width: 400, height: 400))
+        scroll.contentSize.height = 3_490
+        place.laidOut(in: scroll, from: 1_040, endIsHeld: false)
+        XCTAssertEqual(scroll.contentOffset.y, 1_040, accuracy: 1)
+    }
+
+    /// The follow reads the offset in whole points: what was moved here is told as those say it, or a rest of a point would be
+    /// taken for the owner's scroll up, which ends the follow.
+    func testWhatWasMovedIsToldAsTheFollowReadsIt() {
+        let (scroll, place) = laidOut([("a", 3_000), ("b", 3_000)], endIsHeld: false) { _ in 3_100 + 2.0 / 3 }
+        let before: Int = Int(scroll.contentOffset.y.rounded())
+        stand([("a", 3_037 + 2.0 / 3), ("b", 3_000)], in: scroll, place)
+        place.laidOut(in: scroll, from: scroll.contentOffset.y, endIsHeld: false)
+        XCTAssertEqual(scroll.contentOffset.y, 3_138 + 1.0 / 3, accuracy: 1)
+        XCTAssertEqual(place.takeMoved(), Int(scroll.contentOffset.y.rounded()) - before)
     }
 
     private func shown(_ page: Page, @ViewBuilder stack: @escaping (AnyView) -> some View) throws -> (UIWindow, UIScrollView) {

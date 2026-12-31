@@ -21,23 +21,24 @@ final class TranscriptPlace {
     private var stood: [String: CGRect] = [:]
     private var stands: [String: CGRect] = [:]
     private var height: CGFloat = 0
-    private var joining: Bool = false
-    private var joinedUntil: CFTimeInterval = 0
-    /// How far the offset was moved since it was last asked for, which no finger did.
-    private var moved: CGFloat = 0
+    private var join: Join = .none
+    /// How far the offset was moved since it was last asked for, which no finger did, in the whole points it is read in.
+    private var moved: Int = 0
     fileprivate weak var probe: UIView?
 
-    /// Another row is the first of `rows` than `before` was. With that one still among them older rows joined above what is on the
-    /// screen. The lazy stack makes its rows anew then, in a pass or two, so no row tells how far it moved: for that moment what
-    /// is read keeps its way to the transcript's end, but for the rows that grow below it.
+    /// Older rows that join above what is on the screen: told of, and laid out with no row on the screen that says yet where it
+    /// stands, as the lazy stack makes its rows anew then, first at a place that is not theirs.
+    private enum Join { case none, waits, came }
+
+    /// Another row is the first of `rows` than `before` was. With that one still among them older rows joined.
     func first(was before: String?, of rows: [String]) {
-        if let before, rows.dropFirst().contains(before) { joining = true }
+        if let before, rows.dropFirst().contains(before) { join = .waits }
     }
 
     /// How far the offset was moved here since the last call, so that it is not taken for the owner's scroll.
     func takeMoved() -> Int {
         defer { moved = 0 }
-        return Int(moved.rounded())
+        return moved
     }
 
     func stands(_ id: String, at frame: CGRect) {
@@ -50,18 +51,27 @@ final class TranscriptPlace {
         stands[id] = nil
     }
 
-    /// `offset` is where the page stood as the content's size changed.
-    func laidOut(in scroll: UIScrollView, from offset: CGFloat, endIsHeld: Bool) {
+    /// `changed` is where the page stood as the content's size changed. What a finger or its glide moved it since is the owner's.
+    func laidOut(in scroll: UIScrollView, from changed: CGFloat, endIsHeld: Bool) {
+        let offset: CGFloat = scroll.isDragging || scroll.isDecelerating ? scroll.contentOffset.y : changed
         let grown: CGFloat = scroll.contentSize.height - height
-        if joining, grown != 0 { (joining, joinedUntil) = (false, CACurrentMediaTime() + 0.1) }
         let screen: ClosedRange<CGFloat> = offset...(offset + scroll.bounds.height)
         let top = stood.filter { $0.value.maxY > screen.lowerBound && $0.value.minY < screen.upperBound }.min { $0.value.minY < $1.value.minY }
+        if join == .waits, grown != 0 { join = .came } else if join == .came, top != nil { join = .none }
         // What grew below the row being read, words being written among them.
         let below: CGFloat = stands.reduce(0) { sum, row in
             guard let before = stood[row.key], before.minY > top?.value.minY ?? screen.lowerBound else { return sum }
             return sum + row.value.height - before.height
         }
-        let shift: CGFloat = CACurrentMediaTime() < joinedUntil ? grown - below : top.map { (stands[$0.key] ?? $0.value).minY - $0.value.minY } ?? 0
+        // A row that tells nothing has not moved.
+        func went(_ row: (key: String, value: CGRect), _ edge: (CGRect) -> CGFloat) -> CGFloat { edge(stands[row.key] ?? row.value) - edge(row.value) }
+        let shift: CGFloat =
+            if join == .came {
+                // The last row is not made anew, and moves by all that came above its end.
+                stood.max { $0.value.maxY < $1.value.maxY }.map { went($0, \.maxY) - below } ?? grown
+            } else {
+                top.map { went($0, \.minY) } ?? 0
+            }
         height = scroll.contentSize.height
         stood.merge(stands) { _, now in now }
         stands.removeAll(keepingCapacity: true)
@@ -82,7 +92,7 @@ final class TranscriptPlace {
             place = offset + shift
         }
         scroll.contentOffset.y = max(place, -scroll.adjustedContentInset.top)
-        moved += scroll.contentOffset.y - offset
+        moved += Int(scroll.contentOffset.y.rounded()) - Int(offset.rounded())
     }
 }
 
