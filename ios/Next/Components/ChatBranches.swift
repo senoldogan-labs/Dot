@@ -65,6 +65,28 @@ private struct BranchLine: Shape {
     }
 }
 
+/// A branch's title and state after its face. At the accessibility sizes the title shows whole, as every name on Home does
+/// (item 4268), with the state under it; at the usual ones it is one line. One title through both: with a view of its own
+/// for each, the system's audit, which grows the text and looks for it again, found it gone and called it clipped.
+struct BranchWords: View {
+    let chat: ChatRowModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+
+    var body: some View {
+        let large: Bool = dynamicTypeSize.isAccessibilitySize
+        let layout: AnyLayout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xs))
+        layout {
+            Text(chat.title).textRole(.body).foregroundStyle(Tone.text)
+                .lineLimit(large ? nil : 1)
+                .fixedSize(horizontal: false, vertical: large)
+                .accessibilityIdentifier(large ? "home.branchWrappedTitle" : "home.branchTitle")
+            if !large { Spacer(minLength: Space.xs) }
+            BranchState(chat: chat).layoutPriority(1).accessibilityIdentifier("home.branchState")
+        }
+    }
+}
+
 /// Each owner unfolds independently. Only visible rows need a face, title and state.
 struct ChatBranches<MenuContent: View>: View {
     let live: [ThreadRow]
@@ -74,7 +96,6 @@ struct ChatBranches<MenuContent: View>: View {
     let describe: (ThreadRow) -> ChatRowModel
     @ViewBuilder let menu: (ThreadRow) -> MenuContent
     @State private var expanded: Bool = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     /// From the middle of the 44 pt face of the row above to the branch's own face.
     private static var reach: CGFloat { 22 + Space.m - Space.xs }
@@ -108,14 +129,19 @@ struct ChatBranches<MenuContent: View>: View {
     private func line(_ thread: ThreadRow, last: Bool) -> some View {
         let chat: ChatRowModel = describe(thread)
         let state: String? = needsOwner(thread) ? waitingWords(thread) : BranchState.words(chat)
-        return Button { open(chat.id) } label: { branch(last: last) { row(chat) } }
-            .buttonStyle(RowPressStyle())
-            .background(selected == chat.id ? Tone.nested : Color.clear)
+        return Button { open(chat.id) } label: {
+            branch(last: last) {
+                BranchFace(chat: chat)
+                BranchWords(chat: chat)
+            }
+            // On what the button shows, as the other rows of Home: on the button itself it stood in the tree twice (item 4453).
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([chat.title, state].compactMap { $0 }.joined(separator: ", "))
-            .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier(chat.state == .needsYou ? "home.waiting.\(chat.id)" : "home.branch.\(chat.id)")
-            .contextMenu { menu(thread) }
+        }
+        .buttonStyle(RowPressStyle())
+        .background(selected == chat.id ? Tone.nested : Color.clear)
+        .contextMenu { menu(thread) }
     }
 
     private func branch(last: Bool, @ViewBuilder content: () -> some View) -> some View {
@@ -132,19 +158,6 @@ struct ChatBranches<MenuContent: View>: View {
             .contentShape(Rectangle())
     }
 
-    @ViewBuilder private func row(_ chat: ChatRowModel) -> some View {
-        BranchFace(chat: chat)
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(chat.title).textRole(.body).foregroundStyle(Tone.text).lineLimit(2)
-                BranchState(chat: chat)
-            }
-        } else {
-            Text(chat.title).textRole(.body).foregroundStyle(Tone.text).lineLimit(1)
-            Spacer(minLength: Space.xs)
-            BranchState(chat: chat).layoutPriority(1)
-        }
-    }
 }
 
 /// The name in the middle of a bot's or a group's header (item 4374): a tap opens the owner's other chats under it, with a new

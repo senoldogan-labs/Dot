@@ -821,7 +821,7 @@ final class ChatUITests: XCTestCase {
         }
         for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityXXXL"] {
             let app: XCUIApplication = launch("n2-chat", defaults: ["-UIPreferredContentSizeCategoryName", size])
-            guard let transcript = renderedFixtureTranscript(app) else {
+            guard let transcript = renderedFixtureTranscript(app, wordsMayStandAbove: size.contains("Accessibility")) else {
                 XCTFail("\(size): the chat's newest words did not stand in its transcript")
                 app.terminate()
                 continue
@@ -989,7 +989,8 @@ final class ChatUITests: XCTestCase {
             XCTAssertTrue(row.waitForExistence(timeout: 5))
             row.tap()
             XCTAssertTrue(app.staticTexts["The booking page lists two free afternoons next week."].waitForExistence(timeout: 5))
-            let step: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "dentist.example")).firstMatch
+            // The step's own row: the helper's row in the chat under the sheet names the page too (item 4407).
+            let step: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'tools.row' AND label CONTAINS %@", "dentist.example")).firstMatch
             // The helper's answer above is present: the hidden setting has no step to wait for.
             let stepShown = parentShows ? step.waitForExistence(timeout: 2) : step.exists
             XCTAssertEqual(stepShown, parentShows, "the helper's steps follow its parent's Show steps (\(parentShows))")
@@ -2340,7 +2341,7 @@ final class ChatUITests: XCTestCase {
     @MainActor
     func testALongChatHasTheLoadEarlierPillAboveItsFirstMessage() {
         let app: XCUIApplication = launch("n2-earlier")
-        guard let transcript = renderedFixtureTranscript(app) else {
+        guard let transcript = renderedFixtureTranscript(app, wordsMayStandAbove: false) else {
             XCTFail("the chat's newest words did not stand in its transcript")
             return
         }
@@ -2384,7 +2385,7 @@ final class ChatUITests: XCTestCase {
         }, autoFailed ? "the auto-read failed, and its retry affordance remains" : "the newly tapped load failed and offers to try again")
         app.terminate()
         let plain: XCUIApplication = launch("n2-chat")
-        guard renderedFixtureTranscript(plain) != nil else {
+        guard renderedFixtureTranscript(plain, wordsMayStandAbove: false) != nil else {
             XCTFail("the chat with no earlier activity did not draw its transcript")
             return
         }
@@ -2393,11 +2394,15 @@ final class ChatUITests: XCTestCase {
 
     /// Both fixtures hold the same newest words. A scroll view can exist before its lazy rows are drawn; wait for
     /// actual content at the opening end before scrolling back or proving that there is no earlier page.
-    private func renderedFixtureTranscript(_ app: XCUIApplication) -> XCUIElement? {
+    private func renderedFixtureTranscript(_ app: XCUIApplication, wordsMayStandAbove: Bool) -> XCUIElement? {
         let transcript: XCUIElement = app.scrollViews["chat.transcript"]
         guard transcript.waitForExistence(timeout: 10) else { return nil }
         let newest: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "the dentist shows two slots")).firstMatch
         guard newest.waitForExistence(timeout: 10) else { return nil }
+        // At the largest text size the row of a helper at work (item 4407) fills the screen at the chat's end: they stand above.
+        if wordsMayStandAbove {
+            for _ in 0..<8 where !transcript.frame.intersects(newest.frame) { transcript.swipeDown(velocity: .slow) }
+        }
         var previous: CGRect?
         let settled = holds(within: 5) {
             guard newest.exists else { previous = nil; return false }

@@ -482,8 +482,9 @@ final class ChatSettingsUITests: XCTestCase {
             if last.exists { break }
             app.swipeUp()
         }
-        // The list adds a "Drag" handle of its own to each row: only the rows' own labels are compared.
-        let mics: [String] = any(app, "voice.mic").allElementsBoundByIndex.map { $0.label }.filter { $0 != "Drag" }
+        // The list adds a handle of its own to each row, named "Drag" or, on a newer iOS, not at all: only the rows' own
+        // labels are compared.
+        let mics: [String] = any(app, "voice.mic").allElementsBoundByIndex.map { $0.label }.filter { $0 != "Drag" && !$0.isEmpty }
         XCTAssertEqual(mics.map { $0.components(separatedBy: ",").first ?? "" }, ["Other wired", "Other Bluetooth", "Built-in microphone", "CarPlay"])
     }
 }
