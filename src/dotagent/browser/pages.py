@@ -134,9 +134,10 @@ class Tab:
     kin: bool = False
     # What was filled into the tab that is secret and can be told from other text (item 621): a field of a later
     # document of the tab that holds one of them is marked again, as the field it was filled into (``remark_held``),
-    # in the documents of the origin it was filled into, of one a form of that took it to (item 4459), and in no other,
-    # until a script of the run is let into such an origin. The same values are kept out of the addresses this tab's
-    # pages send by the session, which holds them by tab (``BrowserSession._kept_out``).
+    # in the documents of the origin it was typed into and in no other. With them stand the origins that a page sent one
+    # on to (item 4459), where Dot looks for a copy and marks nothing. Both end as a script of the run is let into such
+    # an origin. The same values are kept out of the addresses this tab's pages send by the session, which holds them by
+    # tab (``BrowserSession._kept_out``).
     filled_values: set[HeldValue] = field(default_factory=set)
     # When a call of the thread last ended with this tab current (``time.monotonic``): a tab in the background unused
     # for ``[browser] background_tab_idle_s`` is closed (item 696).

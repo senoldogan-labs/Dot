@@ -34,7 +34,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urldefrag, urlsplit, urlunsplit
+from urllib.parse import unquote_plus, urldefrag, urlsplit, urlunsplit
 
 from playwright.async_api import (
     Browser,
@@ -477,20 +477,20 @@ def _login_held(tab: Tab) -> LoginHeld | None:
     return held if any(held) else None
 
 
-def _given(tab: Tab, frame: PlaywrightFrame) -> bool:
-    """Whether the document of ``frame`` is of an origin that a value typed into ``tab`` was given to (item 4459). Dot
-    looks for a copy in no other: a page that never had the value could plant words and learn, by what Dot does then,
-    which of them it is."""
-    address: str = document_of(frame) or ""
-    return any(one.covers(address) for one in tab.filled_values)
+def _given(tab: Tab, address: str | None) -> frozenset[str]:
+    """The values typed into ``tab`` that the origin of the document at ``address`` was given (item 4459). Dot looks for
+    a copy of these there and of no other: a page that never had a value could plant words and learn, by what Dot does
+    then, which of them it is."""
+    return frozenset(one.value for one in tab.filled_values if one.covers(address or ""))
 
 
 def _note_storage(tab: Tab, frames: Iterable[PlaywrightFrame]) -> None:
     """Note the origins of ``frames`` whose documents may write down what was typed into ``tab``
     (:attr:`Tab.kept_in`)."""
     for frame in frames:
-        origin: SameOrigin | None = SameOrigin.of(document_of(frame) or "")
-        if origin is not None and _given(tab, frame):
+        address: str | None = document_of(frame)
+        origin: SameOrigin | None = SameOrigin.of(address or "")
+        if origin is not None and _given(tab, address):
             tab.kept_in.add(origin)
 
 
@@ -516,20 +516,60 @@ def _on_later_page(tab: Tab, frame: PlaywrightFrame) -> None:
         _note_storage(tab, (frame,))
 
 
-def _on_form_sent(tab: Tab, request: Request) -> None:
-    """Count the origin a form goes to, or an address with the value in it, as given what was typed into ``tab``, when a
-    page sends it that was (item 4459)."""
-    to: SameOrigin | None = SameOrigin.of(request.url) if tab.holds_login and request.is_navigation_request() else None
+def _carried(request: Request, values: Collection[str]) -> set[str]:
+    """Those of ``values`` that ``request`` takes along, in its address or its body. Playwright gives the bytes of a
+    body whatever wrote it: a form of either encoding, JSON, a blob, a beacon. What a page compressed or encrypted is
+    not found, and a body Playwright gives none of (a stream) counts as empty: Dot looks where a value went, and a site
+    that never had it would learn it by that."""
+    sent: bytes = request.post_data_buffer or b""
+    body: str = sent.decode("utf-8", errors="replace")
+    # A form's escapes are read back too, as UTF-8 and as a page of Western European text writes them. A file has none,
+    # and looking for them there takes long.
+    readings: set[str] = {body, unquote_plus(body), unquote_plus(body, "cp1252")} if sent.isascii() else {body}
+    return {
+        value
+        for value in values
+        if in_address(request.url, (value,)) or any(masked(reading, (value,)) != reading for reading in readings)
+    }
+
+
+def _senders(request: Request) -> list[str]:
+    """The addresses of all who had a hand in ``request`` (item 4459): the page its frame shows, or the one it names
+    where it brings a page, and each server that passed it on. One that brings a page and names none may be anyone's,
+    of no address: a step back in the history, or of a page in another window, around the one its frame shows or in
+    it."""
+    named: str | None = request.headers.get("referer")
+    senders: list[str] = [(named if request.is_navigation_request() else sending_document(request)) or ""]
+    while (before := request.redirected_from) is not None:
+        senders.append(before.url)
+        request = before
+    return senders
+
+
+def _on_sent(tab: Tab, request: Request) -> None:
+    """Count the origin ``request`` goes to as given each value typed into ``tab`` that it takes there from a page which
+    has it (item 4459), whatever the request is: a form, a fetch, a beacon."""
+    to: SameOrigin | None = SameOrigin.of(request.url) if tab.holds_login else None
     if to is None:
         return
-    sender: str = sending_document(request) or ""
-    given: set[HeldValue] = {one for one in tab.filled_values if one.covers(sender)}
-    if request.method not in READ_METHODS or in_address(request.url, {one.value for one in given}):
-        tab.filled_values |= {HeldValue(one.value, to) for one in given}
+    had: list[frozenset[str]] = [_given(tab, address) for address in _senders(request)]
+    values: frozenset[str] = frozenset.intersection(*had) - _given(tab, request.url)
+    if values and (sent := _carried(request, values)):
+        tab.filled_values |= {HeldValue(value, to, typed=False) for value in sent}
+        _note_storage(tab, tab.page.frames)
 
 
-def _copies(tab: Tab) -> Held:
-    return ((frozenset(one.value for one in tab.filled_values), MASK),)
+async def _note_first_page(tab: Tab) -> None:
+    """:func:`_on_sent` for what brought the window ``tab`` its first page: Playwright tells of a window once that one
+    answers."""
+    with contextlib.suppress(PlaywrightError):  # the window is gone
+        for request in await tab.page.requests() if tab.holds_login else ():
+            if request.is_navigation_request():
+                _on_sent(tab, request)
+
+
+def _has_copy(stored: JsonValue, values: Collection[str]) -> bool:
+    return masked_json(stored, ((values, MASK),)) != stored
 
 
 def _no_login_yet(thread: ThreadTabs) -> str:
@@ -2918,6 +2958,7 @@ class BrowserSession:
             except Exception as error:  # noqa: BLE001 - _popup_lost raises it unless the page or the browser is gone
                 self._popup_lost(error, page, told)
                 return
+            await _note_first_page(tab)
             if not self._lives(lineage):
                 # The chat let go of it while it was registered (item 697): its tabs were made new for a login, given
                 # back clean to the owner or released. What it began is cancelled, as before it was registered
@@ -3251,7 +3292,7 @@ class BrowserSession:
         try:
             attach_handlers(tab, self._downloads, self._download_limits())
             page.on("framenavigated", partial(_on_later_page, tab))
-            page.on("request", partial(_on_form_sent, tab))
+            page.on("request", partial(_on_sent, tab))
             page.on("close", partial(self._on_page_closed, tab))
             # A page with a dialog up answers nothing of what is asked of it below, so what it raised is answered first.
             await answer_held(tab, dialogs)
@@ -4268,7 +4309,7 @@ class BrowserSession:
         await self._blank(page)
         for origin in kept_in:
             entries: JsonValue = await stored_for(page, origin)
-            if entries is not None and masked_json(entries, _copies(tab)) == entries:
+            if entries is not None and not _has_copy(entries, _given(tab, origin.address)):
                 tab.kept_in.discard(origin)
         if kept_in:
             await self._blank(page)
@@ -6473,8 +6514,12 @@ class BrowserSession:
         does. What Dot does by the values ends with it, but where scripts stay off (:attr:`Tab.kept_in`): by which
         fields are marked, a script would find a weak password."""
         page: Page = tab.page
-        kept: JsonValue = [await stored_in(frame) for frame in page.frames if _given(tab, frame)]
-        if masked_json(kept, _copies(tab)) != kept or await shows_filled(page, tab.filled_values):
+        copies: list[bool] = [
+            _has_copy(await stored_in(frame), values)
+            for frame in page.frames
+            if (values := _given(tab, document_of(frame)))
+        ]
+        if any(copies) or await shows_filled(page, tab.filled_values):
             raise BrowserError(_LOGIN_KEPT.format(tab=number), {"url": page.url, "tab": number})
         tab.filled_values = {one for one in tab.filled_values if one.covers in tab.kept_in}
 

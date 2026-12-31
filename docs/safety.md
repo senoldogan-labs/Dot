@@ -1283,13 +1283,22 @@ checks hold for such a run, and neither asks you:
       to them, and the window keeps the name it had before the login, or none.
     - What the tab keeps for a site has to stay, as the session may hang on it. Dot looks there for a copy: in the
       session storage of each origin that was given the value, the one it was typed into and those a page that had it
-      sent it to, by a form or in an address. It looks in empty pages it puts at these origins itself, so that no script
-      of the site takes the copy out first, and once more before the first script. Scripts stay off a site in that tab
-      while it keeps one there, or Dot cannot tell; in a new tab they run. Dot looks on no other origin: a page that
-      never had the password could write words down and learn, by whether a script comes, which one it is.
-    - Not found is a copy in a form that masking does not know (reversed or hexadecimal, say), and one that a page
-      handed to another site in another way, or to a window where Dot had opened an address already. What a site keeps
-      outside the tab (its local storage, a cookie, its server) a script there could always read.
+      sent it to, in the address or the body of any request. It looks in empty pages it puts at these origins itself, so
+      that no script of the site takes the copy out first, and once more before the first script. Scripts stay off a
+      site in that tab while it keeps one there, or Dot cannot tell; in a new tab they run.
+    - Dot looks on no other origin, and marks a field for holding the value on the one it was typed into alone. A site
+      you sign in to with your bank gets the bank's answer, not the password: it could write words down and learn, by
+      which one Dot marks or by whether a script comes, which of them it is.
+    - Not found is a copy in a form that masking does not know (reversed, hexadecimal or encrypted, say), and one that a
+      page handed on where Dot cannot tell: by a message to a frame or a web socket, in a request it sent as it was left
+      or as its window had just opened, by a form or a link to another origin, one of the same site too, that keeps back
+      who sent it (`no-referrer`), as another page may have, to a window that opened as Dot was about to type, or to one
+      where Dot had opened an address already. What a site keeps outside the tab (its local storage, a cookie, its
+      server) a script there could always read.
+    - Two things are weaker than in a new tab. What the tab keeps for a site besides a copy, the key of a session say, a
+      script on that origin reads once Dot opened an address there. And a site the bank sends the tab back to can have
+      words of its own come along, as OpenID's `state` does: with the password among them it counts as given it, and
+      learns so by whether a script comes, for one `browser_open` and one `browser_eval` a list.
     - A login goes into the page that is open when no script of the run ran on its origin, or on that of a frame of it
       on the login's own sites, in a tab the chat still has. A window with a tie to another takes none once a script ran
       in the chat: a script left in the other window gets into the pages it goes on to. Where a script could copy the

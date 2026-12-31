@@ -266,13 +266,14 @@ DECIDES_BY_A_VALUE: dict[str, tuple[str, ...]] = {
     # A request is refused for carrying a value in its address: the values of the tab it comes from (``_kept_out_of``).
     "browser/session.py:BrowserSession._judge": ("in_address",),
     "browser/session.py:BrowserSession._kept_out_of": ("_kept_out", "covers"),
-    # A field is marked again for holding a value: the values of the tab, in a document of their origin.
-    "browser/driver.py:remark_held": ("covers",),
+    # A field is read for whether it holds a value of the tab, in a document of an origin that has it, and marked again
+    # where the value was typed alone (``remark_held``).
+    "browser/driver.py:_any_field_holds": ("covers",),
     # Dot looks for a copy a tab keeps (item 4459) on the origins alone that a value typed there was given to: the one
-    # it went into, and those a page that had it sent it to, by a form or in an address. What Dot does then, it does to
-    # a page that has the value.
+    # it went into, and those a page that had it sent it to, in a request that carries it. What Dot does then, it does
+    # to a page that has the value.
     "browser/session.py:_given": ("covers",),
-    "browser/session.py:_on_form_sent": ("covers", "in_address"),
+    "browser/session.py:_carried": ("in_address",),
     "browser/session.py:BrowserSession._keep_off_logins": ("covers",),
     "browser/session.py:BrowserSession._past_login": ("covers",),
     # The guard of requests ends as Dot opens an address in the tab. Only a tab a value was typed into is asked who else

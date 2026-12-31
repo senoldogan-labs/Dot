@@ -1119,7 +1119,7 @@ async def unname_window(page: Page, before: str) -> None:
 
 async def remark_held(page: Page, held: Collection[HeldValue]) -> None:
     """Mark again every field that holds a value Dot filled into the tab, in each document of the origin the value was
-    filled into (item 621): the page and its frames, a frame of another origin never looked into. A tab that goes back
+    typed into (item 621): the page and its frames, a frame of another origin never looked into. A tab that goes back
     or forward is in a new document, whose fields Chrome, or the page's own script, may fill with the value again,
     without Dot's mark: a field that holds one of the values (their letters and digits alone compared, none shorter
     than :data:`_HELD_FROM_CHARS`) is marked as it was filled, so that every view hides its value and every screenshot
@@ -1129,7 +1129,13 @@ async def remark_held(page: Page, held: Collection[HeldValue]) -> None:
     that moves between the reading and the script is one Dot has not looked at). A frame that does not answer in time
     is left and the log says so; the view asks each of its fields about its mark all the same, and a field that cannot
     be asked counts as secret."""
-    work: list[Awaitable[None]] = []
+    await _any_field_holds(page, [one for one in held if one.typed], mark=True)
+
+
+async def _any_field_holds(page: Page, held: Collection[HeldValue], mark: bool) -> bool:
+    """Whether a field of ``page`` holds one of ``held``, in the documents each covers, or a frame did not say; with
+    ``mark`` each such field is marked."""
+    work: list[Awaitable[bool]] = []
     for frame in page.frames:
         if frame.is_detached():
             continue
@@ -1143,24 +1149,25 @@ async def remark_held(page: Page, held: Collection[HeldValue]) -> None:
             if len(core) >= _HELD_FROM_CHARS
         )
         if wanted:
-            work.append(_remark_frame(frame, expected, wanted))
-    await asyncio.gather(*work)
+            work.append(_remark_frame(frame, expected, wanted, mark))
+    return any(await asyncio.gather(*work))
 
 
-async def _remark_frame(frame: Frame, expected: str, wanted: frozenset[str]) -> None:
-    """:func:`remark_held` in one frame, which has :data:`_FIELD_PROBE_TIMEOUT_MS` twice over to answer. ``expected``
-    is the address the frame had when Dot read it: the script returns before it touches a field if the document is
-    another."""
+async def _remark_frame(frame: Frame, expected: str, wanted: frozenset[str], mark: bool = True) -> bool:
+    """:func:`_any_field_holds` in one frame, which has :data:`_FIELD_PROBE_TIMEOUT_MS` twice over to answer.
+    ``expected`` is the address the frame had when Dot read it: the script returns before it touches a field if the
+    document is another."""
     try:
         async with asyncio.timeout(2 * _FIELD_PROBE_TIMEOUT_MS / 1000):
             fields: JSHandle = await frame.evaluate_handle(_ALL_FIELDS_SCRIPT, expected)
             try:
                 if await fields.evaluate("(found) => found === null"):
                     _log.debug("browser_frame_moved", url=truncate_middle(expected, _ERROR_CHARS))
-                    return
+                    return True
                 found: list[int] = _holding(await fields.evaluate(_FIELD_VALUES_SCRIPT), wanted)
-                if found:
+                if found and mark:
                     await fields.evaluate(_REMARK_SCRIPT, found)
+                return bool(found)
             finally:
                 await fields.dispose()
     except (PlaywrightError, TimeoutError) as error:
@@ -1169,6 +1176,7 @@ async def _remark_frame(frame: Frame, expected: str, wanted: frozenset[str]) -> 
             url=truncate_middle(frame.url, _ERROR_CHARS),
             error=truncate_middle(str(error), _ERROR_CHARS),
         )
+        return True
 
 
 async def page_title(page: Page) -> str:
@@ -3406,17 +3414,7 @@ async def holds_secret_field(page: Page) -> bool:
     """Whether ``page`` holds, in any of its frames, a field that the page marks as taking a secret (item 533): a
     password, a one-time code, a card (:func:`secret_selector`). A page that does not say in time holds one, as a field
     that cannot be asked counts as secret."""
-    return await _holds_field(page, secret_selector())
-
-
-async def shows_filled(page: Page, held: Collection[HeldValue]) -> bool:
-    """Whether a field of ``page`` holds one of ``held``, typed into an earlier page of the tab (item 4459), by the mark
-    :func:`remark_held` puts on it again. A page that does not say in time holds one."""
-    await remark_held(page, held)
-    return await _holds_field(page, _FILLED_SELECTOR)
-
-
-async def _holds_field(page: Page, selector: str) -> bool:
+    selector: str = secret_selector()
     try:
         counts: list[int] = await asyncio.gather(
             *(_count(frame.locator(selector)) for frame in page.frames if not frame.is_detached())
@@ -3424,6 +3422,12 @@ async def _holds_field(page: Page, selector: str) -> bool:
     except (TimeoutError, PlaywrightError):
         return True
     return any(counts)
+
+
+async def shows_filled(page: Page, held: Collection[HeldValue]) -> bool:
+    """Whether a field of ``page`` holds one of ``held``, typed into an earlier page of the tab (item 4459). None is
+    marked. A page that does not say in time holds one."""
+    return await _any_field_holds(page, held, mark=False)
 
 
 def _applies_to(domain: str, host: str) -> bool:

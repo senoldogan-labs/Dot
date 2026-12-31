@@ -8,6 +8,7 @@ met it; the others are attacks, each a script of the run or a hostile page that 
 nothing."""
 
 import asyncio
+import contextlib
 import json
 import re
 import threading
@@ -19,7 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from playwright.async_api import Page
+from playwright.async_api import Frame, Page
 from pydantic import SecretStr
 from test_browser_attach import SERVER, ScratchChrome, start_chrome, stop_chrome
 from test_vault_fill import CODE, PASSWORD, _call, _context
@@ -54,6 +55,18 @@ def _form(action: str, shown: str = "") -> str:
     return f'<form action="{action}" method="post">{_FIELDS.format(shown=shown)}</form>'
 
 
+def _sends(send: str) -> str:
+    """A sign-in page that sends the ``word`` typed to the portal by the statement ``send``, with no form. A frame of
+    the portal is in it from the start."""
+    return f"""{_form("/enter")}<iframe src="{{portal}}/widget"></iframe><script>
+document.forms[0].addEventListener('submit', (event) => {{
+  event.preventDefault();
+  const word = document.forms[0].pass.value, data = new FormData();
+  data.append('pass', word);
+  {send}
+}});</script>"""
+
+
 # What a page of another site does with a frame of the bank's: it sends it from address to address and counts the frames
 # it then holds, which Chrome lets it read. A refused address holds none.
 _GUESSER: str = """<script>
@@ -69,6 +82,13 @@ window.guess = async (bank, words) => {
   return said;
 };
 </script>"""
+# What a hostile page does with its own fields: it writes a word into each and sees which of them Dot marks.
+_PLANTS: str = """(words) => {
+  window.marked = [];
+  new MutationObserver((changes) => changes.forEach((change) => marked.push(change.target.value)))
+    .observe(document, { attributeFilter: ['data-dot-vault'], subtree: true });
+  for (const word of words) document.body.append(Object.assign(document.createElement('input'), { value: word }));
+}"""
 _PAGES: dict[str, str] = {
     # The portal, which names its window: a link to the bank, a button that opens the bank in a window of its own, and
     # what it shows once the bank sent the tab back.
@@ -90,11 +110,19 @@ if (known === null) {
 document.querySelector('h1').textContent = 'You are ' + localStorage.getItem('{key}');
 </script>""",
     "/widget": f'<label>Widget box <input name="box"></label>{_GUESSER}',
-    # A hostile page, which writes words down everywhere a look for the password may go.
+    # A hostile page, which writes words down everywhere a look for the password may go, and sends them to itself as if
+    # the bank did: with a frame of the bank's in it, and by requests that do not say whose they are.
     "/hostile": f"""<h1>Hostile</h1><input value="{{key}}">{_GUESSER}<script>
 window.name = 'Winter1990! {{key}} Summer2024!';
 sessionStorage.setItem('words', window.name);
 history.replaceState(window.name, '');
+window.sends = async (bank, word) => {{
+  document.head.innerHTML = '<meta name="referrer" content="no-referrer">';
+  const frame = Object.assign(document.createElement('iframe'), {{ src: bank + '/home' }});
+  await new Promise((done) => {{ frame.onload = done; document.body.append(frame); }});
+  await fetch('/x', {{ method: 'POST', body: word }});
+  location.href = '/hostile?key=' + word;
+}};
 </script>""",
     # The bank: a sign-in page of a fixed address with a button that does nothing, and where it goes on to.
     "/login": _form("/enter") + '<button type="button">Help</button><a href="/home">Later</a>',
@@ -160,7 +188,18 @@ const keeps = {
 };
 field.addEventListener('input', keeps['{key}'] ?? (() => sessionStorage.setItem('{key}', field.value)));
 </script>""",
+    # Sign-in pages that send what is typed to the portal: by a form, one that opens a window, one the bank passes on,
+    # one in a frame that sends the whole tab, with no form, and in an address; and one whose answer goes to the portal
+    # by a form that sends itself, without it.
     "/posts": _form("{portal}/stores"),
+    "/posts-beside": _form("{portal}/stores").replace("<form", '<form target="_blank"'),
+    "/passes-on": _form("/passes-on"),
+    "/around": '<iframe src="{bank}/sends-the-tab"></iframe>',
+    "/sends-the-tab": _form("{portal}/stores").replace("<form", '<form target="_top"'),
+    "/fetches": _sends("fetch('{portal}/x', { method: 'POST', mode: 'no-cors', body: JSON.stringify({ word }) });"),
+    "/beacons": _sends("navigator.sendBeacon('{portal}/x', data);"),
+    "/names-it": _sends("location.href = '{portal}/letters?word=' + encodeURIComponent(word);"),
+    "/answers": _form("/answers"),
     # A page that takes, as it loads, all that a tab tells of the pages before.
     "/taken": """<script>window.taken = JSON.stringify([window.name, document.referrer, history.state, history.length,
   navigation.activation?.from?.url, navigation.activation?.from?.getState(),
@@ -211,8 +250,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _page(self, status: int, title: str, body: str) -> None:
         self._send(status, f"<!doctype html><title>{title}</title>{body}")
 
-    def _go_to(self, address: str) -> None:
-        self.send_response(303)
+    def _go_to(self, address: str, status: int = 303) -> None:
+        self.send_response(status)
         self.send_header("Location", address)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -252,6 +291,11 @@ class _Handler(BaseHTTPRequestHandler):
         elif self.path == "/stores":
             typed: str = json.dumps(sent["pass"][0])
             self._page(200, "stores", f"<script>sessionStorage.typed = {typed}; location.replace('/letters');</script>")
+        elif self.path == "/passes-on":
+            self._go_to(f"{self.server.portal}/stores", 307)  # with the form's body
+        elif self.path == "/answers":
+            form: str = f'<form action="{self.server.portal}/x" method="post"><input name="signed" value="ada"></form>'
+            self._page(200, "answers", f"{form}<script>document.forms[0].submit()</script>")
         elif self.path.startswith("/identified"):
             # The bank sends the tab back to the portal.
             self._go_to(f"{self.server.portal}/one-tab?{urlsplit(self.path).query}")
@@ -646,9 +690,19 @@ async def test_a_copy_the_site_keeps_in_the_tab_is_read_by_no_script(
     assert "home" in await run.script("document.title")
 
 
-async def test_a_copy_kept_by_the_origin_the_form_went_to_is_read_by_no_script(run: _Run, site: _Site) -> None:
-    await run.open(f"{site.bank}/posts")
+@pytest.mark.parametrize("page", ["posts", "posts-beside", "passes-on", "around", "fetches", "beacons", "names-it"])
+async def test_a_copy_kept_by_an_origin_the_password_was_sent_to_is_read_by_no_script(
+    run: _Run, site: _Site, monkeypatch: pytest.MonkeyPatch, page: str
+) -> None:
+    """Whatever request took it there. The portal writes it down in the page the tab goes on to, or in its frame."""
+    monkeypatch.setattr(browser_tools, "fills_login", lambda login: lambda address: True)
+    await run.open(f"{site.portal if page == 'around' else site.bank}/{page}")
     await run.sign_in()
+    if page == "posts-beside":
+        await run.window(2)
+        await run.call("browser_close_tab", {"index": 1})
+    portal: Frame = next(frame for frame in run.page().frames if frame.url.startswith(site.portal))
+    await portal.evaluate("(word) => { sessionStorage.typed = word; }", PASSWORD)
     await run.open(f"{site.portal}/letters")
     assert await run.page().evaluate("sessionStorage.typed") == PASSWORD, "it is there"
     with pytest.raises(BrowserError, match=f"{_KEPT} 1"):
@@ -883,18 +937,79 @@ async def test_no_window_that_sends_the_tab_from_word_to_word_learns_the_passwor
         assert await (await run.page().wait_for_function("window.asked")).json_value() == "sent"
 
 
-async def test_a_page_that_writes_words_down_learns_nothing_from_whether_a_script_comes(run: _Run, site: _Site) -> None:
-    """Dot looks for a copy on the origins alone that the password was given to, also where the bank led to the page."""
-    writes: str = "(word) => { sessionStorage.words = window.name = document.querySelector('input').value = word; }"
+@pytest.mark.parametrize("page", ["login", "answers"])
+async def test_a_page_that_writes_words_down_learns_nothing_from_whether_a_script_comes(
+    run: _Run, site: _Site, page: str
+) -> None:
+    """Dot looks for a copy on the origins alone that the password was given to, also where the bank led to the page,
+    or gave its site an answer without the password. What the page sends itself gives it nothing."""
     for word in ("Another1!", PASSWORD):
-        await run.open(f"{site.bank}/login")
+        await run.open(f"{site.bank}/{page}")
         await run.sign_in()
         await run.page().evaluate("(address) => { location.href = address; }", f"{site.portal}/hostile")
         await run.page().wait_for_url("**/hostile")
-        await run.page().evaluate(writes, word)
+        await run.page().evaluate("([bank, word]) => void sends(bank, word)", [site.bank, word])
+        await run.page().wait_for_url(f"**/hostile?key={word}")
         await run.open(f"{site.portal}/hostile?key={word}")
         await run.script("window.came = true")
         assert await run.page().evaluate("window.came"), word
+
+
+@pytest.mark.parametrize("word", ["Another1!", PASSWORD])
+async def test_a_page_the_tab_goes_back_to_learns_nothing_from_the_words_in_its_address(
+    run: _Run, site: _Site, word: str
+) -> None:
+    """It put them there and led to the bank. No page sends the request that brings it back, and the tab shows the
+    bank's meanwhile."""
+    await run.open(f"{site.portal}/hostile")
+    leads: str = "([bank, word]) => { history.replaceState(null, '', '/hostile?key=' + word); location.href = bank; }"
+    await run.page().evaluate(leads, [f"{site.bank}/login", word])
+    await run.page().wait_for_url("**/login")
+    run.view = await run.call("browser_snapshot", {})
+    await run.fill()
+    await run.call("browser_back", {})
+    assert run.page().url == f"{site.portal}/hostile?key={word}"
+    await run.open(f"{site.portal}/hostile?key={word}")
+    await run.script("window.came = true")
+    assert await run.page().evaluate("window.came")
+
+
+@pytest.mark.parametrize("word", ["Another1!", PASSWORD])
+async def test_a_site_signed_in_to_later_in_the_tab_learns_nothing_of_the_password_before(
+    run: _Run, site: _Site, word: str
+) -> None:
+    """The tab was given two logins, one after the other: the words the second site writes down and sends are held to
+    its own password, not to the bank's."""
+    await run.open(f"{site.bank}/login")
+    await run.sign_in()
+    await run.open(f"{site.portal}/login")
+    own: VaultFill = VaultFill(ref=run.ref("textbox", "Password"), kind="password", value=SecretStr("0ther-Passw0rd"))
+    await run.ctx.browser.fill_from_vault(run.ctx.thread_id, [own], lambda address: True, run.page().url)
+    await run.page().evaluate("(address) => { location.href = address; }", f"{site.portal}/hostile?key={word}")
+    await run.page().wait_for_url("**/hostile?key=*")
+    await run.open(f"{site.portal}/hostile?key={word}")
+    await run.script("window.came = true")
+    assert await run.page().evaluate("window.came")
+
+
+@pytest.mark.parametrize("page", ["answers", f"signin?once=Winter1990!+{PASSWORD}"])
+async def test_a_site_one_signs_in_to_with_the_bank_sees_no_mark_on_the_words_it_plants(
+    run: _Run, site: _Site, page: str
+) -> None:
+    """The bank sends the tab back to the portal, by a form that sends itself, or to an address with the words the
+    portal had sent along. The portal has a word in each field: Dot marks none, in a view, a picture or before a script,
+    as the one it marked would be the password."""
+    await run.open(f"{site.bank}/{page}")
+    await run.sign_in()
+    for _ in range(2):
+        assert run.page().url.startswith(site.portal)
+        await run.page().evaluate(_PLANTS, ["Winter1990!", PASSWORD, "Summer2024!"])
+        await run.call("browser_snapshot", {})
+        await run.call("browser_screenshot", {})
+        with contextlib.suppress(BrowserError):
+            await run.script("1 + 1")
+        assert await run.page().evaluate("window.marked") == []
+        await run.open(f"{site.portal}/letters")
 
 
 async def test_a_script_on_the_site_learns_nothing_from_what_dot_did_by_the_value(run: _Run, site: _Site) -> None:
