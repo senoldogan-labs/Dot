@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 @testable import DotNext
@@ -108,6 +109,35 @@ final class EndHoldTests: XCTestCase {
         XCTAssertFalse(hold.take(pinned: true, ownerScrolls: false, atEnd: false))
         XCTAssertFalse(hold.moved(endWasInSight: false, pinned: true, ownerScrolls: false))
         XCTAssertEqual(hold.passes, EndHold.budget)
+    }
+
+    /// A real scroll view with bars over both its ends, on whatever iOS runs this: at its end the distance is 0. Measured
+    /// with the container's size it was the height of the two bars on iOS 27, so a touch stopped the follow for good
+    /// (item 4466).
+    @MainActor func testTheEndUnderBarsIsTheEnd() throws {
+        var distance: Double?
+        let page = ScrollView { Color.clear.frame(height: 3_000) }
+            .onScrollGeometryChange(for: Double.self) { $0.distanceFromEnd } action: { _, now in distance = now }
+            .safeAreaInset(edge: .top) { Color.clear.frame(height: 100) }
+            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) }
+        let scene: UIWindowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window: UIWindow = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: page)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        func scrollView(in view: UIView) -> UIScrollView? {
+            view as? UIScrollView ?? view.subviews.lazy.compactMap(scrollView(in:)).first
+        }
+        let scroll: UIScrollView = try XCTUnwrap(scrollView(in: window))
+        let end: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+        for away in [300.0, 0.0] {
+            distance = nil
+            scroll.contentOffset.y = end - away
+            let limit: Date = Date(timeIntervalSinceNow: 5)
+            while distance == nil, limit.timeIntervalSinceNow > 0 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+            XCTAssertEqual(try XCTUnwrap(distance, "the scroll view told nothing"), away, accuracy: 1)
+        }
     }
 
     /// The composer took a line or the keyboard came: the end goes back above them while the chat follows, even when the

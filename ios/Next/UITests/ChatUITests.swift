@@ -134,7 +134,8 @@ final class ChatUITests: XCTestCase {
     }
 
     /// The round "↓" beside the bottom capsule (item 1991): it is absent while the chat stands at its end, comes once the owner
-    /// scrolls up, and a tap on it scrolls to the end, follows again and hides it.
+    /// scrolls up, and a tap on it scrolls to the end, follows again and hides it. So does their own scroll back to the end,
+    /// which on iOS 27 left it there and the chat unfollowed (item 4466).
     @MainActor
     func testTheJumpButtonComesWhenTheOwnerScrollsUpAndLeavesWithATap() {
         expectChatFreezeBelowIOS27()
@@ -155,6 +156,10 @@ final class ChatUITests: XCTestCase {
         jump.tap()
         let gone: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: jump)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "at the end again, the button leaves")
+        scroll.swipeDown(velocity: .fast)
+        XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolled up again, the button comes again")
+        for _ in 0..<3 { scroll.swipeUp(velocity: .fast) }
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 5), "scrolled back to the end by hand, the button leaves")
     }
 
     /// A long chat left scrolled up opens again at its newest message (the owner's report of 2026-12-07, item 2748; item
