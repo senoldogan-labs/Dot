@@ -84,8 +84,7 @@ final class TranscriptPlaceTests: XCTestCase {
         XCTAssertEqual(scroll.contentOffset.y, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height, accuracy: 1)
     }
 
-    /// Older rows join a lazy stack above the first one, which is on the screen: it stays where it stood, also as the last row,
-    /// on the screen with it, gets longer in that moment.
+    /// Older rows join a lazy stack above the first one, which is on the screen: it stays where it stood.
     func testWhatIsReadStaysAsOlderRowsJoin() throws {
         let page: Page = Page(Array(repeating: 90, count: 30))
         let (window, scroll) = try shown(page) { rows in LazyVStack(spacing: 0) { rows } }
@@ -120,6 +119,55 @@ final class TranscriptPlaceTests: XCTestCase {
         page.rows.removeFirst(100)
         laidOut(page, scroll)
         XCTAssertEqual(scroll.contentOffset.y, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height, accuracy: 1)
+    }
+
+    /// A scroll view and rows of a transcript as a pass laid them out, for what one update of a page cannot bring about.
+    private func laidOut(_ rows: [(String, CGFloat)], endIsHeld: Bool, offset: (UIScrollView) -> CGFloat) -> (UIScrollView, TranscriptPlace) {
+        let (scroll, place) = (UIScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 800)), TranscriptPlace())
+        stand(rows, in: scroll, place)
+        scroll.contentOffset.y = offset(scroll)
+        place.laidOut(in: scroll, from: scroll.contentOffset.y, endIsHeld: endIsHeld)
+        return (scroll, place)
+    }
+
+    private func stand(_ rows: [(String, CGFloat)], in scroll: UIScrollView, _ place: TranscriptPlace) {
+        var y: CGFloat = 0
+        for (id, height) in rows {
+            place.stands(id, at: CGRect(x: 0, y: y, width: 400, height: height))
+            y += height
+        }
+        scroll.contentSize = CGSize(width: 400, height: y)
+    }
+
+    /// The end's anchor follows a first change of the content's height in a pass and misses a second one.
+    func testTheEndIsHeldAfterItsAnchorFollowedAFirstChange() {
+        let (scroll, place) = laidOut([("a", 3_000), ("b", 3_000)], endIsHeld: true) { $0.contentSize.height - 800 }
+        stand([("a", 24_135), ("b", 3_040)], in: scroll, place)
+        scroll.contentOffset.y = 5_240
+        place.laidOut(in: scroll, from: 5_200, endIsHeld: true)
+        XCTAssertEqual(scroll.contentOffset.y, 27_175 - 800, accuracy: 1)
+    }
+
+    /// Rows above and below what is read got shorter in one pass, and the scroll view was pulled back to the new end: the page
+    /// does not leave it.
+    func testThePageDoesNotLeaveAShorterTranscript() {
+        let (scroll, place) = laidOut([("a", 3_000), ("b", 2_400), ("c", 600)], endIsHeld: false) { $0.contentSize.height - 800 }
+        stand([("a", 2_900), ("b", 2_400), ("c", 300)], in: scroll, place)
+        scroll.contentOffset.y = 4_800
+        place.laidOut(in: scroll, from: 5_200, endIsHeld: false)
+        XCTAssertEqual(scroll.contentOffset.y, 4_800, accuracy: 1)
+    }
+
+    /// Older rows join and the lazy stack makes its rows anew, while the last row is being written: only the join moves the page.
+    func testWhatIsWrittenAsOlderRowsJoinMovesNothing() {
+        let (scroll, place) = laidOut([("a", 90), ("b", 2_000), ("c", 90)], endIsHeld: false) { _ in 40 }
+        place.first(was: "a", of: ["y", "z", "a", "b", "c"])
+        place.goes("a")
+        place.goes("b")
+        place.stands("c", at: CGRect(x: 0, y: 5_690, width: 400, height: 150))
+        scroll.contentSize.height = 5_840
+        place.laidOut(in: scroll, from: 40, endIsHeld: false)
+        XCTAssertEqual(scroll.contentOffset.y, 3_640, accuracy: 1)
     }
 
     private func shown(_ page: Page, @ViewBuilder stack: @escaping (AnyView) -> some View) throws -> (UIWindow, UIScrollView) {

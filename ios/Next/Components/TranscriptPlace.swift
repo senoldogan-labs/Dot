@@ -40,18 +40,18 @@ final class TranscriptPlace {
         return Int(moved.rounded())
     }
 
-    fileprivate func stands(_ id: String, at frame: CGRect) {
+    func stands(_ id: String, at frame: CGRect) {
         stands[id] = frame
         probe?.setNeedsLayout()
     }
 
-    fileprivate func goes(_ id: String) {
+    func goes(_ id: String) {
         stood[id] = nil
         stands[id] = nil
     }
 
     /// `offset` is where the page stood as the content's size changed.
-    fileprivate func laidOut(in scroll: UIScrollView, from offset: CGFloat, endIsHeld: Bool) {
+    func laidOut(in scroll: UIScrollView, from offset: CGFloat, endIsHeld: Bool) {
         let grown: CGFloat = scroll.contentSize.height - height
         if joining, grown != 0 { (joining, joinedUntil) = (false, CACurrentMediaTime() + 0.1) }
         let screen: ClosedRange<CGFloat> = offset...(offset + scroll.bounds.height)
@@ -66,13 +66,22 @@ final class TranscriptPlace {
         stood.merge(stands) { _, now in now }
         stands.removeAll(keepingCapacity: true)
         guard abs(shift) > 0.5 else { return }
-        // The end's anchor follows by itself, but for a second change in one pass: the page stands where the end was then.
         let end: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
-        guard !endIsHeld || abs(scroll.contentOffset.y + shift - end) < 1 else { return }
-        // A scroll view at rest is pulled back to the end of a content that got shorter; any other move in this pass was meant, a
-        // scroll to a row: Find in chat draws every row and goes to a match in one go.
-        guard abs(scroll.contentOffset.y - offset) < 1 || offset > end && abs(scroll.contentOffset.y - end) < 1 else { return }
-        scroll.contentOffset.y = max(offset + shift, -scroll.adjustedContentInset.top)
+        let now: CGFloat = scroll.contentOffset.y
+        let place: CGFloat
+        if endIsHeld {
+            // The end's anchor follows by itself, but for a second change in one pass: the page stands where the end was then.
+            guard abs(now + shift - end) < 1 else { return }
+            place = end
+        } else if offset > end, abs(now - end) < 1 {
+            // A scroll view at rest is pulled back to the end of a content that got shorter.
+            place = min(offset + shift, end)
+        } else {
+            // Any other move in this pass was meant, a scroll to a row: Find in chat draws every row and goes to a match in one go.
+            guard abs(now - offset) < 1 else { return }
+            place = offset + shift
+        }
+        scroll.contentOffset.y = max(place, -scroll.adjustedContentInset.top)
         moved += scroll.contentOffset.y - offset
     }
 }
