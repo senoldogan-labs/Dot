@@ -34,7 +34,6 @@ final class TranscriptPlaceTests: XCTestCase {
                     .coordinateSpace(.named(TranscriptPlace.space))
                     .onChange(of: page.rows.first?.id) { before, _ in if page.rows.dropFirst().contains(where: { $0.id == before }) { page.place.olderRowsJoin() } }
             }
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
         }
     }
 
@@ -44,7 +43,6 @@ final class TranscriptPlaceTests: XCTestCase {
         let (window, scroll) = try shown(page) { rows in VStack(spacing: 0) { rows } }
         defer { window.isHidden = true }
         scroll.contentOffset.y -= 150
-        laidOut(page, scroll)
         let read: CGFloat = scroll.contentSize.height - scroll.contentOffset.y
         for height in [10_300.0, 9_735, 3_200] {
             page.rows[1].height = height
@@ -60,7 +58,6 @@ final class TranscriptPlaceTests: XCTestCase {
         let (window, scroll) = try shown(page) { rows in VStack(spacing: 0) { rows } }
         defer { window.isHidden = true }
         scroll.contentOffset.y -= 150
-        laidOut(page, scroll)
         func stays(_ why: String, _ change: () -> Void) {
             let offset: CGFloat = scroll.contentOffset.y
             change()
@@ -121,7 +118,8 @@ final class TranscriptPlaceTests: XCTestCase {
         func scrolls(in view: UIView) -> [UIScrollView] { ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
         let scroll: UIScrollView = try XCTUnwrap(scrolls(in: window).first)
         laidOut(page, scroll)
-        XCTAssertGreaterThan(scroll.contentOffset.y, 100, "opened at its end")
+        // At its end, which no anchor holds here, as none does under a finger.
+        scroll.contentOffset.y = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
         return (window, scroll)
     }
 

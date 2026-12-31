@@ -47,10 +47,12 @@ final class TranscriptPlace {
         stands[id] = nil
     }
 
-    fileprivate func laidOut(in scroll: UIScrollView, endIsHeld: Bool) {
+    /// `offset` is where the page stood before the content's size changed: a scroll view at rest is first pulled back to the end
+    /// of a content that got shorter.
+    fileprivate func laidOut(in scroll: UIScrollView, from offset: CGFloat, endIsHeld: Bool) {
         let grown: CGFloat = scroll.contentSize.height - height
         if joining, grown != 0 { (joining, joinedUntil) = (false, CACurrentMediaTime() + 0.1) }
-        let screen: ClosedRange<CGFloat> = scroll.contentOffset.y...(scroll.contentOffset.y + scroll.bounds.height)
+        let screen: ClosedRange<CGFloat> = offset...(offset + scroll.bounds.height)
         let top = stood.filter { $0.value.maxY > screen.lowerBound && $0.value.minY < screen.upperBound }.min { $0.value.minY < $1.value.minY }
         let written: CGFloat = stands.reduce(0) { sum, row in sum + row.value.height - (stood[row.key] ?? row.value).height }
         let shift: CGFloat = CACurrentMediaTime() < joinedUntil ? grown - written : top.map { (stands[$0.key] ?? $0.value).minY - $0.value.minY } ?? 0
@@ -61,9 +63,8 @@ final class TranscriptPlace {
         // The end's anchor follows by itself, but for a second change in one pass: the page stands where the end was then.
         let end: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
         guard !endIsHeld || abs(scroll.contentOffset.y + shift - end) < 1 else { return }
-        let from: CGFloat = scroll.contentOffset.y
-        scroll.contentOffset.y = max(from + shift, -scroll.adjustedContentInset.top)
-        moved += scroll.contentOffset.y - from
+        scroll.contentOffset.y = max(offset + shift, -scroll.adjustedContentInset.top)
+        moved += scroll.contentOffset.y - offset
     }
 }
 
@@ -80,6 +81,9 @@ struct HoldsTranscriptPlace: UIViewRepresentable {
     final class Probe: UIView {
         private let place: TranscriptPlace
         fileprivate var endIsHeld: () -> Bool = { true }
+        private weak var scroll: UIScrollView?
+        private var offset: CGFloat?
+        private var sizes: NSKeyValueObservation?
 
         init(place: TranscriptPlace) {
             self.place = place
@@ -89,11 +93,24 @@ struct HoldsTranscriptPlace: UIViewRepresentable {
 
         @available(*, unavailable) required init?(coder: NSCoder) { preconditionFailure("made in code alone") }
 
-        override func layoutSubviews() {
-            super.layoutSubviews()
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
             var view: UIView? = superview
             while let now = view, !(now is UIScrollView) { view = now.superview }
-            if let scroll = view as? UIScrollView { place.laidOut(in: scroll, endIsHeld: endIsHeld()) }
+            scroll = view as? UIScrollView
+            sizes = scroll?.observe(\.contentSize, options: .prior) { [weak self] scroll, change in
+                MainActor.assumeIsolated {
+                    guard change.isPrior, let self, self.offset == nil else { return }
+                    self.offset = scroll.contentOffset.y
+                    self.setNeedsLayout()
+                }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if let scroll { place.laidOut(in: scroll, from: offset ?? scroll.contentOffset.y, endIsHeld: endIsHeld()) }
+            offset = nil
         }
     }
 }
