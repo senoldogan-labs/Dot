@@ -205,7 +205,7 @@ final class TranscriptPlaceTests: XCTestCase {
     }
 
     /// Both changes stand above the last rows, as a chat's estimated ones are measured, or the room under them changes too as the
-    /// composer comes: an opened chat stood 1,278 and 30,556 pt off its end for a fifth of a second.
+    /// composer comes: an opened chat was shown some 20,000 pt off its end for up to a second.
     func testAnOpenedChatStaysAtItsEndThroughEveryChangeOfOnePass() {
         for (above, followed, room): (CGFloat, CGFloat, CGFloat) in [(20_469, 16_191, 0), (33_477, -79, -79), (33_477, 0, 79)] {
             let scroll: UIScrollView = UIScrollView()

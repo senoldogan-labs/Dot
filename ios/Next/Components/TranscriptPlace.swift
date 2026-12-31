@@ -9,7 +9,8 @@ import UIKit
 /// the lazy stack makes above rows of its own; as the last twenty are read, or older rows join, it stays at its offset, and all
 /// that was in sight moved by the whole correction, hundreds of points at a time: the page went blank under a small drag, and a
 /// flick up was thrown back. Only at its end, with that end's anchor on, does it hold (`EndHoldFollow`), and there it misses a
-/// second change in one pass: the page showed other messages for a fifth of a second with no finger on it.
+/// second change in one pass, and one as the room under the rows changes with it: the page showed other messages for up to a second
+/// with no finger on it.
 ///
 /// The topmost row on the screen stays where it is. Each row tells where it stands in the transcript as that changes, which a
 /// scroll alone does not do, and the offset follows in the same layout pass: no frame shows the one without the other, and a
@@ -78,7 +79,7 @@ final class TranscriptPlace {
         }
         let place: CGFloat
         if endIsHeld {
-            // The end's anchor follows a change by itself, but not each of two in one pass.
+            // The end's anchor follows a change by itself, but not each of two in one pass, nor one with the room under the rows.
             if join == .waits, grown != 0 { join = .none }
             guard height > 0, isAtEnd(distanceFromEnd: ended - offset), abs(now - end) > 0.5 else { return }
             place = end
