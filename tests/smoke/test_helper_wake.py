@@ -373,7 +373,7 @@ async def test_a_helper_started_without_a_wait_reports_to_the_run_that_goes_on_w
         parent: RunRecord = await _start(manager)
 
         async def handed() -> bool:
-            return parent.id in manager._handed
+            return bool(manager._handed.get(parent.id))  # it is there from the start of the run, empty
 
         await _until(handed, "the report was handed to the run at work")
         await _let_it_end()

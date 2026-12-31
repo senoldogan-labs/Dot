@@ -75,7 +75,13 @@ async def test_phone_and_mac_share_instructions(tmp_path: Path, monkeypatch: pyt
         async def message() -> str:
             nonlocal thread
             post = {"goal": "Are you ready?", "mode": "chat", "thread_id": thread}
-            run = (await client.post("/runs", headers=MAC, json=post)).json()
+            async with asyncio.timeout(10):
+                # The run before has ended a moment before the manager lets go of it (item 4452).
+                while (  # noqa: ASYNC110 - asks as a client does, which has nothing to wait on
+                    started := await client.post("/runs", headers=MAC, json=post)
+                ).status_code == 409:
+                    await asyncio.sleep(0.02)
+            run = started.json()
             thread = run["thread_id"]
             await client.get(f"/runs/{run['id']}/stream", headers=MAC)
             assert (await runtime.store.get_run(run["id"])).status == "done"

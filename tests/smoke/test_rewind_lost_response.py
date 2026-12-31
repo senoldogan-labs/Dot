@@ -69,13 +69,10 @@ async def _daemon(
         await close_runtime(runtime)
 
 
-async def _done(runtime: Runtime, run: RunRecord) -> RunRecord:
-    """``run`` once it has ended done."""
-    deadline: float = time.monotonic() + WAIT_S
-    while (await runtime.store.get_run(run.id)).status not in ("done", "failed"):
-        assert time.monotonic() < deadline, f"the run {run.id} did not end in {WAIT_S} s"
-        await asyncio.sleep(0.05)
-    ended: RunRecord = await runtime.store.get_run(run.id)
+async def _done(manager: RunManager, run: RunRecord) -> RunRecord:
+    """``run`` once it has ended done and the manager let go of it: its chat takes no other run before (item 4452)."""
+    async with asyncio.timeout(WAIT_S):
+        ended: RunRecord = await manager.wait(run.id)
     assert ended.status == "done", ended.result
     return ended
 
@@ -90,9 +87,9 @@ async def _chat(manager: RunManager, goal: str, thread: str | None) -> RunRecord
     )
 
 
-async def _two_turns(manager: RunManager, runtime: Runtime) -> tuple[RunRecord, RunRecord]:
-    first: RunRecord = await _done(runtime, await _chat(manager, _FIRST, None))
-    second: RunRecord = await _done(runtime, await _chat(manager, _SECOND, first.thread_id))
+async def _two_turns(manager: RunManager) -> tuple[RunRecord, RunRecord]:
+    first: RunRecord = await _done(manager, await _chat(manager, _FIRST, None))
+    second: RunRecord = await _done(manager, await _chat(manager, _SECOND, first.thread_id))
     return first, second
 
 
@@ -102,7 +99,7 @@ async def test_the_daemon_keeps_what_a_rewind_answered_and_a_chat_not_rewound_ha
     turns: list[ScriptedTurn] = [_said("Kızılırmak, Fırat and Dicle."), _said("The Fırat, at first.")]
     with scratch_home() as home, eval_environment(home, {}):
         async with _daemon(login_env, turns) as (runtime, manager, client):
-            first, second = await _two_turns(manager, runtime)
+            first, second = await _two_turns(manager)
             # Nothing was rewound: nothing to answer with, and asking rewinds nothing.
             nothing: httpx.Response = await client.get(f"/runs/{second.id}/rewind")
             assert nothing.status_code == 404, nothing.text
