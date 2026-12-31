@@ -452,6 +452,8 @@ _TEAM_MAIN_CHAT_KEYS: tuple[str, str] = (
 )
 # How many rows of stored text a delete reads at a time, to find the screenshots still named (``_named_images``).
 _ROWS_PER_READ: int = 2000
+# How many rows of stored text a sweep for orphans holds at a time (``referenced_images``).
+_SWEEP_ROWS: int = 64
 # Snapshot payloads can be large, so commit their removal in smaller batches than ordinary reads.
 _SUPERSEDED_EVENTS_PER_WRITE: int = 128
 # The random bytes of a shown page's id. The id is all that serves the page (``GET /pages/<id>``), so it is too
@@ -4048,13 +4050,18 @@ class Store:
         return int(rows[0][0])
 
     async def referenced_images(self) -> set[str]:
-        """The screenshot files that a stored message (one kept aside too) or event names."""
-        rows: list[aiosqlite.Row] = await self._all(
-            "SELECT body AS text FROM messages UNION ALL SELECT body FROM message_archive UNION ALL SELECT data FROM "
-            "events",
-            (),
+        """The screenshot files that a stored message (one kept aside too) or event names. One question reads them all,
+        so another process's write is seen whole or not at all, and the write lock keeps this process's own out while
+        it is read. Its rows come ``_SWEEP_ROWS`` at a time (item 4439), only the texts that may name a file."""
+        named: set[str] = set()
+        question: str = " UNION ALL ".join(
+            f"SELECT {column} FROM {table} WHERE {_names_an_image(column, _IMAGE_EXTENSIONS)}"
+            for table, column in (("messages", "body"), ("message_archive", "body"), ("events", "data"))
         )
-        return await asyncio.to_thread(image_names_in, [str(row["text"]) for row in rows])
+        async with self._write_lock, self._db.execute(question) as cursor:
+            while rows := await cursor.fetchmany(_SWEEP_ROWS):
+                named |= await asyncio.to_thread(image_names_in, [str(row[0]) for row in rows])
+        return named
 
     async def events_of_runs_ended_before(self, before: float) -> tuple[int, int]:
         """How many runs that ended before ``before`` still have events a prune deletes, and how many events they have

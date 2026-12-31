@@ -1,10 +1,12 @@
 """Screenshot files follow the chats that own them; what nothing names any more is found and removed on request, and the
 pages a delete frees go back to the disk once the file is compacted."""
 
+import asyncio
 import base64
 import os
 import sqlite3
 import time
+import tracemalloc
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -110,6 +112,110 @@ async def test_orphans_are_the_old_files_that_nothing_names(tmp_path: Path) -> N
         assert [path.name for path in found] == [image_file_name(stale)]
         await store.remove_images(found, now - 3600)
         assert _names(images) == {image_file_name(named), image_file_name(fresh)}
+    finally:
+        await store.close()
+
+
+async def _run_in(store: Store, thread: ThreadRecord) -> RunRecord:
+    return await store.create_run(
+        thread.id, "goal", "task", "ollama:x", None, "test", "medium", "standard", None, "ask", False, None, None
+    )
+
+
+async def test_a_sweep_keeps_what_any_stored_text_names_without_holding_the_texts(tmp_path: Path) -> None:
+    """Item 4439: ``dotx prune`` held every message and event in memory at once to find the names. Half of these events
+    name a screenshot, so neither passing over the others nor reading in parts would do alone."""
+    images: Path = tmp_path / "images"
+    store: Store = await Store.open(tmp_path / "dot.db", images)
+    try:
+        thread: ThreadRecord = await store.create_thread("a thread", "test")
+        in_message, kept_aside, in_event, orphan = (
+            _image(seed) for seed in (b"message", b"aside", b"event", b"orphan")
+        )
+        # A type without an extension of its own is stored as ``.bin``.
+        unknown: ImageData = ImageData(media_type="image/tiff", data_b64=base64.b64encode(b"tiff").decode("ascii"))
+        await store.append_messages(thread.id, [user_message("önce", (kept_aside,))])
+        run: RunRecord = await _run_in(store, thread)
+        await store.replace_messages(thread.id, [user_message("şimdi", (in_message,))])
+        await store.save_images([in_event, unknown, orphan])
+        other: str = image_file_name(_image(b"a file that is not there"))
+        await store._db.executemany(
+            "INSERT INTO events(run_id, ts, kind, data) VALUES (?, 0, 'note', ?)",
+            [
+                (run.id, f'{{"text":"{"x" * 20_000}{number}","file":"{other if number % 2 else ""}"}}')
+                for number in range(2000)
+            ],
+        )
+        await store._db.commit()
+        await store.add_event(run.id, "note", {"text": f"İşte 📷 “{image_file_name(in_event)}”"})
+        await store.add_event(run.id, "tool_result", {"images": [image_file_name(unknown)]})
+        _age(images, 7200)
+        tracemalloc.start()
+        try:
+            found: list[Path] = await store.orphan_images(time.time(), 3600)
+            peak: int = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert [path.name for path in found] == [image_file_name(orphan)]
+        assert peak < 8_000_000  # of 40 MB of events, 20 MB of which name a file
+    finally:
+        await store.close()
+
+
+async def test_a_sweep_finds_the_files_a_whole_read_of_the_store_finds(tmp_path: Path) -> None:
+    """Item 4439: only the texts with an extension of a stored file are read, a part at a time, and what a prune deletes
+    is what it deleted when it read every text whole. Names of each extension stand in each of the three places, past
+    the first part too, beside names that are cut, joined, in capitals or escaped."""
+    images: Path = tmp_path / "images"
+    store: Store = await Store.open(tmp_path / "dot.db", images)
+    try:
+        texts: list[str] = []
+        shapes: tuple[str, ...] = ('{{"file":"{0}"}}', "ş{0}", "“{0}”", "{0}x", "a{0}", "/{0}?", "\\n{0}", "{0}\0")
+        for number in range(600):
+            name: str = f"{number:024x}.{('png', 'jpg', 'webp', 'gif', 'bin', 'PNG', 'txt')[number % 7]}"
+            (images / name).write_bytes(b"x")
+            # Every third file is named nowhere.
+            texts.append("no file" if number % 3 == 0 else shapes[number % len(shapes)].format(name))
+        await store._db.executemany(
+            "INSERT INTO events(run_id, ts, kind, data) VALUES ('r', 0, 'note', ?)", [(text,) for text in texts[::3]]
+        )
+        await store._db.executemany(
+            "INSERT INTO events(run_id, ts, kind, data) VALUES ('r', 0, 'note', ?)", [(text,) for text in texts[1::3]]
+        )
+        for table, version, part in (("messages(", "", texts[2::6]), ("message_archive(version, ", "1, ", texts[5::6])):
+            await store._db.executemany(
+                f"INSERT INTO {table}thread_id, seq, body) VALUES ({version}'t', ?, ?)", list(enumerate(part))
+            )
+        await store._db.commit()
+        _age(images, 7200)
+        whole: set[str] = db.image_names_in(texts)
+        assert await store.referenced_images() == whole
+        found: list[Path] = await store.orphan_images(time.time(), 3600)
+        files: set[str] = {name for name in _names(images) if db.image_names_in([name])}
+        assert 100 < len(whole) < len(files)
+        assert {path.name for path in found} == files - whole
+    finally:
+        await store.close()
+
+
+async def test_a_sweep_stopped_part_way_leaves_the_store_free(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4439: the sweep's question stays open between its parts, and an open one refuses ``VACUUM`` and holds the
+    write lock."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        await store._db.executemany(
+            "INSERT INTO events(run_id, ts, kind, data) VALUES ('r', 0, 'note', ?)", [(".png",)] * 500
+        )
+        await store._db.commit()
+
+        def stopped(texts: Sequence[str]) -> set[str]:
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(db, "image_names_in", stopped)
+        with pytest.raises(asyncio.CancelledError) as raised:
+            await store.referenced_images()
+        await asyncio.wait_for(store.compact(), 30)
+        assert raised.tb is not None  # held until here, and with it a question left open
     finally:
         await store.close()
 
