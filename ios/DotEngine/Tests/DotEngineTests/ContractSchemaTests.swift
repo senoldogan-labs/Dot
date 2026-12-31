@@ -72,6 +72,7 @@ final class ContractSchemaTests: XCTestCase {
         try check(EventRecord.self, "EventRecord")
         try check(ThreadChanged.self, "ThreadChanged")
         try check(Synchronized.self, "Synchronized")
+        try check(HistorySent.self, "HistorySent")
         try check(HelperView.self, "HelperView")
         try check(QueueView.self, "QueueView")
         try check(RunRecord.self, "RunRecord")

@@ -10,6 +10,7 @@ import tracemalloc
 from collections.abc import Sequence
 from pathlib import Path
 
+import aiosqlite
 import pytest
 from structlog.testing import capture_logs
 
@@ -364,6 +365,57 @@ async def test_a_file_an_event_past_the_first_part_names_is_kept_and_a_failed_re
             assert await store.delete_threads([again.id]) == [again.id]
         assert "screenshot_files_not_released" in [entry["event"] for entry in logs]
         assert _names(images) == before
+    finally:
+        await store.close()
+
+
+async def test_a_delete_reads_out_only_the_texts_that_hold_an_extension_of_the_freed_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4428: releasing one picture read every message and event of the account into Python. Of every kind of file,
+    each of the three places is asked for the texts with that extension alone, and the names in them are found; the
+    events still come a part at a time, however few of them match, so that no question holds the writers long."""
+    monkeypatch.setattr(db, "_ROWS_PER_READ", 2)
+    kinds: tuple[str, ...] = ("png", "jpg", "webp", "gif", "bin")
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        named: dict[str, set[str]] = {kind: set() for kind in kinds}
+        for at, (table, columns) in enumerate(
+            (
+                ("events(ts, run_id, kind, data)", "?, 'run', 'note', ?"),
+                ("messages(seq, thread_id, body)", "?, 'chat', ?"),
+                ("message_archive(seq, thread_id, version, body)", "?, 'chat', 1, ?"),
+            )
+        ):
+            for number, kind in enumerate(kinds):
+                name: str = f"{at * 10 + number:024x}.{kind}"
+                named[kind].add(name)
+                rows = [
+                    (number * 3, "plain words"),
+                    (number * 3 + 1, f'{{"file":"{name}"}}'),
+                    (number * 3 + 2, "a.txt"),
+                ]
+                await store._db.executemany(f"INSERT INTO {table} VALUES({columns})", rows)
+        await store._db.commit()
+        read = store._all
+        texts: list[str] = []
+        parts: list[int] = []
+
+        async def watched(sql: str, params: tuple[object, ...]) -> list[aiosqlite.Row]:
+            rows = await read(sql, params)
+            texts.extend(str(row["text"]) for row in rows if row["text"] is not None)
+            if "FROM events" in sql:
+                parts.append(len(rows))
+            return rows
+
+        monkeypatch.setattr(store, "_all", watched)
+        for asked in (*((kind,) for kind in kinds), ("png", "bin")):
+            texts.clear()
+            parts.clear()
+            wanted: set[str] = {name for kind in asked for name in named[kind]}
+            assert await store._named_images(wanted | {f"{'f' * 24}.{asked[0]}"}) == wanted
+            assert len(texts) == len(wanted), texts
+            assert len(parts) == 9
     finally:
         await store.close()
 

@@ -14,6 +14,8 @@ import docx
 import openpyxl
 import pptx
 import pytest
+from docx.enum.style import WD_STYLE_TYPE
+from docx.styles.styles import Styles
 from openpyxl.styles import Font
 from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
@@ -53,6 +55,49 @@ def test_a_document_reads_as_its_headings_lists_paragraphs_and_tables_in_order()
         "# Budget 2027\n\nThe plan for the year.\n\n- Rent\n\n"
         "| Item | Amount |\n|---|---|\n| Rent \\| flat | 1200 |\n\n## Notes"
     )
+
+
+def _styled(styles: list[str | None]) -> bytes:
+    """A document with one paragraph for each style id of ``styles`` (``None`` writes none), numbered from 0."""
+    document = docx.Document()
+    for number, style_id in enumerate(styles):
+        document.add_paragraph(f"p{number}")._p.style = style_id
+    return _saved(document)
+
+
+def test_a_long_document_looks_each_of_its_styles_up_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4440: each paragraph searched all of the document's styles three times, and a preview of 4,000 paragraphs
+    took seconds."""
+    package: bytes = _styled([None, "Heading1", "NoSuchStyle"] * 20)
+    looked_up: list[str | None] = []
+    get_by_id = Styles.get_by_id
+
+    def counted(styles: Styles, style_id: str | None, style_type: WD_STYLE_TYPE) -> object:
+        looked_up.append(style_id)
+        return get_by_id(styles, style_id, style_type)
+
+    monkeypatch.setattr(Styles, "get_by_id", counted)
+    assert office_text("document", package).count("# p") == 20
+    assert looked_up == [None, "Heading1", "NoSuchStyle"]
+
+
+def test_a_paragraphs_style_is_its_own_documents_and_the_default_where_it_names_none() -> None:
+    """A style's id is the writer's own (a localized Word writes ``Balk1`` for ``heading 1``), so one id can mean two
+    things in two documents; an id that is empty, unknown or a character style's stands for the default style."""
+    package: bytes = _styled([None, "Balk1", "", "NoSuchStyle", "Emphasis", "Balk1", None])
+    styles: str = "word/styles.xml"
+    headed: bytes = _rewritten(package, styles, b'w:styleId="Heading3"', b'w:styleId="Balk1"')
+    listed: bytes = _rewritten(package, styles, b'w:styleId="ListBullet"', b'w:styleId="Balk1"')
+    plain: bytes = _rewritten(headed, styles, b'w:default="1" w:styleId="Normal"', b'w:styleId="Normal"')
+    default_heading: bytes = _rewritten(plain, styles, b'w:styleId="Heading2"', b'w:default="1" w:styleId="Heading2"')
+    assert len({headed, listed, plain, default_heading}) == 4
+    for _ in range(2):
+        assert office_text("document", headed) == "p0\n\n### p1\n\np2\n\np3\n\np4\n\n### p5\n\np6"
+        assert office_text("document", listed) == "p0\n\n- p1\n\np2\n\np3\n\np4\n\n- p5\n\np6"
+        assert office_text("document", plain) == "p0\n\n### p1\n\np2\n\np3\n\np4\n\n### p5\n\np6"
+        assert office_text("document", default_heading) == (
+            "## p0\n\n### p1\n\n## p2\n\n## p3\n\n## p4\n\n### p5\n\n## p6"
+        )
 
 
 def test_a_workbook_reads_as_its_cells_with_each_formula_and_the_value_excel_worked_out() -> None:

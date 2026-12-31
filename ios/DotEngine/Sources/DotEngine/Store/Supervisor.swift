@@ -387,8 +387,10 @@ public actor Supervisor {
             connection = opened
             path = "/api/threads/\(thread)/stream"
             if !cursors.isEmpty { query = [URLQueryItem(name: "cursors", value: cursors)] }
+            // A long task's newest steps first (item 4445); a Mac from before ignores it and sends each run in order.
+            headers["X-Dot-Newest-First"] = "on"
             // Read after the last wait before the request: a later change finds its reader and ends it.
-            if !drawsWords { headers = ["X-Dot-Live-Words": "off"] }
+            if !drawsWords { headers["X-Dot-Live-Words"] = "off" }
             perform(effects)
         }
         guard !Task.isCancelled else { return .ended(upFor: 0) }

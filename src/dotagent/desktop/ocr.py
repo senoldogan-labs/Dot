@@ -7,7 +7,6 @@ thread; the picture it is given is the one the model is shown, with what the scr
 nothing hidden there is read.
 """
 
-import io
 from dataclasses import dataclass
 
 import Quartz
@@ -35,13 +34,26 @@ class TextLine:
 
 
 def _cg_image(picture: Image.Image) -> object:
-    buffer: io.BytesIO = io.BytesIO()
-    picture.convert("RGB").save(buffer, "PNG")
-    data = NSData.dataWithBytes_length_(buffer.getvalue(), len(buffer.getvalue()))
-    source = Quartz.CGImageSourceCreateWithData(data, None)
-    image = None if source is None else Quartz.CGImageSourceCreateImageAtIndex(source, 0, None)
+    """``picture`` as the image Vision reads, over a copy of its pixels in memory: 4 bytes each, the last one unused."""
+    width, height = picture.size
+    pixels: bytes = picture.convert("RGB").tobytes("raw", "RGBX")
+    # Owned, not autoreleased: the worker thread drains no pool, and every screenshot's pixels would stay (item 4431).
+    data = NSData.alloc().initWithBytes_length_(pixels, len(pixels))
+    image = Quartz.CGImageCreate(
+        width,
+        height,
+        8,
+        32,
+        width * 4,
+        Quartz.CGColorSpaceCreateWithName(Quartz.kCGColorSpaceSRGB),
+        Quartz.kCGImageAlphaNoneSkipLast,
+        Quartz.CGDataProviderCreateWithCFData(data),
+        None,
+        True,
+        Quartz.kCGRenderingIntentPerceptual,
+    )
     if image is None:
-        raise DesktopError("the screenshot could not be handed to Vision", {})
+        raise DesktopError("the screenshot could not be handed to Vision", {"width": width, "height": height})
     return image
 
 

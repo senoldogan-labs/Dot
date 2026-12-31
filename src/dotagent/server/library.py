@@ -58,18 +58,9 @@ def _key(row: LibraryItem | _Record) -> tuple[float, str]:
 
 
 async def _pinned(store: Store) -> _Pinned:
-    """A pinned page counts by each of its revisions, as every one of them was shown in a chat. A pinned output
-    deleted while this reads is left out, as a chat deleted while the list reads is (item 4215)."""
-    pages: list[str] = []
-    for output in await store.list_saved_outputs():
-        if output.pinned_at is None:
-            continue
-        try:
-            revisions = await store.list_saved_revisions(output.id)
-        except NotFoundError:
-            continue
-        pages.extend(revision.page_id for revision in revisions)
-    return frozenset(pages)
+    """A pinned page counts by each of its revisions, as every one of them was shown in a chat. One query takes them
+    all, so an output deleted meanwhile cannot fail it (item 4427)."""
+    return await store.pinned_page_ids()
 
 
 async def _chat_records(gallery: Gallery, chat_id: str) -> list[_Record]:
@@ -243,10 +234,11 @@ def library_router(ctx: ServerContext) -> APIRouter:
 
         Newest first, the first page reads chats only until it is full. A later page reads every chat newer than where
         it ends, and a filter with few hits or a search reads on until the page is full, at worst every chat. The other
-        orders read every chat for each page. A read chat costs its gallery's two queries, and each file that may be
-        listed is opened for its first bytes, in batches. A chat deleted while this reads is left out. The whole
-        Library, when none of its files can be opened, is an error and not an empty list (item 4215); a filter, a
-        search or a later page that meets only such files is empty, as they are left out."""
+        orders read every chat for each page. A chat that can hold nothing is never read (item 4426); a read one costs
+        its gallery's two queries, and each file that may be listed is opened for its first bytes, in batches. A chat
+        deleted while this reads is left out. The whole Library, when none of its files can be opened, is an error and
+        not an empty list (item 4215); a filter, a search or a later page that meets only such files is empty, as they
+        are left out."""
         cursor = _before(before)
         chats = await store.library_chats()
         wanted: str = fold_search(q)
