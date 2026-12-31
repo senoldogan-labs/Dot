@@ -760,7 +760,8 @@ kept (item 4038). A row measured after the opening (a picture, a card, a work lo
 to its end, once the height has stopped moving for 120 ms, at most 24 times for a chat (`EndHold`, item 2770), never
 while a finger is on it. While the chat follows its end, the end also stays put as the height of the rows above changes
 (item 4129): that height is an estimate, which moved by some 20,000 pt seconds after a long chat opened. Under your finger,
-and as you read a little further up, what you read stays where it is through that (item 4468). A long chat
+and as you read further up, what you read stays where it is through that and as older messages join above it (items 4468
+and 4469). A long chat
 draws its newest messages and steps first; scrolling up to Load earlier activity draws the older ones the phone holds,
 then reads older turns from the Mac, and Find in chat looks through all of them.
 The phone holds the steps of a chat's newest 20 tasks and of the 40 before them that it has shown (item 4261): an
