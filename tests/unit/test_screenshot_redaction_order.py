@@ -38,6 +38,10 @@ _MANAGER: WindowInfo = _window(2, "1Password", Rect(10, 10, 40, 40))
 _BUNDLES: dict[int, str | None] = {1: "com.apple.Notes", 2: "com.1password.1password"}
 
 
+# The real one, which :class:`_World` stands in for.
+_READ_IDS: Callable[..., dict[int, str | None]] = apps.window_bundle_ids
+
+
 class _World:
     """The screen as it changes during a capture: the list the next read of the windows gives."""
 
@@ -48,7 +52,7 @@ class _World:
         monkeypatch.setattr(perms, "require_screen_recording", lambda: None)
         monkeypatch.setattr(capture, "capture_native", self._capture)
         monkeypatch.setattr(screen, "windows_on_screen", self._windows)
-        monkeypatch.setattr(apps, "bundle_ids", lambda: _BUNDLES)
+        monkeypatch.setattr(apps, "window_bundle_ids", lambda windows: _BUNDLES)
 
     def _capture(self, area: Rect, timeout_s: float) -> Image.Image:
         self.on_capture()
@@ -111,6 +115,104 @@ def test_a_window_that_closed_while_the_picture_was_taken_stays_blacked_out(monk
 
     assert redacted == 1
     assert picture.getpixel((30, 30)) == _BLACK
+
+
+class _Process:
+    """What macOS answers for a pid it knows: an application, whose bundle id is ``None`` once it quits."""
+
+    def __init__(self, bundle_id: str | None) -> None:
+        self._bundle_id: str | None = bundle_id
+
+    def bundleIdentifier(self) -> str | None:
+        return self._bundle_id
+
+
+def _running(
+    monkeypatch: pytest.MonkeyPatch, live: dict[int, str | None], registry: Callable[[], dict[int, str | None]]
+) -> None:
+    """The two places an application's bundle id is read from: macOS by pid (no answer for a pid not in ``live``), and
+    the registry that ``lsappinfo`` lists."""
+
+    class _Running:
+        @staticmethod
+        def runningApplicationWithProcessIdentifier_(pid: int) -> _Process | None:
+            return _Process(live[pid]) if pid in live else None
+
+    monkeypatch.setattr(apps, "window_bundle_ids", _READ_IDS)
+    monkeypatch.setattr(apps.AppKit, "NSRunningApplication", _Running)
+    monkeypatch.setattr(apps, "bundle_ids", registry)
+
+
+# A password manager under a name no list holds, so only its bundle id tells what it is.
+_TRESOR: WindowInfo = _window(3, "Tresor", Rect(10, 10, 40, 40))
+_SERVER: WindowInfo = _window(4, "Window Server", Rect(0, 0, 100, 5), layer=24)
+
+
+@pytest.mark.parametrize("left", [{}, {3: None}], ids=["no answer", "an answer without an id"])
+def test_a_password_manager_that_quit_while_the_picture_was_taken_is_blacked_out_by_what_it_was(
+    monkeypatch: pytest.MonkeyPatch, left: dict[int, str | None]
+) -> None:
+    """Item 4433: macOS forgets a pid as its process ends, and the picture may still show its window."""
+    world = _World(monkeypatch, (_TRESOR, _NOTES))
+    live: dict[int, str | None] = {1: "com.apple.Notes", 3: "com.1password.1password"}
+    _running(monkeypatch, live, lambda: dict(live))
+
+    def quits() -> None:
+        world.now = (_NOTES,)
+        del live[3]
+        live.update(left)
+
+    world.on_capture = quits
+    picture, redacted = shots._picture_of(load_default_config().desktop, _AREA, (_TRESOR, _NOTES))
+
+    assert redacted == 1
+    assert picture.getpixel((30, 30)) == _BLACK
+    assert picture.getpixel((80, 80)) == _WHITE
+
+
+def test_a_password_manager_opened_while_the_picture_was_taken_is_asked_for_by_its_own_pid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 4433: only the owners of the windows given are asked for, so those read after the capture must be given."""
+    world = _World(monkeypatch, (_NOTES,))
+    live: dict[int, str | None] = {1: "com.apple.Notes", 3: "com.1password.1password"}
+    _running(monkeypatch, live, lambda: dict(live))
+    world.on_capture = lambda: setattr(world, "now", (_TRESOR, _NOTES))
+
+    picture, redacted = shots._picture_of(load_default_config().desktop, _AREA, (_NOTES,))
+
+    assert redacted == 1
+    assert picture.getpixel((30, 30)) == _BLACK
+
+
+@pytest.mark.parametrize("missed", [{}, {3: None}], ids=["no answer", "an answer without an id"])
+def test_a_password_manager_macos_has_no_id_for_is_looked_up_in_the_registry(
+    monkeypatch: pytest.MonkeyPatch, missed: dict[int, str | None]
+) -> None:
+    """Item 4433: about one answer in a thousand was missing for an application that ran the whole time."""
+    _World(monkeypatch, (_TRESOR, _NOTES))
+    live: dict[int, str | None] = {1: "com.apple.Notes", **missed}
+    _running(monkeypatch, live, lambda: {1: "com.apple.Notes", 3: "com.1password.1password"})
+
+    picture, redacted = shots._picture_of(load_default_config().desktop, _AREA, (_TRESOR, _NOTES))
+
+    assert redacted == 1
+    assert picture.getpixel((30, 30)) == _BLACK
+
+
+def test_a_screenshot_of_known_applications_starts_no_lsappinfo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4433: listing every application was a process started for each screenshot. The window server, whose windows
+    (the menu bar) are on every screen and which is no application, does not bring it back."""
+
+    def listed() -> dict[int, str | None]:
+        raise AssertionError("the whole registry was listed for a screenshot")
+
+    _World(monkeypatch, (_SERVER, _TRESOR, _NOTES))
+    _running(monkeypatch, {1: "com.apple.Notes", 3: "com.1password.1password"}, listed)
+
+    _, redacted = shots._picture_of(load_default_config().desktop, _AREA, (_SERVER, _TRESOR, _NOTES))
+
+    assert redacted == 1
 
 
 def test_two_readings_of_the_screen_make_one_list_with_each_window_once_as_it_stood() -> None:

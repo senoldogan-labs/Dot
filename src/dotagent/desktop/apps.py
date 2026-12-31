@@ -1,7 +1,8 @@
 """Applications: who is running, who is in front, launching, and bringing one to the front.
 
 NSWorkspace.runningApplications goes stale outside a main run loop, so the list comes from ``lsappinfo`` and the
-front application from the accessibility system-wide element; both are live sources.
+front application from the accessibility system-wide element; both are live sources. One application is asked for by its
+pid, which macOS answers live on any thread (:func:`window_bundle_ids`).
 """
 
 import os
@@ -15,13 +16,14 @@ from pathlib import Path
 
 import AppKit
 import ApplicationServices as AS
+import objc
 
 from dotagent.core.errors import DesktopError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import fold_search
 from dotagent.desktop import ax
 from dotagent.desktop.call_stop import check_call_stop
-from dotagent.desktop.types import AppInfo, AppKind
+from dotagent.desktop.types import AppInfo, AppKind, WindowInfo
 
 _log = get_logger("dotagent.desktop.apps")
 
@@ -39,6 +41,7 @@ _BUNDLE_PATH: re.Pattern[str] = re.compile(r'^\s*bundle path="(?P<value>[^"]*)"'
 _PID_AND_TYPE: re.Pattern[str] = re.compile(r'^\s*pid = (?P<pid>\d+)\b[^\n]*?\btype="(?P<type>\w+)"', re.MULTILINE)
 _BUNDLE_ID_SHAPE: re.Pattern[str] = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 _KINDS: dict[str, AppKind] = {"Foreground": "regular", "UIElement": "accessory", "BackgroundOnly": "background"}
+_WINDOW_SERVER: str = "Window Server"  # owns the menu bar's windows and is no application, so neither source knows it
 _LAUNCH_SERVICES_BUSY: str = "-600"  # procNotFound: the application is still shutting down
 
 
@@ -124,6 +127,22 @@ def bundle_ids() -> dict[int, str | None]:
     """The bundle id of every registered application by its pid (one ``lsappinfo`` call), for what must know an
     application by what it is and not by the name it shows, which is the Mac's language (item 555)."""
     return {app.pid: app.bundle_id for app in parse_lsappinfo(_stdout([_LSAPPINFO, "list"]))}
+
+
+def window_bundle_ids(windows: Sequence[WindowInfo]) -> dict[int, str | None]:
+    """The bundle id of the applications that own ``windows``, by pid, as :func:`bundle_ids` gives it, without listing
+    every application (item 4433). Only an id counts as an answer: macOS now and then has none for an application that
+    runs, and has none for one that is quitting, so the registry is listed for a pid without one."""
+    known: dict[int, str | None] = {}
+    with objc.autorelease_pool():
+        for pid in {window.pid for window in windows}:
+            running = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+            bundle_id = running.bundleIdentifier() if running is not None else None
+            if bundle_id:
+                known[pid] = str(bundle_id)
+    if all(window.pid in known or window.owner == _WINDOW_SERVER for window in windows):
+        return known
+    return {**bundle_ids(), **known}
 
 
 def _names_of(app: AppInfo) -> tuple[str, ...]:

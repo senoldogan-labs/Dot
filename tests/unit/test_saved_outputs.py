@@ -14,9 +14,10 @@ from fastapi.responses import JSONResponse
 from dotagent.core.errors import DotError, NotFoundError, SavedOutputConflict
 from dotagent.server.app import status_for
 from dotagent.server.context import ServerContext
+from dotagent.server.library import _pinned
 from dotagent.server.routes_saved import saved_router
 from dotagent.store.db import Store
-from dotagent.store.models import RunRecord, SavedOutput, SavedRevision, ShownPage
+from dotagent.store.models import GalleryAsset, RunRecord, SavedOutput, SavedRevision, ShownPage
 
 
 @pytest.fixture
@@ -136,6 +137,32 @@ async def test_the_list_has_the_pinned_first_then_the_latest_and_is_searched_by_
     assert [o.id for o in await store.list_saved_outputs(page_id=saved[1].page_id)] == [saved[1].id]
     with pytest.raises(NotFoundError):
         await store.pin_saved_output("saved_nothing", True)
+
+
+async def test_the_librarys_pins_are_every_revision_of_what_is_pinned_read_at_once(store: Store) -> None:
+    """Item 4427: the Library asked the store once more for each pinned output, so its time grew with the pins."""
+    thread = await store.create_thread("Quarter", "test")
+    run: RunRecord = await _run(store, thread.id)
+    assert await _pinned(store) == frozenset()
+    first: ShownPage = await _page(store, run, "Q3 report", "v1")
+    second: ShownPage = await _page(store, run, "Q3 report", "v2")
+    report: SavedOutput = await store.save_page(first.id)
+    await store.revise_saved_output(second)
+    asset = GalleryAsset(path="notes.txt", name="notes.txt", kind="file")
+    file: SavedOutput = await store.save_gallery_asset(thread.id, run.id, "item", asset)
+    deleted: SavedOutput = await store.save_page((await _page(store, run, "Deleted", "d")).id)
+    unpinned: SavedOutput = await store.save_page((await _page(store, run, "Unpinned", "u")).id)
+    await store.save_page((await _page(store, run, "Never pinned", "n")).id)
+    for output in (report, file, deleted, unpinned):
+        await store.pin_saved_output(output.id, True)
+    await store.pin_saved_output(unpinned.id, False)
+    await store.delete_saved_output(deleted.id)
+    asked: list[str] = []
+    await store._db.set_trace_callback(asked.append)
+    pinned: frozenset[str] = await _pinned(store)
+    await store._db.set_trace_callback(None)
+    assert pinned == {first.id, second.id, "asset_item"}
+    assert len(asked) == 1, asked
 
 
 async def test_deleting_a_chat_deletes_what_was_saved_from_it_and_nothing_else(store: Store) -> None:

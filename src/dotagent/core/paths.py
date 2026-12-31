@@ -102,7 +102,15 @@ def browser_profile_dir() -> Path:
 
 
 def browser_app_dir() -> Path:
-    """The copies of Chrome that Dot's own browser runs from (item 4091), a folder for each version."""
+    """The copies of Chrome that Dot's own browser runs from (item 4091), a folder for each version. macOS reads a copy
+    at a new place through before it may draw, with a window of its own over the owner's work, so a home that
+    ``DOT_HOME`` names (a test's, an eval's, a review's) makes none of its own: they all run from one in the user's
+    caches (item 4447). ``DOT_BROWSER_APP_DIR`` overrides either."""
+    override: str | None = os.environ.get("DOT_BROWSER_APP_DIR")
+    if override is not None and override != "":
+        return Path(override).expanduser()
+    if os.environ.get("DOT_HOME", "") != "":
+        return Path.home() / "Library" / "Caches" / "Dot" / "browser-app"
     return dot_home() / "browser-app"
 
 

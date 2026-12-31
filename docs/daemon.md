@@ -10,19 +10,21 @@ You use Dot from its iPhone app, Dot Next ([Dot on the phone](phone.md)), and fr
 line](command-line.md)). On the Mac, Dot Pair ([Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137)) pairs
 the phone, asks for the macOS permissions, starts and restarts the engine, signs accounts in and connects the vault.
 
-The daemon starts itself again once, with the same process ID and arguments, to run with `MallocSpaceEfficient=1`
-(item 730) and `PYTHONMALLOC=malloc` (item 4161). With the first, macOS's malloc gives the memory the daemon freed back
-to the system instead of keeping it for later, which Activity Monitor counted as the daemon's memory (a run's step
-builds and drops megabytes: the conversation sent to the model, its JSON, the tool output). With the second, Python's
-small objects live there too: Python's own allocator kept a whole megabyte for one object that lived on, so a daemon
-that had once grown stayed as large. The processes it starts inherit the first alone. Every ten minutes the daemon
-writes its footprint, the number Activity Monitor shows, to `dotx.log` (`daemon_memory`), and each time it has passed
-another 1024 MB also the kinds of object there are most of (`daemon_memory_high`; names and counts, nothing they
-hold). Beside its own footprint stands the most that Dot and every program it started (its Chrome, the model's program
-of a run, the MCP servers) held together in those ten minutes, looked at twice a minute, and the largest by name (item
-4350). The libraries only some tools need are loaded by
-their first use, not by the daemon's start (item 729): the Word, Excel and PowerPoint readers with numpy and macOS's
-Vision (the text of a screenshot).
+The daemon starts itself again once, with the same process ID and arguments, to run with `MallocSpaceEfficient=1` (item
+730) and `PYTHONMALLOC=malloc` (item 4161). With the first, macOS's malloc gives the memory the daemon freed back to
+the system instead of keeping it for later, which Activity Monitor counted as the daemon's memory (a run's step builds
+and drops megabytes: the conversation sent to the model, its JSON, the tool output). With the second, Python's small
+objects live there too: Python's own allocator kept a whole megabyte for one object that lived on, so a daemon that had
+once grown stayed as large. The processes it starts inherit the first alone. The pairing code, a PDF's text and an
+iPhone's photo are made in an autorelease pool that is emptied as the call ends (`core/mac_pool.py`, item 4448). A
+worker thread of the daemon has none of its own, and what macOS made there stayed for the life of the daemon, so new
+code that calls macOS on one gives itself a pool. Every ten minutes the daemon writes its footprint, the number
+Activity Monitor shows, to `dotx.log` (`daemon_memory`), and each time it has passed another 1024 MB also the kinds of
+object there are most of (`daemon_memory_high`; names and counts, nothing they hold). Beside its own footprint stands
+the most that Dot and every program it started (its Chrome, the model's program of a run, the MCP servers) held
+together in those ten minutes, looked at twice a minute, and the largest by name (item 4350). The libraries only some
+tools need are loaded by their first use, not by the daemon's start (item 729): the Word, Excel and PowerPoint readers
+with numpy and macOS's Vision (the text of a screenshot).
 
 At startup, Dot reads independent settings in parallel, and prepares memory and other local data while its MCP servers
 connect (item 2989). The daemon serves once its own services stand and does not wait for those servers (item 4260). No

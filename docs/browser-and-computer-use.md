@@ -741,15 +741,16 @@ Both modes share what follows.
   Chrome reports it before its address commits. A new tab that Chrome does not hand over within `action_timeout_s`,
   that cannot be set up or whose run stops meanwhile is closed, not left open with no chat to close it (item 800). The
   error of one not handed over says what Chrome lists of it (item 1002): gone, or its address, whether Playwright
-  attached to it and whether it is in the browser context of the other tabs. For a tab Chrome still lists it also
-  says whether Chrome names the tab's window, which is the first thing Playwright asks of a new tab before it reports
-  it, and how many pages Playwright did report meanwhile and of what kind (blank, a new tab of Dot's, or at an
-  address, which is never named: in the owner's Chrome it may be a tab of the owner's; item 1160). The cause of such
-  a tab is not known yet, and these tell the browser's side of the handover from the page's the next time. A
-  quiet read's tab is closed the way it was made, through Chrome's own `Target.closeTarget`: Playwright's close never
-  came back for a tab whose failed navigation Chrome was still committing its error page in (item 960). A close that
-  fails after the page was read is logged and no longer replaces the page with an error (item 1297): the tab is closed
-  again at the next round of the idle reaper.
+  attached to it and whether it is in the browser context of the other tabs. For a tab Chrome still lists it also says
+  whether Chrome names the tab's window, which is the first thing Playwright asks of a new tab before it reports it,
+  and how many pages Playwright did report meanwhile and of what kind (blank, a new tab of Dot's, or at an address,
+  which is never named: in the owner's Chrome it may be a tab of the owner's; item 1160). The cause of such a tab is
+  not known yet, and these tell the browser's side of the handover from the page's the next time. The blank tab Chrome
+  starts with is taken by what is opened first, a chat's page or a quiet read, so none is left in the window (item
+  4446). A quiet read's tab is closed the way it was made, through Chrome's own `Target.closeTarget`: Playwright's
+  close never came back for a tab whose failed navigation Chrome was still committing its error page in (item 960). A
+  close that fails after the page was read is logged and no longer replaces the page with an error (item 1297): the tab
+  is closed again at the next round of the idle reaper.
   macOS can bring a newly started Chrome to the front, and Chrome can do the same when a page opens its own tab.
   With Accessibility, Dot gives focus back to the earlier app only while that Chrome is still in front. This explicit
   restoration yields to a pending or live signed Mac hold; a skipped or stale restoration is never replayed, and the
@@ -776,8 +777,13 @@ Both modes share what follows.
   names from its own home (`<home>/browser-app/<version>/`, item 4091): the same program, version and signature, and a
   click on your Chrome's Dock icon opens your Chrome as it always did. The copy is a clone, made at once and with no
   room of its own while your Chrome is not updated; when it is, the next start makes a new one and removes the old one.
-  That start takes about 11 s longer, once: macOS reads a new copy through before it draws, and Dot waits until the
-  first page draws, 30 s at most. Before each start Google's signature on the copy is checked, and a copy that was changed is made anew. It runs with
+  macOS reads a new copy through before it draws, once, with a "Verifying" window that counts to 100, and a page opened
+  then waits 16 to 20 s for it. So within a minute after your Chrome was updated, while Dot's own is closed, the daemon
+  makes the new copy and has it draw an empty page without a window (`browser_copy_ready` in the log, item 4447); a
+  start that comes first makes it and waits until the first page draws, 30 s at most. What Chrome's updater keeps of the version before is left out
+  of the copy, which halves what macOS reads. A home that `DOT_HOME` names (a test's, an eval's, a review's) makes no
+  copy of its own: they all run from one in `~/Library/Caches/Dot/browser-app/`. Before each start Google's signature on
+  the copy is checked, and a copy that was changed is made anew. It runs with
   `--disable-updater-scheduler`: without it Google's updater takes the copy for your Chrome, and yours is no longer
   updated.
   Every session of Dot's, a headless one too, the sign-in window and the window of a human check run on it, since sites
@@ -993,7 +999,8 @@ every mode but `yolo` (item 433).
 - `desktop_snapshot` lists an application's window as elements with a role, a name, a value, a state, a position and a
   ref (`a12`). A second view lists only what changed; `query` finds elements anywhere in the application and
   `scope = menu_bar` lists the menu bar, with the signs the application has at the right end of the Mac's; the Dock and
-  an application that lives in the menu bar alone are read without a window (item 4315). `skeleton` is a dense window's map (item 862): its regions down to three
+  an application that lives in the menu bar alone are read without a window (item 4315). Of a long table it reads the
+  rows that can be in the window and not the thousands scrolled away (item 4432). `skeleton` is a dense window's map (item 862): its regions down to three
   levels (a list, a table, a toolbar, a pane), each with how many elements it holds and how many can be acted on, and a
   ref to read one of them with `ref` (Mail's window: 692 characters instead of 10,115). `desktop_read` reads one
   element's full text. `desktop_clipboard_read` reads the text on the clipboard, which can hold a password you just copied from your password manager, so it asks in every
@@ -1121,7 +1128,8 @@ every mode but `yolo` (item 433).
   managers and Keychain Access are painted black, known by their application's bundle id and not only by its name,
   which is in the language of the Mac (item 555); the windows are read again right after the capture and what is painted
   black is the union of both readings, so a password manager opened or moved while the picture was taken is covered too
-  (item 1299; the window capture of `desktop_snapshot` reads its windows and applications again the same way). It
+  (item 1299; the window capture of `desktop_snapshot` reads its windows and applications again the same way). The
+  bundle ids are read before and after the picture, so one that quit meanwhile is covered too (item 4433). It
   comes with the lines of text on it, read on this Mac by macOS's
   Vision from the picture the model is shown (what is painted black is not read), each with the x, y of its centre
   that `desktop_act` takes (item 701, `read_screen_text`; 50 ms a screen once warm): a window that shows nothing to

@@ -8,7 +8,7 @@ may be on the screen. Everything here blocks and runs on the session's worker th
 
 import math
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from PIL import Image
 
@@ -47,21 +47,34 @@ def _pointer_units(scale: float) -> Point:
     return Point(pointer.x * scale, pointer.y * scale)
 
 
+def _hidden_in(
+    windows: Sequence[WindowInfo], before: Mapping[int, str | None], after: Sequence[WindowInfo], began: float
+) -> tuple[Rect, ...]:
+    """What to black out of a picture whose capture began at ``began``: the hidden windows among ``windows``, read
+    before it with their applications' bundle ids (``before``), and among those and ``after`` by the bundle ids of now.
+    An application that quit during the capture is known only by the first (item 4433)."""
+    own: bool = shown.on_screen_since(began)
+    seen: tuple[WindowInfo, ...] = safety.merged_windows(windows, after)
+    hidden: tuple[WindowInfo, ...] = safety.merged_windows(
+        safety.hidden_windows(windows, before, own=own),
+        safety.hidden_windows(seen, apps.window_bundle_ids(seen), own=own),
+    )
+    return tuple(window.bounds for window in hidden)
+
+
 def _picture_of(config: DesktopConfig, area: Rect, windows: Sequence[WindowInfo]) -> tuple[Image.Image, int]:
     """The pixels of ``area`` (points) with password manager windows blacked out, and Dot's own while a secret of its
     vault may be on the screen (item 621), and how many were.
 
     ``windows`` is the list read before the capture. The capture takes time, and a password manager opened (or moved)
     meanwhile is in the picture but not in that list, so the windows are read again right after it and what is blacked
-    out is the union of both lists, with the bundle ids read after the capture too (item 1299)."""
+    out is the union of both lists, with the bundle ids read before and after the capture (items 1299 and 4433)."""
     perms.require_screen_recording()
+    before: dict[int, str | None] = apps.window_bundle_ids(windows)
     began: float = time.monotonic()
     picture: Image.Image = capture.capture_native(area, config.capture_timeout_s)
     after: tuple[WindowInfo, ...] = screen.windows_on_screen()
-    hidden: tuple[Rect, ...] = safety.hidden_regions(
-        safety.merged_windows(windows, after), apps.bundle_ids(), own=shown.on_screen_since(began)
-    )
-    return capture.black_out(picture, area, hidden)
+    return capture.black_out(picture, area, _hidden_in(windows, before, after, began))
 
 
 def _text_of(config: DesktopConfig, picture: Image.Image, area: Rect) -> tuple[ScreenText, ...]:
@@ -221,7 +234,8 @@ def take_window(config: DesktopConfig, app: AppInfo) -> ScreenshotView:
     front and nothing is sent to the pointer or the keyboard, so it is no step that waits for the owner to step away.
     It is as sharp as the display delivers, at most ``screenshot_max_edge`` on a side, and placed in the coordinates of
     a screenshot of the screen. The window is blacked out when it turns out to be one a screenshot hides (a password
-    manager's, Dot's own while its vault shows a secret), read again after the capture as :func:`_picture_of` does."""
+    manager's, Dot's own while its vault shows a secret), with its bundle id read before and after the capture as
+    :func:`_picture_of` does."""
     main: DisplayInfo = screen.main_display()
     scale: float = screen.model_scale(main.bounds, config.screenshot_max_edge)
     windows: tuple[WindowInfo, ...] = screen.windows_on_screen()
@@ -233,9 +247,10 @@ def take_window(config: DesktopConfig, app: AppInfo) -> ScreenshotView:
             {"app": app.name, "pid": app.pid},
         )
     perms.require_screen_recording()
+    before: dict[int, str | None] = apps.window_bundle_ids((window,))
     began: float = time.monotonic()
     captured: Image.Image = capture.capture_window(window.window_id, window.bounds, config.capture_timeout_s)
-    hidden: tuple[Rect, ...] = safety.hidden_regions((window,), apps.bundle_ids(), own=shown.on_screen_since(began))
+    hidden: tuple[Rect, ...] = _hidden_in((window,), before, (), began)
     picture, redacted = capture.black_out(captured, window.bounds, hidden)
     whole: Rect = units_of(window.bounds, scale)
     width, height = capture.zoom_size(window.bounds, picture.size, config.screenshot_max_edge)
