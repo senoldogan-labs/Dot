@@ -1,12 +1,12 @@
 import DotEngine
 import SwiftUI
 
-// How a message of the chat is dressed (item 3801, the owner's ask of 2026-12-21 for a messenger's chat): its time and
-// ticks inside the bubble, a tail on the last bubble of one side's run, and the bubbles of that run close together.
+// How a message of the chat is dressed (item 3801, the owner's ask of 2026-12-21 for a messenger's chat): the ticks of the
+// owner's own inside the bubble, a tail on the last bubble of one side's run, and the bubbles of that run close together.
 
-/// What stands at a bubble's bottom corner: when the message was written, and how far the owner's own has come.
+/// How far the owner's own message has come, and when a message was written.
 struct MessageStamp: Equatable {
-    /// Epoch seconds; `nil` when no time is known.
+    /// Epoch seconds, for VoiceOver alone (item 4454): a drag of the chat to the left shows the times. `nil` without it.
     let time: Double?
     /// `nil` on what Dot says, and on a message that was not sent, whose own line says why.
     let ticks: MessageTicks?
@@ -127,31 +127,20 @@ struct TicksShape: Shape {
     }
 }
 
-/// The time and the ticks, in the smallest role. `quiet` is their ink on the surface under them, `seen` the ticks' once
-/// the message was read.
-struct BubbleStamp: View {
-    let stamp: MessageStamp
+/// The ticks at a bubble's bottom corner. `quiet` is their ink on the surface under them, `seen` once the message was read.
+struct BubbleTicks: View {
+    let ticks: MessageTicks
     let quiet: Color
     let seen: Color
     /// The ticks grow with the smallest role's text style.
     @ScaledMetric(relativeTo: .caption2) private var scale: CGFloat = 1
 
     var body: some View {
-        HStack(spacing: Space.xxs) {
-            if let clock = stamp.clock {
-                Text(verbatim: clock).textRole(.micro).tabularNumbers().accessibilityIdentifier("message.time")
-            }
-            if let ticks = stamp.ticks {
-                mark(ticks)
-                    .frame(width: TicksShape.size.width * scale, height: TicksShape.size.height * scale, alignment: .trailing)
-            }
-        }
-        .foregroundStyle(quiet)
-        .lineLimit(1)
-        .fixedSize()
+        mark.frame(width: TicksShape.size.width * scale, height: TicksShape.size.height * scale, alignment: .trailing)
+            .foregroundStyle(quiet)
     }
 
-    @ViewBuilder private func mark(_ ticks: MessageTicks) -> some View {
+    @ViewBuilder private var mark: some View {
         switch ticks {
         case .waiting:
             Image(pen: "clock").resizable().scaledToFit()
@@ -162,44 +151,12 @@ struct BubbleStamp: View {
         }
     }
 
-    /// Clear characters as wide as the stamp, for the end of the owner's words: the last line keeps room for the stamp, or
+    /// Clear characters as wide as the ticks, for the end of the owner's words: the last line keeps room for the ticks, or
     /// a line of its own when it has none, as a messenger's bubble does. A break may come before them, never inside.
-    static func room(for stamp: MessageStamp, font: Font) -> AttributedString {
-        let ticks: String = stamp.ticks == nil ? "" : "\u{00A0}000"
-        var room: AttributedString = AttributedString("\u{200B}\u{00A0}\u{00A0}" + (stamp.clock ?? "") + ticks)
+    static func room(font: Font) -> AttributedString {
+        var room: AttributedString = AttributedString("\u{200B}\u{00A0}\u{00A0}000")
         room.font = font.monospacedDigit()
         room.foregroundColor = .clear
         return room
-    }
-}
-
-/// Dot's words with their stamp: beside a single line when both fit, else under the last one, at the right.
-struct StampedLayout: Layout {
-    /// The body role's line height: words no taller than a line and a half are one line.
-    let lineHeight: CGFloat
-    let gap: CGFloat
-
-    private var oneLine: CGFloat { lineHeight * 1.5 }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 2 else { return .zero }
-        let words: CGSize = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        let stamp: CGSize = subviews[1].sizeThatFits(.unspecified)
-        let beside: CGFloat = words.width + gap + stamp.width
-        if words.height <= oneLine, beside <= (proposal.width ?? .infinity) + 0.5 {
-            return CGSize(width: beside, height: max(words.height, stamp.height))
-        }
-        // Always taller than one line, which is how the placing tells the two apart.
-        return CGSize(width: max(words.width, stamp.width), height: max(words.height + stamp.height, oneLine + 1))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
-        let stamp: CGSize = subviews[1].sizeThatFits(.unspecified)
-        let beside: Bool = bounds.height <= oneLine
-        subviews[0].place(
-            at: bounds.origin, anchor: .topLeading,
-            proposal: ProposedViewSize(width: beside ? bounds.width - gap - stamp.width : bounds.width, height: nil))
-        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
     }
 }

@@ -44,15 +44,6 @@ final class AccessibilityAuditUITests: XCTestCase {
             && lowerBotTexts.contains([identifier, label])
     }
 
-    /// A message's time: the system's own smallest style, bare in an empty app, has the same finding (run 51856521007).
-    /// That a time grows is measured (`AnswerBubbleTests`).
-    private static func isMessageTime(in fixture: Fixture, kind: XCUIAccessibilityAuditType, description: String,
-                                      elementType: XCUIElement.ElementType?, identifier: String, label: String) -> Bool {
-        ["n2-chat", "n2-group"].contains(fixture.scene) && kind == .dynamicType
-            && description == "Dynamic Type font sizes are partially unsupported" && elementType == .staticText
-            && identifier == "message.time" && label.wholeMatch(of: /[0-9]{2}:[0-9]{2}/) != nil
-    }
-
     /// A text of the two chats that the finding does not name: it holds no element, so nothing says which text or where;
     /// the picture of `n2-chat` at an accessibility size shows none cut (item 4319).
     private static func isUnnamedClip(in fixture: Fixture, kind: XCUIAccessibilityAuditType, description: String) -> Bool {
@@ -73,8 +64,9 @@ final class AccessibilityAuditUITests: XCTestCase {
                 return !Self.isBareSearchClip(in: fixture, kind: issue.auditType, description: issue.compactDescription,
                                               elementType: type, identifier: element.identifier, label: element.label)
             }
-            for known in [Self.isMessageTime, Self.isLowerBot]
-            where known(fixture, issue.auditType, issue.compactDescription, type, element.identifier, element.label) { return false }
+            if Self.isLowerBot(
+                in: fixture, kind: issue.auditType, description: issue.compactDescription, elementType: type, identifier: element.identifier,
+                label: element.label) { return false }
             return Self.countsText(issue.auditType, description: issue.compactDescription,
                                    elementType: type, identifier: element.identifier)
         case .hitRegion: return Self.tapped.contains(element.elementType)
@@ -120,17 +112,7 @@ final class AccessibilityAuditUITests: XCTestCase {
         XCTAssertFalse(lower(home, .dynamicType, partly, .button, "home.botRowTitle", "Scout"))
         XCTAssertFalse(lower(("n2-home-at-work", "tr", true), .dynamicType, partly, .staticText, "home.botRowTitle", "Scout"))
 
-        let time = Self.isMessageTime
         let chat: Fixture = ("n2-chat", "tr", true)
-        XCTAssertTrue(time(chat, .dynamicType, partly, .staticText, "message.time", "20:54"))
-        XCTAssertTrue(time(("n2-group", "tr", false), .dynamicType, partly, .staticText, "message.time", "20:54"))
-        XCTAssertFalse(time(home, .dynamicType, partly, .staticText, "message.time", "20:54"))
-        XCTAssertFalse(time(chat, .textClipped, partly, .staticText, "message.time", "20:54"))
-        XCTAssertFalse(time(chat, .dynamicType, "Dynamic Type font sizes are unsupported", .staticText, "message.time", "20:54"))
-        XCTAssertFalse(time(chat, .dynamicType, partly, .button, "message.time", "20:54"))
-        XCTAssertFalse(time(chat, .dynamicType, partly, .staticText, "", "20:54"), "another time of the chat")
-        XCTAssertFalse(time(chat, .dynamicType, partly, .staticText, "message.time", "At 20:54"))
-
         XCTAssertTrue(Self.isUnnamedClip(in: chat, kind: .textClipped, description: "Text clipped"))
         XCTAssertFalse(Self.isUnnamedClip(in: chat, kind: .textClipped, description: "Different finding"))
         XCTAssertFalse(Self.isUnnamedClip(in: chat, kind: .dynamicType, description: "Text clipped"))

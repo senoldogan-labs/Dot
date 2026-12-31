@@ -682,14 +682,15 @@ the bot's header.
    toolbar's and composer's symbols are semibold. The other themes keep their ground and bubbles
    (`AppTheme.hasChatLook`).
 
-   **Bubbles as a messenger's** (item 3801, the owner's ask of 2026-12-21): in every theme a message's time stands small
-   at the bottom right inside its bubble, on the last line when it fits there. The bubbles of one side that follow each
+   **Bubbles as a messenger's** (item 3801, the owner's ask of 2026-12-21): the bubbles of one side that follow each
    other stand close together, and the last of them has a small tail at the bottom corner of its side (`BubbleShape`,
-   `bubblePlaces`); a step or a card between two bubbles ends the run. Your own message has ticks beside the time
+   `bubblePlaces`); a step or a card between two bubbles ends the run. No bubble shows when it was written (item 4454):
+   the drag to the left does, and with VoiceOver on the time is read with the message. Your own message has ticks at the
+   bottom right inside its bubble, on the last line when they fit there
    (`messageTicks`): a clock while it is on the phone, one tick once the Mac has it, two once the task at work was
    handed it, and two blue ones once the task has read it. A message that arrives after the chat has opened rises
    into the stream; Reduce Motion shows it at once (item 4127). Opening a chat and Load earlier do not animate the
-   rows already held. The time follows the chat's text size and face using the system's scalable caption style.
+   rows already held.
 
    **Icons** (items 4361 and 4364): every icon is drawn with one bold round pen and stands a little larger than the words
    beside it.
