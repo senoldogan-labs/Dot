@@ -25,10 +25,9 @@ final class TranscriptPlace {
     private var join: Join = .none
     /// How far the offset was moved since it was last asked for, which no finger did, in the whole points it is read in.
     private var moved: Int = 0
-    /// How far the page went last since the rows were laid out before, and as the first of them told that it moved: by a finger, by
-    /// its glide, or by the scroll view, which follows the lazy stack's rows itself just before they tell.
-    private var last: CGFloat = 0
-    private var followed: CGFloat = 0
+    /// How far the page went since the rows were laid out: its last step before one of them told that it moved, and each since. A
+    /// finger or its glide makes them, or the scroll view, as it follows the lazy stack's rows itself.
+    private var ways: [CGFloat] = []
     fileprivate weak var probe: UIView?
 
     /// Older rows that join above what is on the screen: told of, and laid out with no row on the screen that says yet where it
@@ -47,12 +46,11 @@ final class TranscriptPlace {
     }
 
     func stands(_ id: String, at frame: CGRect) {
-        if stands.isEmpty { followed = last }
         stands[id] = frame
         probe?.setNeedsLayout()
     }
 
-    func pageWent(_ way: CGFloat) { last = way }
+    func pageWent(_ way: CGFloat) { ways = stands.isEmpty ? [way] : ways + [way] }
 
     func goes(_ id: String) {
         stood[id] = nil
@@ -62,13 +60,13 @@ final class TranscriptPlace {
     /// `changed` is where the page stood as the content's size changed, `nil` when it did not. What a finger or its glide moved it
     /// since is the owner's.
     func laidOut(in scroll: UIScrollView, from changed: CGFloat?, endIsHeld: Bool) {
-        defer { (last, followed) = (0, 0) }
+        defer { ways = [] }
         let now: CGFloat = scroll.contentOffset.y
         let glides: Bool = scroll.isDragging || scroll.isDecelerating
         let offset: CGFloat = glides ? now : changed ?? now
         let grown: CGFloat = scroll.contentSize.height - height
         // What is read stood on the screen before the page followed.
-        let above: CGFloat = glides || changed == nil ? now - followed : offset
+        let above: CGFloat = glides || changed == nil ? now - ways.reduce(0, +) : offset
         let screen: ClosedRange<CGFloat> = above...(above + scroll.bounds.height)
         let top = stood.filter { $0.value.maxY > screen.lowerBound && $0.value.minY < screen.upperBound }.min { $0.value.minY < $1.value.minY }
         if join == .waits, grown != 0 { join = .came } else if join == .came, top != nil { join = .none }
@@ -88,8 +86,8 @@ final class TranscriptPlace {
         height = scroll.contentSize.height
         stood.merge(stands) { _, now in now }
         stands.removeAll(keepingCapacity: true)
-        // The scroll view followed the rows by as much, to a pixel.
-        guard abs(shift) > 0.5, abs(followed - shift) > 0.5 else { return }
+        // Where the scroll view followed the rows itself, it went by as much, to a pixel.
+        guard abs(shift) > 0.5, !ways.contains(where: { abs($0 - shift) <= 0.5 }) else { return }
         let end: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
         let place: CGFloat
         if endIsHeld {

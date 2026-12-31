@@ -255,10 +255,13 @@ final class TranscriptPlaceTests: XCTestCase {
 
     private final class Gliding: UIScrollView { override var isDecelerating: Bool { true } }
 
-    /// The scroll view follows some corrections of the lazy stack itself, just before the rows tell that they moved: moved here too,
-    /// the page ran off by as much again. Others it leaves alone. What the glide goes before or after that is the owner's.
+    /// The scroll view follows some corrections of the lazy stack itself, as the rows tell that they moved, in whichever order:
+    /// moved here too, the page ran off by as much again. Others it leaves alone. What the glide goes beside that is the owner's.
     func testAPageThatFollowedItselfIsNotMovedAgain() {
-        for (before, after, stands): ([CGFloat], [CGFloat], CGFloat) in [([-40, 2_000], [], 5_060), ([2_000], [-57], 5_043), ([-40], [-57], 5_003)] {
+        let steps: [(before: [CGFloat], after: [CGFloat], stands: CGFloat)] = [
+            ([-40], [2_000], 5_060), ([-40, 2_000], [], 5_060), ([2_000], [-57], 5_043), ([-40], [-57], 5_003),
+        ]
+        for (before, after, stands) in steps {
             let (scroll, place) = laidOut([("a", 3_000), ("b", 900), ("c", 900), ("d", 900)], in: Gliding(), endIsHeld: false) { _ in 3_100 }
             func goes(_ way: CGFloat) {
                 scroll.contentOffset.y += way
