@@ -549,6 +549,38 @@ async def test_a_chats_view_holds_the_questions_its_runs_left_until_they_are_ans
     assert [one["id"] for one in view["asks"]] == [secret.id]  # type: ignore[attr-defined, index]
 
 
+@pytest.mark.usefixtures("quick_watch")
+async def test_a_step_the_gate_decided_comes_as_its_event_alone_and_a_card_skipped_elsewhere_leaves_the_chat(
+    served: Served,
+) -> None:
+    """Item 4451: each step the gate decided by itself moved its chat, so a phone that showed it read the view and the
+    whole list again for a record that neither holds. A card that waits, and its end on another phone, still move it."""
+    store: Store = served.runtime.store
+    chat: ThreadRecord = await store.create_thread("Chat", "ui")
+    run: RunRecord = await _run(store, chat.id, None)
+    got: list[EventRecord] = []
+    async with served.http.stream("GET", f"/api/threads/{chat.id}/stream", params={"cursors": f"{run.id}:0"}) as stream:
+        frames: AsyncIterator[Frame] = _frames(stream)
+        async with aclosing(frames):
+            before: int = int((await _until_synchronized(frames, got))["revision"])  # type: ignore[call-overload]
+            await served.runtime.approvals.record_automatic(
+                run.id, "shell", "List files", "low", {"command": "ls"}, "approved", "reviewer", "read only"
+            )
+            (step,) = await store.list_events(run.id, 0, 10)
+            assert step.kind == "approval_auto"
+            await _until(frames, got, {step.id})
+            card = await served.runtime.approvals.leave(run.id, "ask_user", "Which plan?", "question", {})
+            asked: dict[str, object] = await _changed_after(frames, chat.id, before)
+            assert asked["revision"] == before + 1, "the step moved the chat as well"
+            skipped: httpx.Response = await served.http.post(
+                f"/api/approvals/{card.id}/decision", json={"approve": False}
+            )
+            assert skipped.status_code == 200, skipped.text
+            ended: dict[str, object] = await _changed_after(frames, chat.id, before + 1)
+            view: dict[str, object] = (await served.http.get(f"/api/threads/{chat.id}/view")).json()
+            assert (view["revision"], view["asks"]) == (ended["revision"], [])
+
+
 async def test_a_chats_view_holds_no_attachment_of_a_mail_that_waits_and_every_word_of_it(served: Served) -> None:
     """Item 4216: a mail kept for the owner's yes went to the phone with its file at every look at its chat, among the
     asks and among the questions its run left."""

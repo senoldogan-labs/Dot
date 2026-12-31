@@ -5,15 +5,19 @@ the database's, not the store's."""
 
 import json
 import sqlite3
+from collections.abc import Awaitable, Callable
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from dotagent.agent.approvals import TIMEOUT_DECIDER
 from dotagent.agent.helper_reports import HELPERS_KEY
+from dotagent.agent.pages import PAGE_EVENT
 from dotagent.store.db import Store
-from dotagent.store.models import ThreadRevision
+from dotagent.store.models import ApprovalRecord, RunRecord, ThreadRecord, ThreadRevision
 from dotagent.store.revisions import DETACHED_HELPERS_KEY, NOT_STATE, SOURCES, RevisionSource
+from dotagent.tools.cards import CARDS_EVENT
 
 pytestmark = pytest.mark.asyncio
 
@@ -114,7 +118,8 @@ async def test_each_write_of_a_chats_state_moves_its_revision_and_its_parents_an
             moved: set[str] = {"thr_parent", "thr_helper"} if table in ("approvals", "drafts") else {"thr_parent"}
             assert {thread for thread in after if after[thread] > before[thread]} == moved, table
             column: str = _STATE[table].columns[0] if _STATE[table].columns else "thread_id"
-            value: object = "thr_parent" if column == "thread_id" else "done"
+            # A card that is left still waits, so that its delete is one of a card the view shows.
+            value: object = "thr_parent" if column == "thread_id" else "left" if table == "approvals" else "done"
             before = after
             key: str = next(iter(row))
             connection.execute(f"UPDATE {table} SET {column} = ? WHERE {key} = ?", (value, row[key]))
@@ -190,6 +195,104 @@ async def test_the_daemon_reads_the_chats_that_changed_and_the_ones_deleted_sinc
         before: int = await store.thread_revision("thr_a")
         await store.bump_thread_revision("thr_a")
         assert await store.thread_revision("thr_a") > before
+    finally:
+        await store.close()
+
+
+async def _helper_run(store: Store) -> RunRecord:
+    """The run of a helper in a chat of its own, started by a run of another chat: what it asks shows in both."""
+    runs: list[RunRecord] = []
+    for title in ("Chat", "Helper"):
+        thread: ThreadRecord = await store.create_thread(title, "ui")
+        parent: str | None = runs[-1].id if runs else None
+        runs.append(
+            await store.create_run(
+                thread.id, "goal", "task", "m:m", parent, "ui", "medium", "standard", None, "ask", False, None, None
+            )
+        )
+    return runs[-1]
+
+
+# How a card that waits for the owner ends, by what stores it: ``here`` the daemon's store, ``there`` another process's.
+# One answered on another phone goes through the daemon (tests/smoke/test_thread_sync.py).
+_ENDS: dict[str, Callable[[Store, Store, str], Awaitable[ApprovalRecord]]] = {
+    "decided": lambda here, there, card: here.decide_approval(card, "approved", "ui", ""),
+    "left open": lambda here, there, card: here.leave_pending(card),
+    "timed out": lambda here, there, card: here.decide_approval(card, "expired", TIMEOUT_DECIDER, "no decision"),
+    "decided by another process": lambda here, there, card: there.decide_approval(card, "denied", "cli", ""),
+}
+
+
+@pytest.mark.parametrize("end", _ENDS.values(), ids=_ENDS)
+async def test_a_card_moves_its_chat_and_its_parents_when_it_is_asked_and_when_it_ends(
+    database: Path, tmp_path: Path, end: Callable[[Store, Store, str], Awaitable[ApprovalRecord]]
+) -> None:
+    here: Store = await Store.open(database, tmp_path / "images")
+    there: Store = await Store.open(database, tmp_path / "images")
+    try:
+        run: RunRecord = await _helper_run(here)
+
+        async def moves(write: Awaitable[ApprovalRecord]) -> ApprovalRecord:
+            before: int = await here.newest_thread_revision()
+            card: ApprovalRecord = await write
+            assert len(await here.thread_revisions_after(before)) == 2, f"{card.status}: a chat was not told"
+            return card
+
+        card: ApprovalRecord = await moves(here.create_approval(run.id, "shell", "Push the branch", "handoff", {}))
+        if (await moves(end(here, there, card.id))).status == "left":
+            await moves(here.decide_approval(card.id, "approved", "ui", ""))
+    finally:
+        await there.close()
+        await here.close()
+
+
+async def test_a_step_the_gate_decided_moves_no_chat_in_a_store_that_an_older_dot_made_either(
+    database: Path, tmp_path: Path
+) -> None:
+    """Item 4451: its record is in no view and no list. An older Dot's triggers moved the chat for every record; they
+    are made again at the first open, and the opens after it write nothing."""
+    with closing(sqlite3.connect(database)) as connection:
+        for event, when in (("insert", "INSERT"), ("update", "UPDATE OF status, decided_at"), ("delete", "DELETE")):
+            connection.execute(f"DROP TRIGGER approvals_revision_{event}")
+            connection.execute(
+                f"CREATE TRIGGER approvals_revision_{event} AFTER {when} ON approvals"
+                " BEGIN UPDATE kv SET value = CAST(value AS INTEGER) + 1 WHERE key = 'thread_revision'; END"
+            )
+        connection.commit()
+    versions: list[int] = []
+    for _ in range(2):
+        store: Store = await Store.open(database, tmp_path / "images")
+        try:
+            run: RunRecord = await _helper_run(store)
+            before: int = await store.newest_thread_revision()
+            for status in ("approved", "denied"):
+                await store.create_decided_approval(run.id, "shell", "List files", "low", {}, status, "reviewer", "")
+            assert await store.newest_thread_revision() == before
+        finally:
+            await store.close()
+        with closing(sqlite3.connect(database)) as connection:
+            versions.append(int(connection.execute("PRAGMA schema_version").fetchone()[0]))
+    assert versions[0] == versions[1]
+
+
+async def test_what_a_task_shows_moves_its_chat_and_what_the_chats_own_run_shows_does_not(
+    database: Path, tmp_path: Path
+) -> None:
+    """Item 4451: a page or a card of the chat's own run comes on the chat's stream; one of a task of it is in the view
+    alone, and reached the phone at the task's next step that the gate had decided by itself."""
+    store: Store = await Store.open(database, tmp_path / "images")
+    try:
+        chat: ThreadRecord = await store.create_thread("Chat", "ui")
+        lane: ThreadRecord | None = await store.create_lane(chat.id, "A task", 5)
+        assert lane is not None
+        for thread, told in ((chat.id, set()), (lane.id, {chat.id, lane.id})):
+            run: RunRecord = await store.create_run(
+                thread, "goal", "task", "m:m", None, "ui", "medium", "standard", None, "ask", False, None, None
+            )
+            for kind in (PAGE_EVENT, CARDS_EVENT):
+                before: int = await store.newest_thread_revision()
+                await store.add_event(run.id, kind, {})
+                assert {one.thread_id for one in await store.thread_revisions_after(before)} == told, kind
     finally:
         await store.close()
 

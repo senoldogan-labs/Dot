@@ -2014,11 +2014,13 @@ beside the old calls, which stay as they were. Their shapes are frozen in
 
 **The revision.** Each chat has a `revision`, an integer that grows whenever something its view shows changes: its name,
 pin, seen mark or choices; a run of it or of one of its helpers starts, ends or is rewound; its queue, the queue's hold
-or claim; a reaction; a schedule whose runs go on in it; an ask or a draft of its runs
-or their helpers; a helper let go to the background or its report handed; its terminal sessions; a message steered
-into a run, a hold of the owner's, its end, or a task started beside the chat (items 4043 and 4188: the chat draws
-its task's, hold and all, from the view). Any other step of a run (its tokens, its events, the
-words being written) moves nothing: that comes on the stream. SQLite triggers on those tables move it, in the transaction of the write, whichever
+or claim; a reaction; a schedule whose runs go on in it; an ask of its runs or their helpers that waits for the owner,
+and that ask's end; a draft of theirs; a helper let go to the background or its report handed; its terminal sessions; a
+message steered into a run, a hold of the owner's, its end, or a task started beside the chat (items 4043 and 4188: the
+chat draws its task's, hold and all, from the view); a page or a card that a task of the chat shows (item 4451). Any
+other step of a run (its tokens, its events, the words being written, `approval_auto` for a step the gate decided by
+itself) moves nothing: that comes on the stream. Nor does `updated_at`, which every message moves: a row keeps the time
+it was last read with. SQLite triggers on those tables move the revision, in the transaction of the write, whichever
 process writes (a `dotx` command too), and the terminal sessions, which live in the daemon, move it with the same
 statement. Revisions come from one counter for every chat: a chat's revision only grows, not by one, so a client
 compares it for equality, never counts gaps. `tests/unit/test_thread_revision.py` lists every table that names a chat or
