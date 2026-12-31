@@ -16,8 +16,8 @@ from starlette.types import Message, Scope, Send
 PICTURE: str = "GET /api/images/{name}"
 
 # The reads Dot Next makes each time it opens and each time a chat is opened and left, and the pictures. A route is
-# added here by name, so that a new one is never kept by accident; none may answer with a key, a sign-in's link or a
-# file's bytes, and none but the pictures with a screen. A chat's view names the pages it shows and its mail drafts'
+# added here by name, so that a new one is never kept by accident; none may answer with a key or a sign-in's link, and
+# none but the pictures with a file's bytes or a screen. A chat's view names the pages it shows and its mail drafts'
 # addresses, which the app's own store of the chat holds too.
 KEPT: frozenset[str] = frozenset(
     {
