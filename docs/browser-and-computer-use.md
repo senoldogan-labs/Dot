@@ -999,7 +999,8 @@ every mode but `yolo` (item 433).
 - `desktop_snapshot` lists an application's window as elements with a role, a name, a value, a state, a position and a
   ref (`a12`). A second view lists only what changed; `query` finds elements anywhere in the application and
   `scope = menu_bar` lists the menu bar, with the signs the application has at the right end of the Mac's; the Dock and
-  an application that lives in the menu bar alone are read without a window (item 4315). `skeleton` is a dense window's map (item 862): its regions down to three
+  an application that lives in the menu bar alone are read without a window (item 4315). Of a long table it reads the
+  rows that can be in the window and not the thousands scrolled away (item 4432). `skeleton` is a dense window's map (item 862): its regions down to three
   levels (a list, a table, a toolbar, a pane), each with how many elements it holds and how many can be acted on, and a
   ref to read one of them with `ref` (Mail's window: 692 characters instead of 10,115). `desktop_read` reads one
   element's full text. `desktop_clipboard_read` reads the text on the clipboard, which can hold a password you just copied from your password manager, so it asks in every
