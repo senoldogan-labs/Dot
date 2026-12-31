@@ -158,9 +158,17 @@ setInterval(() => { window.focus(); mine.focus(); }, 1);</script>""",
             "/odd-fields": """<!doctype html><title>Odd fields</title><input id="plain"><textarea id="lines"></textarea>
 <input id="number" type="number"><input id="short" maxlength="4"><input id="elsewhere"><input id="after">
 <input id="kept"><input id="tick" type="checkbox" value="yes"><input id="press" type="submit" value="Sign in">
-<input id="day" type="date"><div id="host"></div><script>
+<input id="day" type="date"><input id="code"><p id="codes"></p><input id="shown"><input id="veil"><div id="host"></div>
+<script>
 const by = (id) => document.getElementById(id);
 by("elsewhere").addEventListener("focus", () => by("after").focus());
+// A page that sends a code as it is whole, and empties the field for the next one.
+by("code").addEventListener("input", (event) => { by("codes").textContent += event.target.value + ";";
+  event.target.value = ""; });
+// A field that stands for another, which comes in its place as it gets the focus.
+by("shown").addEventListener("focus", () => { const real = document.createElement("input"); real.id = "real";
+  by("shown").replaceWith(real); real.focus(); });
+by("veil").addEventListener("focus", () => { by("veil").style.display = "none"; });
 // A page that draws its field from its own state, as React does: what it did not hear of goes away.
 let held = "";
 by("kept").addEventListener("input", (event) => { held = event.target.value; });
@@ -450,10 +458,18 @@ async def test_a_value_goes_into_a_field_whatever_its_page_does_with_the_focus(r
     for field, held in (("tick", "yes"), ("press", "Sign in"), ("day", ""), ("number", CODE)):
         assert await page.locator(f"#{field}").evaluate(_WRITE_SCRIPT, "user42@mail.example") is False, field
         assert await page.locator(f"#{field}").evaluate("(field) => field.value") == held, field
-    # A page that took the command away still gets the value.
+    # A code is given to its page once, and has gone in though the field is empty then. A field the page put another in
+    # the place of, or hid, has not taken the value, and the other one, which nobody looked at, is given none.
+    assert await written("code", CODE) == "" and await page.locator("#codes").inner_text() == f"{CODE};"
+    assert await page.locator("#shown").evaluate(_WRITE_SCRIPT, PASSWORD) is False
+    assert await page.locator("#real").input_value() == ""
+    assert await page.locator("#veil").evaluate(_WRITE_SCRIPT, PASSWORD) is False
+    assert await page.locator("#veil").input_value() == ""
+    # A page that took the command away still gets the value, a code once too.
     for gone in ("() => false", "undefined"):
         await page.evaluate(f"document.execCommand = {gone}")
         assert await written("plain", gone) == gone and await written("kept", gone) == gone
+    assert await written("code", CODE) == "" and await page.locator("#codes").inner_text() == f"{CODE};{CODE};"
 
 
 async def test_a_page_opened_from_the_filled_tab_opens_in_a_new_tab_where_scripts_run(
