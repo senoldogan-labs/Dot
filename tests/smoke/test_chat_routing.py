@@ -319,7 +319,7 @@ async def test_a_stop_while_the_router_answers_keeps_the_message_in_a_held_queue
         await _until(asked, "the router's question")
         await manager.stop(chat.id)
         await _ended(runtime, chat.id)
-        await manager.finish_ended()
+        await _followed(manager, chat.id)
         model.judged.set()
         assert (await sending)["routed"] is None
         assert [message.text for message in await runtime.store.list_queued(chat.thread_id)] == [X_GOAL]
@@ -351,7 +351,7 @@ async def test_a_message_the_stop_overtook_waits_in_a_held_queue(login_env: dict
         stopped: httpx.Response = await client.post(f"/api/runs/{chat.id}/cancel", json={"on_the_way": [key]})
         assert stopped.status_code == 202, stopped.text
         await _ended(runtime, chat.id)
-        await manager.finish_ended()
+        await _followed(manager, chat.id)
         sent: httpx.Response = await client.post(
             f"/api/threads/{chat.thread_id}/queue",
             json={"text": X_GOAL, "mode": "task", "model": SCRIPTED_MODEL, "key": key, "steer": steer},
@@ -384,7 +384,7 @@ async def test_a_message_a_stop_named_is_held_after_a_failed_try_and_after_a_run
         )
         model.gates["REPORT"].set()
         await _ended(runtime, chat.id)
-        await manager.finish_ended()
+        await _followed(manager, chat.id)
         key: str = "overtaken-message-02"
         over: httpx.Response = await client.post(f"/api/runs/{chat.id}/cancel", json={"on_the_way": [key]})
         assert over.status_code == 409, over.text
@@ -496,6 +496,7 @@ async def test_move_sends_a_message_elsewhere_and_a_task_past_the_cap_waits_for_
         # The chat's report ends; a dentist task takes its place: two tasks work again, and the chat's own is free.
         gates["REPORT"].set()
         await _ended(runtime, chat.id)
+        await _followed(manager, chat.id)
         dentist: JsonObject = _routed(await _send(client, chat.thread_id, "/new Find a DENTIST open on Saturday."))
         assert dentist["kind"] == "new"
         # A message the model cannot place goes where it was sent, as before, but waits there for a free task: the
@@ -575,6 +576,7 @@ async def test_a_verdict_never_vouches_and_a_quoted_stop_of_a_task_at_rest_stops
         assert opened.data["tainted"] is True
         assert await runtime.store.thread_tainted(x_thread)
         await _ended(runtime, after.id)
+        await _followed(manager, after.id)
         # A quoted "dur" of the x.com task, now at rest, stops nothing; the report works on.
         rest: JsonObject = _routed(await _send(client, chat.thread_id, f"> {X_GOAL}\n\ndur"))
         assert rest["kind"] == "stopped" and rest["thread_id"] == x_thread and rest["run_id"] is None
