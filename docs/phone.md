@@ -1024,7 +1024,9 @@ pictures stood only in those rows. One picture stays the tool rows' own thumbnai
 stack of up to three overlapping thumbs with the count underneath (item 4126). A tap opens the photo browser at that
 picture. The stack stays hidden while the run works, shows in every way of showing the steps, and leaves out what the
 run only read and its screenshots. What a run saw as it worked, its screenshots and the pictures it opened, stands
-between its messages: one alone, two or more as the same stack with the newest in front (item 4362).
+between its messages: one alone, two or more as the same stack with the newest in front (item 4362). The thumbs of a
+stack and of the filmstrip are drawn from the Mac's small pictures, of at most 320 pixels; a picture you open, and one
+that stands alone, is sent whole (item 4450).
 
 Two or more photos of one owner message stand as the same stack; one photo keeps its own tile. Videos, sounds and
 documents of that message stay beside the stack. A tap opens one fullscreen dark photo browser at the selected
@@ -1274,8 +1276,11 @@ A read that brings nothing new is not sent to the iPhone again (item 4256). Ten 
 or a chat is opened (the chats, a chat's view, mentions, tasks run, schedules, memories, bots, teams, models and the
 commands) carry a weak `ETag` of their body and `Cache-Control: private, no-cache` when a phone's key made them: the app
 keeps them in memory alone, up to 8 MB a connection, and asks the Mac each time with `If-None-Match`. The Mac makes the
-answer again and, when it is the same, replies 304 with no body. Every other answer, and every answer to the Mac's own
-token, stays `Cache-Control: no-store` (`KEPT` in `src/dotagent/server/unchanged.py`).
+answer again and, when it is the same, replies 304 with no body. A picture a run stored is named by the hash of its
+bytes, so the app does not ask for one it holds in that memory (`private, max-age=31536000, immutable`, item 4450). It
+shows your screen, so it is never written to the phone's disk: after the app was closed, it is sent again. Every other
+answer, and every answer to the Mac's own token, stays `Cache-Control: no-store` (`KEPT` in
+`src/dotagent/server/unchanged.py`).
 
 ## Reporting a problem from the iPhone
 

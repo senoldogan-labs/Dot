@@ -18,9 +18,12 @@ struct PhotoViewerScreen: View {
     /// Some sources have no image; a full-screen attachment also tells why its preview was refused.
     let load: @MainActor () async throws -> UIImage?
     let close: () -> Void
+    /// The small picture of its tile, on show until the whole one is there (item 4450).
+    var loadThumb: (@MainActor () async -> UIImage?)?
     var allowsPaging = false
     var showsClose = true
     @State private var shown: Shown = .loading
+    @State private var thumb: UIImage?
 
     private enum Shown {
         case loading
@@ -33,6 +36,10 @@ struct PhotoViewerScreen: View {
             Color.black.ignoresSafeArea()
             switch shown {
             case .loading:
+                if let thumb {
+                    Image(uiImage: thumb).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea().accessibilityHidden(true)
+                }
                 ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityLabel(String(localized: "Loading the file", comment: "VoiceOver: a file preview is being fetched"))
             case .ready(let image):
@@ -61,6 +68,7 @@ struct PhotoViewerScreen: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Photo \(name)", comment: "VoiceOver: a photo the owner's message carried; the argument is its name"))
         .accessibilityIdentifier("photo.viewer")
+        .task { thumb = await loadThumb?() }
         .task { await read() }
     }
 
@@ -106,7 +114,8 @@ struct PhotoPagesScreen<Actions: View>: View {
     var body: some View {
         TabView(selection: $selected) {
             ForEach(pages) { page in
-                PhotoViewerScreen(name: page.name, load: page.load, close: close, allowsPaging: pages.count > 1, showsClose: false)
+                PhotoViewerScreen(
+                    name: page.name, load: page.load, close: close, loadThumb: page.loadThumb, allowsPaging: pages.count > 1, showsClose: false)
                     .tag(page.id)
             }
         }
