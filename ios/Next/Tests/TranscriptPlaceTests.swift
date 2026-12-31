@@ -31,7 +31,7 @@ final class TranscriptPlaceTests: XCTestCase {
         var body: some View {
             ScrollView {
                 stack(AnyView(ForEach(page.rows) { row in Color.gray.frame(height: row.height).stands(in: page.place, as: String(row.id)).id(row.id) }))
-                    .background { HoldsTranscriptPlace(place: page.place, endIsHeld: { page.endIsHeld }) }
+                    .background { HoldsTranscriptPlace(place: page.place, neverLazy: nil, endIsHeld: { page.endIsHeld }) }
                     .coordinateSpace(.named(TranscriptPlace.space))
                     .onChange(of: page.rows.first.map { String($0.id) }) { before, _ in page.place.first(was: before, of: page.rows.map { String($0.id) }) }
             }
@@ -123,9 +123,10 @@ final class TranscriptPlaceTests: XCTestCase {
 
     /// A scroll view and rows of a transcript as a pass laid them out, for what one update of a page cannot bring about.
     private func laidOut(
-        _ rows: [(String, CGFloat)], in scroll: UIScrollView = UIScrollView(), endIsHeld: Bool, offset: (UIScrollView) -> CGFloat
+        _ rows: [(String, CGFloat)], in scroll: UIScrollView = UIScrollView(), lazyEnds: String? = nil, endIsHeld: Bool, offset: (UIScrollView) -> CGFloat
     ) -> (UIScrollView, TranscriptPlace) {
         let place: TranscriptPlace = TranscriptPlace()
+        place.neverLazy = lazyEnds
         scroll.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
         stand(rows, in: scroll, place)
         scroll.contentOffset.y = offset(scroll)
@@ -198,6 +199,28 @@ final class TranscriptPlaceTests: XCTestCase {
         scroll.contentOffset.y = 1_000
         place.laidOut(in: scroll, from: 6_500, endIsHeld: false)
         XCTAssertEqual(scroll.contentOffset.y, 1_000, accuracy: 1)
+    }
+
+    /// A lazy stack keeps its own rows in place as it measures those above them: moved here too, the page ran off by as much again.
+    func testARowOfTheLazyStackIsLeftToIt() {
+        let rows: [(String, CGFloat)] = [("a", 3_000), ("b", 900), ("c", 900)]
+        for (read, stays): (CGFloat, CGFloat) in [(3_100, 3_100), (3_950, 4_450)] {
+            let (scroll, place) = laidOut(rows, lazyEnds: "c", endIsHeld: false) { _ in read }
+            stand([("a", 3_500), ("b", 900), ("c", 900)], in: scroll, place)
+            place.laidOut(in: scroll, from: read, endIsHeld: false)
+            XCTAssertEqual(scroll.contentOffset.y, stays, accuracy: 1, "read at \(read)")
+        }
+    }
+
+    /// Nor is the page moved twice should the scroll view keep it itself as older rows join.
+    func testAJoinTheScrollViewKeptIsNotMovedAgain() {
+        final class Gliding: UIScrollView { override var isDecelerating: Bool { true } }
+        let (scroll, place) = laidOut([("a", 700), ("b", 2_000)], in: Gliding(), endIsHeld: false) { _ in 605 }
+        place.first(was: "a", of: ["z", "a", "b"])
+        stand([("z", 10_800), ("a", 700), ("b", 2_000)], in: scroll, place)
+        scroll.contentOffset.y = 11_348
+        place.laidOut(in: scroll, from: 605, endIsHeld: false)
+        XCTAssertEqual(scroll.contentOffset.y, 11_348, accuracy: 1)
     }
 
     /// Forty older messages take the phone some 80 ms to lay out, and the glide goes on in that time: it moved the page after the
