@@ -75,12 +75,13 @@ final class AnswerBubbleTests: XCTestCase {
         let stamp: MessageStamp = MessageStamp(time: nil, ticks: .seen)
         let line: CGFloat = TypeRole.body.scaled(at: .large).lineHeight
         XCTAssertEqual(ownerBubble("Tamam", stamp: stamp), ownerBubble("Tamam", stamp: nil), accuracy: 1)
-        // One word longer at a time: the ticks add nothing or one small line, and do add it for a line that is nearly full.
+        // Two narrow letters longer at a time: the ticks add nothing or one small line, and do add it for a line that is
+        // nearly full. The room they need is narrower than a word, so a word at a time passes over it.
         var added: Set<Bool> = []
-        for count in 1...14 {
-            let words: String = Array(repeating: "words", count: count).joined(separator: " ")
+        for letters in stride(from: 0, through: 60, by: 2) {
+            let words: String = "Words to fill a line " + String(repeating: "l", count: letters)
             let more: CGFloat = ownerBubble(words, stamp: stamp) - ownerBubble(words, stamp: nil)
-            XCTAssertTrue(more > -1 && more < line + 1, "\(count) words: \(more)")
+            XCTAssertTrue(more > -1 && more < line + 1, "\(letters) letters: \(more)")
             added.insert(more > 1)
         }
         XCTAssertEqual(added, [true, false])
