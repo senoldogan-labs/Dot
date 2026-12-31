@@ -136,14 +136,14 @@ struct ChatBranches<MenuContent: View>: View {
                 BranchFace(chat: chat)
                 BranchWords(chat: chat)
             }
-        }
-            .buttonStyle(RowPressStyle())
-            .background(selected == chat.id ? Tone.nested : Color.clear)
+            // On what the button shows, as the other rows of Home: on the button itself it stood in the tree twice (item 4453).
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([chat.title, state].compactMap { $0 }.joined(separator: ", "))
-            .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier(chat.state == .needsYou ? "home.waiting.\(chat.id)" : "home.branch.\(chat.id)")
-            .contextMenu { menu(thread) }
+        }
+        .buttonStyle(RowPressStyle())
+        .background(selected == chat.id ? Tone.nested : Color.clear)
+        .contextMenu { menu(thread) }
     }
 
     private func branch(last: Bool, @ViewBuilder content: () -> some View) -> some View {
