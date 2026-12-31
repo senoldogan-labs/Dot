@@ -290,6 +290,41 @@ _MARK_FIELD: str = """const markField = (element) => {
   element.setAttribute('data-dot-vault', '');
 };"""
 _PREPARE_SCRIPT: str = f"(element) => {{ {_MARK_FIELD} markField(element); }}"
+# Writes a value into a field from within the field's own document (item 4464), where the browser's keyboard writes into
+# whatever holds the focus as the text arrives: a frame of another site that keeps taking it was given a login. The page
+# hears of it as of something typed: ``input`` from the browser itself, ``change`` as the field is left. Where the page
+# moved the focus on, or took the command away, the value is set as a script of the page would set it. It is written
+# once: a page may take a code as it comes and empty the field. Says whether the field was seen to hold something, as
+# the page heard of it or afterwards. Nothing is written into a control that takes no text (a tick box, a button), into
+# a field of a number that cannot hold the value, nor into one the page took out or hid as it got the focus, to put
+# another in its place.
+_WRITE_SCRIPT: str = """(field, value) => {
+  const page = field.ownerDocument;
+  const view = page.defaultView;
+  const takesText = field instanceof view.HTMLTextAreaElement || (field instanceof view.HTMLInputElement &&
+    ['text', 'password', 'email', 'tel', 'url', 'search', 'number'].includes(field.type));
+  if (!takesText) return false;
+  if (field.type === 'number') {
+    const like = Object.assign(page.createElement('input'), { type: 'number', value });
+    if (like.value === '') return false;
+  }
+  field.focus({ preventScroll: true });
+  field.select();
+  if (!field.isConnected || !field.checkVisibility({ visibilityProperty: true })) return false;
+  let held = false;
+  const look = () => { held = held || field.value !== ''; };
+  view.addEventListener('input', look, true);
+  if (field.getRootNode().activeElement !== field || !page.execCommand?.('insertText', false, value)) {
+    const kind = field instanceof view.HTMLTextAreaElement ? view.HTMLTextAreaElement : view.HTMLInputElement;
+    Object.getOwnPropertyDescriptor(kind.prototype, 'value').set.call(field, value);
+    const told = { bubbles: true, composed: true, inputType: 'insertText', data: value };
+    field.dispatchEvent(new view.InputEvent('input', told));
+    field.dispatchEvent(new view.Event('change', { bubbles: true }));
+  }
+  view.removeEventListener('input', look, true);
+  look();
+  return held;
+}"""
 _REMARK_SCRIPT: str = (
     f"(elements, indexes) => {{ {_MARK_FIELD} for (const index of indexes) markField(elements[index]); }}"
 )
@@ -2374,6 +2409,21 @@ async def _require_takes(
     )
 
 
+async def _write_into(field: ElementHandle, value: str, timeout_ms: int) -> bool:
+    """Mark ``field`` as one Dot fills and write ``value`` into it once it is there to be written into
+    (:data:`_WRITE_SCRIPT`); whether it went in. Playwright's log of a call that failed is not told, as it may name what
+    was typed."""
+    try:
+        async with asyncio.timeout(timeout_ms / 1000):
+            await field.evaluate(_PREPARE_SCRIPT)
+            await field.wait_for_element_state("visible", timeout=timeout_ms)
+            await field.wait_for_element_state("editable", timeout=timeout_ms)
+            written: object = await field.evaluate(_WRITE_SCRIPT, value)
+    except (PlaywrightError, TimeoutError):
+        return False
+    return written is True
+
+
 async def fill_login_field(
     page: Page,
     ref: str,
@@ -2448,14 +2498,8 @@ async def fill_login_field(
             if by_get is True:
                 _log.info("vault_form_posts", url=truncate_middle(frame.url, _ERROR_CHARS), part=kind)
         typing(frame.url)
-        try:
-            await element.evaluate(_PREPARE_SCRIPT)
-            await element.fill(value, timeout=timeout_ms)
-        except PlaywrightError:
-            # Playwright's log of the call is left out, here and in the chain of the error: it may name what was typed.
-            raise BrowserError(
-                "the field did not take the login", {"ref": ref, "url": page.url, "part": kind}
-            ) from None
+        if not await _write_into(element, value, timeout_ms):
+            raise BrowserError("the field did not take the login", {"ref": ref, "url": page.url, "part": kind})
     finally:
         if control is not None:
             await control.dispose()
