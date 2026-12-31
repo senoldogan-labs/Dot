@@ -726,6 +726,8 @@ class DesktopConfig(FrozenModel):
     max_batch_steps: int = Field(ge=1)
     # Whether a screenshot comes with the text on it, read on this Mac, and where each line is (item 701).
     read_screen_text: bool
+    # Whether mail_search and mail_read read the Mail app of this Mac (item 4462).
+    read_mail: bool
     # Whether a run that acted on the desktop gives the front back to the application that had it (item 702).
     give_front_back: bool
     # Whether Dot's own pointer shows where the steps of desktop_act go (item 706).

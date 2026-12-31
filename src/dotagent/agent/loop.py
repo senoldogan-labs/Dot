@@ -436,7 +436,7 @@ from dotagent.tools.groups import (
     tools_in,
     used_groups,
 )
-from dotagent.tools.mail_calendar import account_lines
+from dotagent.tools.mail_calendar import MAC_MAIL_TOOLS, account_lines, reads_mail_app
 from dotagent.tools.meta import (
     ASK_SECRET_TOOL,
     ASK_USER_TOOL,
@@ -3071,7 +3071,11 @@ async def _prompt_inputs(
             *(called_lines(names.name) if record is None else ()),
             # The accounts are named only to a run that has one of the tools that take them (an agent's may have
             # none, or only some).
-            *(account_lines(list(facts.signed_in)) if tools_in(tool_names, ACCOUNTS_GROUP) else ()),
+            *(
+                account_lines(list(facts.signed_in), mail_app=reads_mail_app(runtime.config))
+                if tools_in(tool_names, ACCOUNTS_GROUP)
+                else ()
+            ),
             *owner_prompt_lines(await owner_section(runtime.store)),
         ),
         address,
@@ -3081,7 +3085,11 @@ async def _prompt_inputs(
         group_purposes=facts.purposes,
     )
     collected = collected.model_copy(
-        update={"owner_preferences": owner, "sign_in_cards": opens_sign_ins(runtime.config.browser.mode)}
+        update={
+            "owner_preferences": owner,
+            "sign_in_cards": opens_sign_ins(runtime.config.browser.mode),
+            "accounts": bool(facts.signed_in),
+        }
     )
     mark_run(run.id, PROMPT_BUILT)
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
@@ -4338,9 +4346,9 @@ async def withheld_tools(
 ) -> frozenset[str]:
     """The tools of ``offered`` that ``run`` is not given now, by what Dot holds as it starts, the same for a run of
     Dot's own loop and one on the owner's Claude plan (items 1063 and 1068): the browser's while Settings › Access ›
-    Browser keeps every run off it (item 354); the mail and calendars (item 424) without an account ``signed_in``; the
-    Dot Next
-    app's calendars and location (item 2051) while no phone holds Dot Next open (item 2127); the logins
+    Browser keeps every run off it (item 354); the mail and calendars (item 424) without an account ``signed_in``, but
+    on a Mac those that read its Mail app (item 4462); the Dot Next app's calendars and location (item 2051) while no
+    phone holds Dot Next open (item 2127); the logins
     of 1Password (item 493) while it is not connected, and those of Dot's own vault (item 621) while it holds none;
     messaging and work orders with no teammate, unless the run may make one (item 99: then they stay, so a teammate
     made mid-run can be messaged at once); the skill
@@ -4355,6 +4363,7 @@ async def withheld_tools(
     names |= _unasking(run.source)
     if not signed_in:
         names |= {name for name in offered if group_of(name) == ACCOUNTS_GROUP}
+        names -= MAC_MAIL_TOOLS if reads_mail_app(runtime.config) else frozenset()
     # Only a paired phone's request waits on the link, so a phone present is a paired one (item 2127): a run started
     # while Dot Next is not open is not offered tools that could only say the phone cannot be reached.
     # A phone that can be woken by a push answers the calendars while Dot Next is closed (item 2335).

@@ -229,6 +229,9 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   inbox or the events of the next minutes every few minutes (item 571). Once you allowed drafts and sending for an
   account (item 2047), `mail_draft` writes a draft's recipients, subject and body into your own Gmail or Outlook, and
   your press of Send writes the card's words there again and sends the mail through the account.
+- **From the Mail app of this Mac, when a run asks for it (item 4462): to the model alone.** `mail_search` and `mail_read`
+  with the account `mac` have Mail tell Dot of the messages asked for, by a fixed script in Dot's own process. Mail asks
+  its own servers for new mail, as it does by itself.
 - **Nowhere, for Dot's own vault (item 621), but the page a fill types into.** Its secrets stay in your Keychain; a
   login is typed only into a page of its own site, and a card into none; a card's photo
   is read by Vision on this Mac; the text of an import is read in memory (see [Secrets](#safety)).
@@ -568,8 +571,9 @@ yolo and free mode are what keep runs off those files.
    application reached through a symlink passes; a shell line that JavaScript runs through a name it builds as it runs
    (`a["doShell" + "Script"](line)`, `a.doShellScript.call(a, line)`) in a script that names neither Mail nor Messages,
    which is not read as a shell line at all, so that what it runs is held by the sandbox alone; and what an
-   application does once a script has handed it the work. macOS does not hold a sandbox to Apple Events (see below),
-   so what stands in the way of such a script is the Automation permission you gave Mail and Messages.
+   application does once a script has handed it the work. No rule of the sandbox decides on Apple Events (see below),
+   so where macOS lets them pass, what stands in the way of such a script is the Automation permission you gave Mail
+   and Messages.
 6. *Your rules* come next. The first enabled rule, in order, whose tool pattern and regular expression match the action
    decides, with one of four answers: *do it* (`allow`), *do it, whatever it has read* (`preapproved`: the question
    untrusted content raises is skipped too), *ask me first* (`ask`) or *hand it to me* (`handoff`: Dot stops, says what
@@ -1828,9 +1832,13 @@ checks hold for such a run, and neither asks you:
   removed Mac app installed Dot's package and Python (item 575): a copy of the app that is still installed runs Dot's
   Python from there at its start, outside the sandbox, so a command may not write there, or move the folder, whether it
   exists or not.
-- What the sandbox does not cover: Apple Events, which macOS does not hold a `sandbox-exec` profile to (measured on
-  macOS 26: with a rule over the Finder, the terminal apps, System Events and the rest, a script still drove the Finder
-  and started an application that was not running), so an AppleScript can have another application act for it, with that
+- What the sandbox does not cover: Apple Events, on which macOS decides by itself, whatever a `sandbox-exec` profile
+  says. An early macOS 26 let them pass (with a rule over the Finder, the terminal apps, System Events and the rest, a
+  script still drove the Finder and started an application that was not running); macOS 26.6.2 turns every one from a
+  process in a sandbox away with the error -10004, also where the profile allows them (measured with Mail, the Finder and
+  TextEdit on 2026-12-31, item 4462). So on that macOS an AppleScript of a run in the sandbox drives no application, and
+  Dot reads the Mail app for such a run itself ([Mail and calendars](runs.md#mail-and-calendars)). Dot does not count on
+  the refusal: where they pass, an AppleScript can have another application act for it, with that
   application's powers: Mail sends a message the policy asked about, a terminal app runs a line outside the sandbox. The
   Automation permission you grant is what stands in its way, and the guard's reading of the script (what it reads of a
   script that drives Mail or Messages, and what it does not, is under *The guard* above, item 561). The desktop tools

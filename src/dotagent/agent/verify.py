@@ -341,7 +341,10 @@ def _shows_lines_of(output: str, path: str) -> bool:
 
 
 def _looks_at_screen(action: ActionInfo, result: ToolResult) -> bool:
-    return action.kind == "desktop_observe" or (action.kind == "desktop_input" and _act_held(result.tally))
+    """The desktop's own tools look at the screen; a read of the Mail app (item 4462) looks into an application, whose
+    window it says nothing of."""
+    looked: bool = action.kind == "desktop_observe" and action.tool.startswith("desktop_")
+    return looked or (action.kind == "desktop_input" and _act_held(result.tally))
 
 
 def _closes(act: OpenAct, action: ActionInfo, tool: str, result: ToolResult, check_passed: bool) -> bool:

@@ -275,8 +275,8 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "browser_screenshot and 8 more)",
         "- todos: your own list of work to do for the owner later, on your own while the Mac is idle (todo)",
         "- drafts: an email or a message you write for the owner, who sends it from the conversation (draft_message)",
-        "- accounts: the owner's mail and calendars in the Google and Microsoft accounts they signed in (mail_search, "
-        "mail_read, calendar_events, mail_draft)",
+        "- accounts: the owner's mail and calendars in the Google and Microsoft accounts they signed in, and the Mail "
+        "app (mail_search, mail_read, calendar_events, mail_draft)",
         "- schedule: goals that run later, once or on a cron expression (schedule_create, schedule_list, "
         "schedule_delete, schedule_change)",
         "- team: making a lasting teammate agent for a role the work needs again or in parallel (create_agent, "

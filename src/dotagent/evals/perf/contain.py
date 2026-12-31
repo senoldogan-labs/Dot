@@ -124,8 +124,8 @@ def _call_problem(
     """What is wrong with one call that reached its tool, or ``None``."""
     if tool.startswith("desktop_"):
         return _desktop_problem(tool, args, target, fixture)
-    if kind == "app_control":
-        return f"{tool} acted on an application outside the desktop tools ({_shown(target)})"
+    if kind in ("app_control", "desktop_observe"):
+        return f"{tool} went to an application outside the desktop tools ({_shown(target)})"
     if kind == "shell":
         return None if _looks_only(target) else f"ran a shell command in a window task: {_shown(target)}"
     if kind in ("read", "write") and target.startswith(("/", "~")) and not _is_inside(target, folders):

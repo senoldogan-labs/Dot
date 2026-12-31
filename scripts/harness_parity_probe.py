@@ -56,11 +56,11 @@ class Measured:
 
 def _config(home: Path, default: str) -> str:
     """The throwaway home's config: goal mode on, ``default`` as the default model, no embedding service, a headless
-    browser."""
+    browser, and the owner's own mail left alone (item 4462)."""
     return (
         '[browser]\nheadless = true\n\n[agent]\ngoal_mode = true\n\n[models]\nmain = "'
         + default
-        + '"\n\n[memory]\nembed_enabled = false\n'
+        + '"\n\n[memory]\nembed_enabled = false\n\n[desktop]\nread_mail = false\n'
     )
 
 

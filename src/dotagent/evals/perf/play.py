@@ -121,9 +121,9 @@ def config_for(folders: Folders, model: str, *, browser: bool, desktop: bool) ->
     if browser:
         update["browser"] = loaded.browser
     if desktop:
-        # The owner's desktop settings, but with no Mac kept awake: eval_config turns that off on purpose, and the
-        # copy of the loaded settings would turn it back on.
-        update["desktop"] = loaded.desktop.model_copy(update={"keep_awake": False})
+        # The owner's desktop settings, but with no Mac kept awake and no mail of theirs read: eval_config turns both
+        # off on purpose, and the copy of the loaded settings would turn them back on.
+        update["desktop"] = loaded.desktop.model_copy(update={"keep_awake": False, "read_mail": False})
     return site_config(base.model_copy(update=update))
 
 

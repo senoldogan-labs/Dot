@@ -35,6 +35,8 @@ _log = get_logger("dotagent.desktop.script")
 # old store 27.5 % of apple_script calls failed with raw, localized messages the model could not act on.
 _ERROR_NUMBER: re.Pattern[str] = re.compile(r"\((-?\d{1,6})\)\s*$")
 OSASCRIPT_ERRORS: Mapping[int, str] = {
+    -54: "a script in the sandbox cannot start an application, and every script of a run nobody started is in it: read "
+    "mail with mail_search and account mac, and open another application with desktop_open_app",
     -128: "the user cancelled a dialog the script showed",
     -600: "the application is not running: start it first (`tell application ... to activate`, or `open -a`)",
     -609: "the connection to the application broke: it quit or crashed while the script ran; start it and try again",
@@ -49,22 +51,27 @@ OSASCRIPT_ERRORS: Mapping[int, str] = {
     -2700: "the script raised an error of its own; its message says why",
     -2741: "the script does not compile: fix its syntax",
     -2753: "the script used a variable before setting it",
-    -10004: "a privilege violation: the application refused the command (sandboxed apps refuse some)",
+    -10004: "the command was turned away: macOS lets no script in the sandbox command an application, and every script "
+    "of a run nobody started is in it, so there do not send it again but read mail with mail_search and account mac, "
+    "and another application by its window; outside it the application refuses this one command",
     -10810: "macOS could not launch the application",
     -25211: "assistive access is not allowed: the owner must allow Dot under System Settings › Privacy & Security › "
     "Accessibility",
 }
 
 
+def script_error_number(stderr: str) -> int | None:
+    """The error number at the end of osascript's message, or None for a message without one."""
+    found: re.Match[str] | None = _ERROR_NUMBER.search(stderr.strip())
+    return None if found is None else int(found.group(1))
+
+
 def osascript_error(stderr: str) -> tuple[int, str] | None:
     """The error number at the end of osascript's message and what it means, or None for a number not known or a
     message without one."""
-    found: re.Match[str] | None = _ERROR_NUMBER.search(stderr.strip())
-    if found is None:
-        return None
-    number: int = int(found.group(1))
-    meaning: str | None = OSASCRIPT_ERRORS.get(number)
-    return None if meaning is None else (number, meaning)
+    number: int | None = script_error_number(stderr)
+    meaning: str | None = None if number is None else OSASCRIPT_ERRORS.get(number)
+    return None if number is None or meaning is None else (number, meaning)
 
 
 def _window_note(shown: tuple[tuple[str, str], ...]) -> str:

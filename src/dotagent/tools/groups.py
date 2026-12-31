@@ -110,7 +110,7 @@ _PURPOSES: dict[str, str] = {
     "replies": "handing a reply to a mail Dot sent to the chat that sent it, where that work goes on",
     "pages": "showing structured cards or HTML in the conversation",
     "images": "making a picture as a PNG: drawn from an SVG or HTML you write, or a photo from Google's picture model",
-    "accounts": "the owner's mail and calendars in the Google and Microsoft accounts they signed in",
+    "accounts": "the owner's mail and calendars in the Google and Microsoft accounts they signed in, and the Mail app",
     "vault": "the owner's saved contact details (name, address, phone, email) to type into forms",
     "todos": "your own list of work to do for the owner later, on your own while the Mac is idle",
     "skills": "saving how the owner tells you to do a kind of work as a skill, so later runs do it the same way",
