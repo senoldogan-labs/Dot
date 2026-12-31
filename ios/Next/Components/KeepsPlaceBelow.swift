@@ -1,0 +1,47 @@
+import SwiftUI
+import UIKit
+
+/// Keeps what stands under a lazy stack where it is on the screen while the stack changes its height (item 4468). A lazy stack
+/// only estimates its rows out of sight, and goes on measuring them for seconds after a chat opened: the rows over a long
+/// chat's last twenty stood at 14,470 pt in all, and a second later at 27,800. The scroll view leaves its offset as it is, so
+/// all that is in sight moves by the whole change: the page went blank under a small drag and came back as a rubber band.
+/// Only at its end, with that end's anchor on, does it hold (`EndHoldFollow`), and a finger takes the anchor away.
+///
+/// The offset moves with the height in the same layout pass, so no frame shows the one without the other, and a finger or a
+/// glide goes on from there. Nothing is stored in SwiftUI's state: it moves once for a change and asks for none (item 1932).
+/// What grows below, words as they are written, is not the stack's height and moves nothing (item 2110).
+struct KeepsPlaceBelow: UIViewRepresentable {
+    /// The first row under the stack. With another one, rows went over from the one to the other and nothing in sight moved.
+    let below: String?
+    /// Whether the scroll view holds its own end now, asked as the height changes.
+    let endIsHeld: () -> Bool
+
+    func makeUIView(context: Context) -> StackHeight { StackHeight() }
+
+    func updateUIView(_ view: StackHeight, context: Context) {
+        view.endIsHeld = endIsHeld
+        if view.below != below { (view.below, view.height) = (below, nil) }
+    }
+
+    /// Stands behind the stack, as tall as it is.
+    final class StackHeight: UIView {
+        fileprivate var endIsHeld: () -> Bool = { true }
+        fileprivate var below: String?
+        fileprivate var height: CGFloat?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            defer { height = bounds.height }
+            guard let height, height != bounds.height, !endIsHeld(), let scroll = scrollView else { return }
+            // With a row of the stack on the screen the scroll view keeps that row in its place itself.
+            guard convert(bounds.origin, to: scroll).y + height <= scroll.contentOffset.y else { return }
+            scroll.contentOffset.y += bounds.height - height
+        }
+
+        private var scrollView: UIScrollView? {
+            var view: UIView? = superview
+            while let now = view, !(now is UIScrollView) { view = now.superview }
+            return view as? UIScrollView
+        }
+    }
+}

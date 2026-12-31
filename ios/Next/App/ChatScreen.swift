@@ -1011,6 +1011,8 @@ struct ChatScreen: View {
                 }
                 // The blocks are the scroll's targets, so which of them are in sight can be read (item 4009).
                 .scrollTargetLayout()
+                // The heights estimated here are measured for seconds after an opening, also under a finger (item 4468).
+                .background { KeepsPlaceBelow(below: split < ids.count ? ids[split] : nil, endIsHeld: { pinned && !ownerScrolls }) }
                 VStack(alignment: .leading, spacing: Space.m) {
                     ForEach(blocks[split...]) { block in blockRow(block, in: drawn, first: ids.first, line: work?.line) }
                     if startingSince != nil {
