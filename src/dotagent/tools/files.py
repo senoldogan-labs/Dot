@@ -231,7 +231,10 @@ def _pdf_part(handle: BinaryIO, path: Path, offset: int, limit: int) -> tuple[st
             _PDF_KEPT.move_to_end(key)
     if kept is None or (kept.lines < want and kept.read < kept.pages):
         with mac_pool():
-            kept = _pdf_read_on(_open_pdf(path, _bounded_payload(handle, path)), kept, want)
+            document: PdfDocumentLike = _open_pdf(path, _bounded_payload(handle, path))
+            if document.isLocked():
+                raise ToolExecutionError("the PDF is password protected", {"path": str(path)})
+            kept = _pdf_read_on(document, kept, want)
         _keep_pdf(key, kept)
     return "\n".join(kept.texts), kept.read >= kept.pages
 

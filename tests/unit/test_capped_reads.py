@@ -27,7 +27,7 @@ def test_records_and_a_text_with_no_offset_say_what_is_shown_and_promise_no_next
         "1 of 137 record(s) from "
     )
     view: TextView = TextView(url=_URL, text="x" * 300, offset=0, total_chars=300)
-    assert render_cut_view(view, 300, "ask for less", _NONCE) == render_text_view(view, _NONCE)
+    assert render_cut_view(view, 300, "ask for less", _NONCE) == render_text_view(view, (), _NONCE)
     cut: str = render_cut_view(view, 200, "ask for less", _NONCE)
     assert cut.startswith("Page text: characters 0–200 of 300 · the rest is cut and has no offset: ask for less\n")
     assert "next offset" not in cut and "x" * 200 in cut and "x" * 201 not in cut

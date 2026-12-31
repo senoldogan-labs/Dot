@@ -1225,7 +1225,8 @@ the text from what it read rather than reading the file again. A file the file t
 any program's new file gets (`0666` less your umask), and a file that was there keeps its own. `read_file` reads a
 long file in pages of lines, including the text of a PDF, each page ending with the line to go on from. It consumes
 text in bounded chunks and refuses an image, PDF or Office file over 64 MB before handing it to its reader (item
-2512). An image goes to the model as an image, an iPhone's HEIC photo too, which macOS draws first (item 556).
+2512), and a PDF locked with a password, saying so (item 4455). An image goes to the model as an image, an iPhone's
+HEIC photo too, which macOS draws first (item 556).
 A command may carry a few words of what it does in your language (`title`, item 4000): the phone's steps show them in its
 place; what is weighed, and what a card asks you about, is the command.
 A shell command runs with the `PATH` of your login shell, in its own process

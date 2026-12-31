@@ -15,6 +15,7 @@ from playwright.async_api import Response
 from pydantic import JsonValue
 
 from dotagent.core.errors import BrowserError
+from dotagent.core.text import with_addresses
 
 # The calls a tab keeps, newest last: enough for a page's list and the pages after it, and no more held in memory.
 KEPT_CALLS: int = 50
@@ -38,6 +39,8 @@ _TEXT_SECRET: re.Pattern[str] = re.compile(
     re.IGNORECASE,
 )
 _KB: float = 1024.0
+# The longest address a list of calls shows, its long values left out before (item 4455).
+_CALL_URL_CHARS: int = 500
 # The most bytes of an answer that are read, parsed and written again (item 3704): a longer one is not shown at all, as
 # JSON cut short cannot have its secret keys hidden.
 ANSWER_BYTES: int = 4_000_000
@@ -121,17 +124,18 @@ def call_lines(calls: list[Fetched], needle: str, limit: int, shown_as: Callable
     (case-insensitive), newest first, ``limit`` at most, each as one line that starts with the number
     :func:`answer_text` reads it by. The match is made on what is shown, never on what is hidden: a run that asked for
     ``access_token=a`` and then ``access_token=ab`` would read a hidden value letter by letter from which calls are
-    listed (the code review of item 714)."""
-    shown: list[str] = []
+    listed (the code review of item 714). Each address is shortened, but for a call listed alone
+    (:func:`with_addresses`)."""
+    shown: list[tuple[str, str]] = []
     for call in reversed(calls):
         url: str = shown_as(call.url)
         if needle.casefold() not in url.casefold():
             continue
         kind: str = f" {call.content_type}" if call.content_type else ""
-        shown.append(f"#{call.number} {call.method} {call.status}{kind}{_size(call)} {url}")
+        shown.append((f"#{call.number} {call.method} {call.status}{kind}{_size(call)} ", url))
         if len(shown) >= limit:
             break
-    return shown
+    return list(with_addresses(shown, _CALL_URL_CHARS))
 
 
 def _require_small(call: Fetched, size: int) -> None:

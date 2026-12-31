@@ -325,6 +325,43 @@ def truncate_middle_from_ends(prefix: str, suffix: str, length: int, max_chars: 
     return f"{prefix[:head]}{_omitted_mark(length - head - tail)}{suffix[len(suffix) - tail :]}"
 
 
+# How an address in a result says that a part of it was left out (item 4455): no address of the web holds it.
+_LEFT_OUT: str = "[shortened: "
+# A value of an address up to this long is shown whole. A signature has some 340 characters and the answer of a signed
+# sign-in thousands; an id, a search or the way back after a sign-in is shorter.
+_ADDRESS_VALUE_CHARS: int = 200
+_LONG_ADDRESS_VALUE: re.Pattern[str] = re.compile(
+    rf"(?<==)[^&#]{{{_ADDRESS_VALUE_CHARS + 1},}}|(?<=[?#&])[^&#=]{{{_ADDRESS_VALUE_CHARS + 1},}}"
+)
+_PART_AT_THE_END: re.Pattern[str] = re.compile(r"[^/?&#=]*\Z")
+
+
+def short_address(url: str, most: int) -> str:
+    """``url`` as a result shows it (item 4455): each long value of its query or its fragment is left out and told by
+    its length, while its host, its path, the names and the short values stay. None of a long value stays, since no
+    mask finds a part of a secret. An address still longer than ``most`` ends after its last whole part before that."""
+    at: int = min((url.find(mark) for mark in "?#" if mark in url), default=len(url))
+    shown: str = url[:at] + _LONG_ADDRESS_VALUE.sub(lambda value: _left_out(value[0]), url[at:])
+    return shown if len(shown) <= most else _PART_AT_THE_END.sub("", shown[:most], count=1) + _left_out(url)
+
+
+def _left_out(text: str) -> str:
+    return f"{_LEFT_OUT}{len(text)} characters]"
+
+
+def is_shortened(url: str) -> bool:
+    """Whether ``url`` is what :func:`short_address` made of an address, which opens nothing."""
+    return _LEFT_OUT in url
+
+
+def with_addresses(entries: Sequence[tuple[str, str]], most: int) -> tuple[str, ...]:
+    """Each line of a listing with the address that ends it, shortened (:func:`short_address`); a line that stands alone
+    has it whole, for a run that wants to open or to quote it."""
+    if len(entries) == 1:
+        return ("".join(entries[0]),)
+    return tuple(f"{line}{short_address(url, most)}" for line, url in entries)
+
+
 def text_window(text: str, start: int, budget: int) -> tuple[str, int]:
     """The part of ``text`` that starts at ``start`` and fits ``budget`` characters, ended at a line or word break when
     one is close; returns the part and the offset where the next part starts."""

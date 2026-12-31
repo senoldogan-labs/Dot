@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.core.errors import ToolExecutionError
 from dotagent.tools import files
 from dotagent.tools.base import ToolResult
 
@@ -137,7 +138,6 @@ def test_the_shapes_a_pdf_comes_in_read_as_the_whole_document_does(
         "columns.pdf": _Document(["left one\nleft two", "right one\nright two"]),
         "table.pdf": _Document(["name\tcount\napples\t3", "pears\t5"]),
         "scanned.pdf": _Document(["", "", ""]),
-        "locked.pdf": _Document(["", ""], locked=True),
         "broken.pdf": _Document(["before the break", None, "after the break"]),
         "one.pdf": _Document(["the only page"]),
         "turkish.pdf": _Document(["Şenol'un oğlu Türkçe öğreniyor", "İkinci sayfa: ğüşiöç ĞÜŞİÖÇ"]),
@@ -146,12 +146,20 @@ def test_the_shapes_a_pdf_comes_in_read_as_the_whole_document_does(
         result: ToolResult = _read(_write(tmp_path, stand_in, name, document), 1, 2000)
         whole: str = document.string()
         if not whole:
-            # No text layer, and a locked PDF as read_file has always shown it: no extractable text.
+            # No text layer: no extractable text.
             assert result.text == "(the PDF contains no extractable text)", (name, result.text)
             continue
         shown: list[str] = [line.split("\t", 1)[1] for line in result.text.splitlines()[:-1]]
         assert shown == whole.splitlines(), (name, result.text)
         assert result.text.splitlines()[-1].endswith("end of file]"), (name, result.text)
+
+
+def test_a_locked_pdf_says_so_rather_than_that_it_holds_no_text(
+    tmp_path: Path, stand_in: dict[bytes, _Document]
+) -> None:
+    path: Path = _write(tmp_path, stand_in, "locked.pdf", _Document(["", ""], locked=True))
+    with pytest.raises(ToolExecutionError, match="password protected"):
+        _read(path, 1, 2000)
 
 
 def test_a_page_without_text_adds_no_line_and_a_blank_page_does_not_end_the_read(

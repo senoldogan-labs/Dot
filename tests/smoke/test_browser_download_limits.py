@@ -18,6 +18,7 @@ from dotagent.browser.safety import refuse_secret_field
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import PageView, Step
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
+from dotagent.core.errors import BrowserError
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -30,6 +31,7 @@ _STREAMED_CHUNKS: int = 120
 
 class _Handler(BaseHTTPRequestHandler):
     sent: ClassVar[list[int]] = []
+    over: ClassVar[threading.Event] = threading.Event()
 
     def do_GET(self) -> None:
         if self.path.startswith("/endless"):
@@ -47,6 +49,7 @@ class _Handler(BaseHTTPRequestHandler):
                 pass
             finally:
                 _Handler.sent.append(count)
+                _Handler.over.set()
             return
         if self.path.startswith("/small"):
             body: bytes = b"small report"
@@ -173,6 +176,19 @@ async def test_a_download_within_the_cap_is_saved_as_before(
     assert "download saved to" in notes, notes
     assert _names(capped_downloads) == ["small.txt"]
     assert _text(capped_downloads / "small.txt") == "small report"
+
+
+async def test_a_file_met_by_a_read_for_the_web_tools_does_not_come_in(
+    capped: BrowserSession, capped_downloads: Path, site: str
+) -> None:
+    """Nobody is told of it and no limit held it: it came in whole, into a folder of Playwright's (item 4455)."""
+    before: list[str] = _names(capped_downloads)
+    _Handler.over.clear()
+    with pytest.raises(BrowserError, match="a download, not a page"):
+        await capped.read_page(f"{site}/endless", public_only=False)
+    assert await asyncio.to_thread(_Handler.over.wait, _STREAMED_CHUNKS * 0.03 + 10)
+    assert _Handler.sent[-1] < _STREAMED_CHUNKS
+    assert _names(capped_downloads) == before
 
 
 async def test_a_folder_at_its_quota_takes_no_more_and_says_why(

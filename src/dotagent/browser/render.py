@@ -21,10 +21,12 @@ from dotagent.browser.types import (
     TextWait,
 )
 from dotagent.core.outcomes import StepTally, render_outcomes, render_step, tally_of
-from dotagent.core.text import text_window, truncate_middle
+from dotagent.core.text import short_address, text_window, truncate_middle
 
 _TITLE_CHARS: int = 120
-_TAB_URL_CHARS: int = 160
+# The longest address at the head of a result and in the list of tabs, its long values left out before (item 4455).
+_HEAD_URL_CHARS: int = 1000
+_TAB_URL_CHARS: int = 300
 _NOTE_CHARS: int = 300
 _DETAIL_CHARS: int = 300
 _KEY_CHARS: int = 40
@@ -112,7 +114,7 @@ def _step_line(report: StepReport) -> str:
 
 def _tab_line(tab: TabSummary) -> str:
     marker: str = "*" if tab.active else " "
-    return f"  [{tab.index}]{marker} {_clip(tab.title, _TITLE_CHARS)} — {_clip(tab.url, _TAB_URL_CHARS)}"
+    return f"  [{tab.index}]{marker} {_clip(tab.title, _TITLE_CHARS)} — {short_address(tab.url, _TAB_URL_CHARS)}"
 
 
 def _view_header(view: PageView) -> str:
@@ -128,6 +130,16 @@ def _view_header(view: PageView) -> str:
     if view.offscreen_refs > 0:
         parts.append(f"{view.offscreen_refs} more elements outside the viewport")
     return " · ".join(parts)
+
+
+def fence_page(url: str, body: str, nonce: str) -> str:
+    """What a result tells of the page at ``url``, fenced (:func:`fence_untrusted`), its address shortened: a signed
+    sign-in leaves thousands of characters in one, and it heads every result."""
+    return fence_untrusted(short_address(url, _HEAD_URL_CHARS), body, nonce)
+
+
+def _note_lines(notes: Sequence[str]) -> list[str]:
+    return ["notes:", *(f"- {_clip(note, _NOTE_CHARS)}" for note in notes[:_MAX_NOTES])] if notes else []
 
 
 def _view_block(view: PageView, body_budget: int) -> list[str]:
@@ -148,14 +160,12 @@ def _view_block(view: PageView, body_budget: int) -> list[str]:
         lines.append("Read a full paragraph with browser_read_text and its ref.")
     if dropped > 0:
         lines.append(f"… {dropped} more lines not shown; scroll, or use browser_find to locate an element")
-    if view.notes:
-        lines.append("notes:")
-        lines.extend(f"- {_clip(note, _NOTE_CHARS)}" for note in view.notes[:_MAX_NOTES])
+    lines.extend(_note_lines(view.notes))
     return lines
 
 
 def render_page_view(view: PageView, nonce: str, body_budget: int) -> str:
-    return "\n".join((_view_header(view), fence_untrusted(view.url, "\n".join(_view_block(view, body_budget)), nonce)))
+    return "\n".join((_view_header(view), fence_page(view.url, "\n".join(_view_block(view, body_budget)), nonce)))
 
 
 # Said of a batch whose every step was seen to do something (item 4092): of the pictures taken right after an act, three
@@ -182,7 +192,7 @@ def render_act_outcome(outcome: ActOutcome, nonce: str, body_budget: int) -> str
         inner.append(f"stopped: {_clip(outcome.stopped, _DETAIL_CHARS)}")
     inner.extend(_view_block(outcome.view, body_budget))
     header: str = f"{summary} · {_view_header(outcome.view)}"
-    return "\n".join((header, fence_untrusted(outcome.view.url, "\n".join(inner), nonce)))
+    return "\n".join((header, fence_page(outcome.view.url, "\n".join(inner), nonce)))
 
 
 def render_text_wait(wait: TextWait, nonce: str, body_budget: int) -> str:
@@ -232,25 +242,26 @@ def render_script_run(run: ScriptRun, waited_s: float, nonce: str, body_budget: 
             f"them; what else the script did stands. Press that button with {press_with}, where the payment is asked "
             "of the owner."
         )
-    return "\n".join((header, fence_untrusted(run.url, body, nonce)))
+    return "\n".join((header, fence_page(run.url, body, nonce)))
 
 
-def render_text_view(view: TextView, nonce: str) -> str:
+def render_text_view(view: TextView, notes: Sequence[str], nonce: str) -> str:
     end: int = view.offset + len(view.text)
     tail: str = f"next offset {end}" if end < view.total_chars else "end of text"
     header: str = f"Page text: characters {view.offset}–{end} of {view.total_chars} · {tail}"
-    return "\n".join((header, fence_untrusted(view.url, view.text if view.text else "(no text)", nonce)))
+    body: str = "\n".join((view.text if view.text else "(no text)", *_note_lines(notes)))
+    return "\n".join((header, fence_page(view.url, body, nonce)))
 
 
 def render_cut_view(view: TextView, budget: int, instead: str, nonce: str) -> str:
     """A text that no offset continues (records, a call's answer): all of it, or its first ``budget`` characters with
     what to do for the rest."""
     if len(view.text) <= budget:
-        return render_text_view(view, nonce)
+        return render_text_view(view, (), nonce)
     header: str = (
         f"Page text: characters 0–{budget} of {view.total_chars} · the rest is cut and has no offset: {instead}"
     )
-    return "\n".join((header, fence_untrusted(view.url, view.text[:budget], nonce)))
+    return "\n".join((header, fence_page(view.url, view.text[:budget], nonce)))
 
 
 def counted(found: FindResult, what: str) -> str:
@@ -263,6 +274,8 @@ def counted(found: FindResult, what: str) -> str:
 
 
 def render_links(found: FindResult, nonce: str) -> str:
+    """The links of a page, headed by its whole address: the one result that has it, for a run that wants to quote it or
+    to open it in another tab."""
     if not found.hits:
         return "No link on the current page matches."
     return "\n".join(
@@ -280,4 +293,4 @@ def render_find(found: FindResult, nonce: str) -> str:
             "not rendered yet (try browser_wait_text), or in another tab."
         )
     heading: str = f"{counted(found, 'matching elements')} (refs usable right away)"
-    return "\n".join((heading, fence_untrusted(found.url, "\n".join(found.hits), nonce)))
+    return "\n".join((heading, fence_page(found.url, "\n".join(found.hits), nonce)))

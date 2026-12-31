@@ -148,6 +148,7 @@ from dotagent.browser.pages import (
     watch_downloads,
 )
 from dotagent.browser.payment_guard import PAYMENT_GUARD_BINDING, PAYMENT_GUARD_SCRIPT, PAYMENT_GUARD_TELL
+from dotagent.browser.pdfs import FetchedPdf, download_in, fetch_pdf, shown_pdfs
 from dotagent.browser.pointer import watched
 from dotagent.browser.profile_lock import (
     ask_handover,
@@ -162,6 +163,7 @@ from dotagent.browser.profiles import (
     empty_incognito,
     keep_session_cookies,
     profile_dir,
+    save_opened_pdfs,
     write_default_zoom,
 )
 from dotagent.browser.remote_input import (
@@ -283,7 +285,7 @@ from dotagent.core.outcomes import (
 )
 from dotagent.core.paths import browser_incognito_dir
 from dotagent.core.secret_forms import forget_forms
-from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, SECRET_MASK, truncate_middle
+from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, SECRET_MASK, short_address, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.desktop.call_stop import WorkerStop
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
@@ -392,8 +394,12 @@ def _cast_size(frame: JsonObject) -> tuple[float, float] | None:
     return float(width), float(height)
 
 
-# The longest a step waits for the tabs Chrome made for its page to be taken in by its thread (item 342).
-_POPUP_WAIT_S: float = 1.0
+# The longest a step waits for the tabs Chrome made for its page to be taken in by its thread (item 342). A site that
+# makes a letter as it is asked for takes seconds (item 4455), and a run told to look again takes a turn of the model.
+_POPUP_WAIT_S: float = 5.0
+# How long after a file began to come in a view waits for it, so that the result of the step that began it says where it
+# is (item 4455). A larger one is told by a later view, which does not wait for it again.
+_FILE_WAIT_S: float = 5.0
 # How long asking which document an element a card names stands in may take (item 4292).
 _CARD_ADDRESS_MS: int = 2000
 # A page that shows fewer elements than this right after loading is probably still rendering.
@@ -406,6 +412,13 @@ _TAB_OPENING: str = (
     "a new tab is opening and its page has not answered yet; look again with browser_snapshot, then use "
     "browser_switch_tab to work in it"
 )
+# What a view says while such a tab still has not answered: pressed again, what opens it would ask its site twice.
+_TAB_AWAITED: str = (
+    "a tab this page opened has not answered yet: look again rather than open it again; a file it brings is saved and "
+    "told here"
+)
+# What an empty view says of a page that shows a PDF, which Chrome draws where no view reads it (item 4455).
+_SHOWS_A_PDF: str = "the page shows a PDF, which no view reads: browser_read_text saves it and says where"
 # How often an unowned page on a URL the rules forbid is reset before it is closed (item 3993).
 _ORPHAN_RESET_TRIES: int = 2
 _BLANK_URLS: frozenset[str] = frozenset({"about:blank", "chrome://newtab/", "chrome://new-tab-page/"})
@@ -439,7 +452,8 @@ _ASK_TABS_S: float = 2.0
 # What the address of a new tab of Dot's begins with (its mark follows), and what a page that has no address yet
 # is reported with.
 _TAB_MARK: str = "about:blank#dot-"
-_NO_ADDRESS_YET: frozenset[str] = frozenset({"", ":", "about:blank"})
+_NEVER_LANDED: frozenset[str] = frozenset({"", ":"})
+_NO_ADDRESS_YET: frozenset[str] = _NEVER_LANDED | {"about:blank"}
 # Dot's own Chrome at this zoom draws a page at the size it was given, which the page need not be asked for (item 358).
 _UNZOOMED: int = 100
 # The height of a tab given a width alone (``browser_viewport``, item 746): a phone's, 390 by 844 being an iPhone's.
@@ -545,7 +559,7 @@ _REPLACED_HELD_NOTE: str = (
 )
 # The title a tab list gives a tab on a URL the rules forbid, which is not read (item 554).
 _UNREAD_TITLE: str = "(not read: a URL that may not be opened; switching to the tab resets it)"
-# The longest address a note on a tab carries whole.
+# The longest address a note on a tab carries.
 _SHOWN_URL_CHARS: int = 300
 # The schemes of a frame's address that the URL rules judge: the others (about:, data:, blob:, an extension's, Chrome's
 # error page) reach no server, or are not a site's.
@@ -611,14 +625,16 @@ def popup_fate(error: Exception, closed: bool) -> PopupFate | None:
 
 
 def closed_popup_note(url: str) -> str:
-    """The note the opener carries when a popup it opened closed itself before the model could see it."""
-    return f"a tab opened and closed itself ({truncate_middle(url, _LAUNCH_ERROR_CHARS)}); there is no tab to switch to"
+    """The note the opener carries when a popup it opened closed itself before the model could see it. One opened only
+    for a download never had an address."""
+    where: str = "" if url in _NEVER_LANDED else f" ({short_address(url, _SHOWN_URL_CHARS)})"
+    return f"a tab opened and closed itself{where}; there is no tab to switch to"
 
 
 def closed_tab_stop(url: str) -> str:
     """Why a batch stopped when the tab it worked in closed: the page did that, and the thread's current tab follows."""
     return (
-        f"the tab was closed by the page (it was at {truncate_middle(url, _LAUNCH_ERROR_CHARS)}); "
+        f"the tab was closed by the page (it was at {short_address(url, _SHOWN_URL_CHARS)}); "
         "the tab now current is shown below"
     )
 
@@ -635,10 +651,12 @@ def connection_broke(error: Exception) -> BrowserError:
 
 @dataclass(frozen=True, slots=True)
 class _Watch:
-    """What a step could change besides the page content: the URL, the tab set and interrupting events."""
+    """What a step could change besides the page content: the URL, the tab set, with the tabs on their way to it, and
+    interrupting events."""
 
     url: str
     tabs: int
+    opening: int
     events: int
     closed: bool
 
@@ -1310,13 +1328,16 @@ def describe_surprise(before: _Watch, after: _Watch) -> str | None:
     if after.closed:
         return closed_tab_stop(after.url)
     if after.tabs > before.tabs:
-        return "a new tab opened; use browser_switch_tab to work in it"
+        return (
+            "a new tab opened; use browser_switch_tab to work in it, or, for a site that allows one tab, close it and "
+            "open its address here with browser_open"
+        )
     if after.tabs < before.tabs:
         return "a tab was closed"
     if after.events != before.events:
         return "a dialog, download or file chooser appeared (see notes)"
     if urldefrag(after.url).url != urldefrag(before.url).url:
-        return f"{_NAVIGATED} {after.url}"
+        return f"{_NAVIGATED} {short_address(after.url, _SHOWN_URL_CHARS)}"
     return None
 
 
@@ -1363,7 +1384,7 @@ def _first_read_status(navigation: Navigation, url: str) -> int | None:
     """The initial response status of a scratch read's ``navigation`` to ``url``, raising :class:`BrowserError` when
     neither a status nor a redirect target was seen (the address started a download instead of a page)."""
     if navigation.status is None and navigation.redirected_to is None:
-        raise BrowserError("the address started a download, not a page", {"url": url})
+        raise BrowserError("the address started a download, not a page: browser_open saves it", {"url": url})
     return navigation.status
 
 
@@ -1783,6 +1804,7 @@ class BrowserSession:
         # cookies of its last run without an expiry back (item 453).
         await asyncio.to_thread(write_default_zoom, self._profile, config.zoom)
         await asyncio.to_thread(keep_session_cookies, self._profile)
+        await asyncio.to_thread(save_opened_pdfs, self._profile)
         keychain: KeychainMode = await asyncio.to_thread(read_keychain_mode, self._profile)
         program: Path | None = await self._own_program(keychain)
         playwright: Playwright = await self._driver()
@@ -2545,7 +2567,7 @@ class BrowserSession:
             await self._close_tab_object(thread, tab)
             note_closed(thread, url, why)
             if current is not None:
-                add_note(current, f"closed a tab no longer in use: {truncate_middle(url, _LAUNCH_ERROR_CHARS)}")
+                add_note(current, f"closed a tab no longer in use: {short_address(url, _SHOWN_URL_CHARS)}")
         return closing
 
     async def release_thread(self, thread_id: str) -> None:
@@ -2727,6 +2749,9 @@ class BrowserSession:
                 await cancel_held(downloads)
                 await self._close_let_go(page)
                 return
+            if page.url in _NEVER_LANDED:
+                # Its first page was a file: Chrome closes a tab opened so, and leaves a window (item 4455).
+                await self._close_let_go(page)
             if page.is_closed():
                 still_open: Tab | None = _tab_to_tell(thread, told)
                 if still_open is not None:
@@ -2777,7 +2802,7 @@ class BrowserSession:
         try:
             await self._enforce_landing(tab)
         except ForbiddenUrlError as refused:
-            address: str = truncate_middle(self._shown_to(opener.page, refused.url), _SHOWN_URL_CHARS)
+            address: str = short_address(self._shown_to(opener.page, refused.url), _SHOWN_URL_CHARS)
             add_note(
                 opener,
                 f"the new tab went to a URL that may not be opened ({address}: {refused.reason}); it was reset to a "
@@ -2989,7 +3014,17 @@ class BrowserSession:
         return DownloadLimits(
             max_bytes=self._config.download_max_mb * 1024 * 1024,
             quota_bytes=self._config.download_quota_mb * 1024 * 1024,
+            refuses=self._refuses_file,
         )
+
+    def _refuses_file(self, url: str) -> str:
+        """Why nothing is kept of a file that came from ``url``, "" when it may be: a file is held to the rules a page
+        is (item 4455), and what a page made itself (``blob:``, ``data:``) came from no server."""
+        config: BrowserConfig = self._config
+        verdict: UrlVerdict = request_verdict(
+            url, _judged_in_frame(url), config.allowed_hosts, config.blocked_hosts, self._server
+        )
+        return "" if verdict.allowed else verdict.reason
 
     def _save_held(self, tab: Tab, downloads: Sequence[Download], thread: ThreadTabs | None) -> None:
         """Save downloads a page began before it was a tab, noted on ``tab``: the tab itself, or the tab of its chat
@@ -3445,6 +3480,9 @@ class BrowserSession:
     ) -> PageView:
         url: str = tab.page.url
         title: str = await self._tab_title(tab)
+        await self._let_files_land(thread)
+        if not capture.rendered and url not in _BLANK_URLS and await shown_pdfs(tab.page):
+            add_note(tab, _SHOWS_A_PDF)
         view: PageView = PageView(
             tab_index=thread.active + 1,
             url=url,
@@ -3461,6 +3499,7 @@ class BrowserSession:
                 *tab.notes,
                 *((capture.partial,) if capture.partial else ()),
                 *_unread_notes(mode, capture.unread, tab.rendered_unread),
+                *((_TAB_AWAITED,) if tab.unreported else ()),
             ),
         )
         if not view.challenge:
@@ -3472,6 +3511,14 @@ class BrowserSession:
         tab.rendered_partial = bool(capture.partial)
         tab.rendered_unread = capture.unread
         return view
+
+    async def _let_files_land(self, thread: ThreadTabs) -> None:
+        """Wait for the files that began to come in for the chat a moment ago, each :data:`_FILE_WAIT_S` at most from
+        when it began."""
+        for ended, began in [file for tab in thread.tabs for file in tab.downloading.items()]:
+            with suppress(TimeoutError):
+                async with asyncio.timeout(began + _FILE_WAIT_S - time.monotonic()):
+                    await ended.wait()
 
     async def _full_view(self, thread: ThreadTabs, tab: Tab, hide_secrets: bool) -> PageView:
         await self._settle(tab)
@@ -3932,7 +3979,7 @@ class BrowserSession:
             add_note(
                 tab,
                 "a frame of the page was on a URL that may not be opened "
-                f"({truncate_middle(self._shown_to(tab.page, url), _SHOWN_URL_CHARS)}: {verdict.reason}); it was left "
+                f"({short_address(self._shown_to(tab.page, url), _SHOWN_URL_CHARS)}: {verdict.reason}); it was left "
                 "for a blank page",
             )
             if refusal is None:
@@ -3966,7 +4013,7 @@ class BrowserSession:
             tab.status = navigation.status
         if navigation.redirected_to is not None:
             # Chrome cut the navigation off and the tab stands on the page that did it (item 1296): read, with a note.
-            moved_to: str = truncate_middle(self._shown_to(tab.page, navigation.redirected_to), _SHOWN_URL_CHARS)
+            moved_to: str = short_address(self._shown_to(tab.page, navigation.redirected_to), _SHOWN_URL_CHARS)
             add_note(tab, f"the page redirected to {moved_to}")
         settled: bool = await self._settle_loaded(tab)
         await self._enforce_landing(tab)
@@ -4036,8 +4083,16 @@ class BrowserSession:
         """Open ``url`` in a new tab that becomes the current one."""
         self._require_allowed(url)
         async with self._acting(thread_id, opens=True) as thread:
+            before: Tab | None = thread.tabs[thread.active] if thread.tabs else None
             tab: Tab = await self._create_tab(thread)
-            return await self._load(thread, tab, url, hide_secrets)
+            view: PageView = await self._load(thread, tab, url, hide_secrets)
+            if before is None or before not in thread.tabs or tab.page.url not in _BLANK_URLS:
+                return view
+            # The address was a file, which left the new tab blank: the chat goes on in the tab it had (item 4455).
+            await self._close_tab_object(thread, tab)
+            thread.active = thread.tabs.index(before)
+            back: PageView = await self._full_view(thread, before, hide_secrets)
+            return back.model_copy(update={"notes": (*view.notes, *back.notes)})
 
     async def snapshot(self, thread_id: str, hide_secrets: bool) -> PageView:
         async with self._locked(thread_id) as thread:
@@ -4094,7 +4149,7 @@ class BrowserSession:
                 held: Held = self._held(thread_id)
 
                 def shown_as(url: str) -> str:
-                    return self.held_back(thread_id, url, held=held)
+                    return short_address(self.held_back(thread_id, url, held=held), _SHOWN_URL_CHARS)
 
                 return console_lines(list(tab.console), level, len(tab.console), shown_as, hide_secrets)
 
@@ -4275,6 +4330,8 @@ class BrowserSession:
         statuses: list[int] = []
         documents: list[Response] = []
         page.on("response", lambda response: _note_main_status(page, response, statuses, documents))
+        # A file is no page to read, and nobody would be told of it: it does not come in behind the read (item 4455).
+        page.on("download", lambda download: cancel_held([download]))
         try:
             if config.mode == "own":
                 if public_only:
@@ -4525,6 +4582,38 @@ class BrowserSession:
             return TextView(
                 url=tab.page.url, text=text[offset : offset + max_chars], offset=offset, total_chars=len(text)
             )
+
+    async def save_shown_pdfs(self, thread_id: str) -> tuple[str, ...]:
+        """Save the PDFs the page of the thread's current tab shows (:func:`shown_pdfs`), which no view and no text of
+        it holds, with the page's own session, and give what there is to tell of the tab then (item 4455)."""
+        async with self._locked(thread_id) as thread:
+            tab: Tab = await self._current_tab(thread)
+            await self._enforce_landing(tab)
+            for address, frame in (await shown_pdfs(tab.page)).items():
+                try:
+                    await self._save_shown(tab, frame, address)
+                except BrowserError as error:
+                    where: str = short_address(address, _SHOWN_URL_CHARS)
+                    add_note(tab, f"the PDF the page shows from {where} was not saved: {error.message}")
+            await self._let_files_land(thread)
+            told: tuple[str, ...] = tuple(tab.notes)
+            tab.notes.clear()
+            return told
+
+    async def _save_shown(self, tab: Tab, frame: PlaywrightFrame, address: str) -> None:
+        """Save the PDF at ``address`` that the page in ``frame`` shows. Dot's own Chrome downloads it; the Chrome of
+        the user would put it into a folder of theirs, so there its page hands it over and Dot saves it. The address is
+        judged here, as the page's other requests are: Dot is not asked about the download a link of a page starts."""
+        sender: str | None = document_of(frame)
+        navigation: bool = _judged_in_frame(address)
+        verdict: UrlVerdict = self._judge(address, navigation, _DOCUMENT_RESOURCE, None, sender, tab.page)
+        if not verdict.allowed:
+            raise BrowserError(verdict.reason, {})
+        if self._config.mode == "own":
+            await download_in(frame, address)
+        else:
+            given: FetchedPdf = FetchedPdf(tab.page, address, await fetch_pdf(frame, address))
+            await save_held(tab, self._downloads, self._download_limits(), given)
 
     async def screenshot(self, thread_id: str, hide_secrets: bool) -> Screenshot:
         async with self._locked(thread_id) as thread:
@@ -5338,7 +5427,10 @@ class BrowserSession:
                 after,
                 at_point,
                 tab.requests != requests,
-                describe_surprise(before, self._watch(thread, tab)),
+                # A tab it made did something, though its page has not answered: told as a press that changed nothing,
+                # it was made again with a script, and the site was asked twice (item 4455).
+                describe_surprise(before, self._watch(thread, tab))
+                or (_TAB_OPENING if len(tab.unreported) > before.opening else None),
             )
             if moved is not None or waited >= _EFFECT_WAIT_S or tab.page.is_closed():
                 break
@@ -5361,7 +5453,13 @@ class BrowserSession:
         return _Effect(words="; ".join(parts), check=None if moved == _UNREAD else _reaction(moved, busy))
 
     def _watch(self, thread: ThreadTabs, tab: Tab) -> _Watch:
-        return _Watch(url=tab.page.url, tabs=len(thread.tabs), events=tab.events, closed=tab.page.is_closed())
+        return _Watch(
+            url=tab.page.url,
+            tabs=len(thread.tabs),
+            opening=len(tab.unreported),
+            events=tab.events,
+            closed=tab.page.is_closed(),
+        )
 
     async def _let_events_land(self, tab: Tab) -> bool:
         """Let what a step on ``tab`` set off land before the batch goes on (item 342), and return whether a tab Chrome
@@ -5975,8 +6073,15 @@ class BrowserSession:
         return bool(self._vault_values.get(thread_id) or self._cookie_values.get(thread_id))
 
     def mask_held(self, thread_id: str, error: DotError) -> None:
-        """Take what :meth:`held_back` holds back out of ``error``'s words and context, which the model reads."""
+        """Take what :meth:`held_back` holds back out of ``error``'s words and context, which the model reads, and then
+        shorten the addresses in its context (item 4455)."""
         mask_error(error, self._held(thread_id))
+        error.context = {
+            key: short_address(told, _SHOWN_URL_CHARS)
+            if isinstance(told, str) and told.startswith(("http://", "https://"))
+            else told
+            for key, told in error.context.items()
+        }
 
     async def _guard_payments(self, thread: ThreadTabs) -> None:
         """Put the payment guard (:mod:`dotagent.browser.payment_guard`, item 2976) into every document of the chat's
