@@ -67,10 +67,10 @@ from dotagent.secrets import require_secret
 log = get_logger(__name__)
 
 JUDGE_UNAVAILABLE_EVENT: str = "judge_unavailable"
-# The outage that leaves no timeline note (item 4304): the model is not in the owner's plan, so every cooldown's
-# fresh attempt failed the same way (73 notes in 14 days) and the line blamed the typed judge even when another
-# caller of the service made the request. The pause and the log's warning stay.
-_NOT_IN_THE_PLAN: str = "not in the plan"
+# The outages that leave no timeline note (item 4304): the model is not in the owner's plan, or its credits are spent
+# (item 4487), so every cooldown's fresh attempt failed the same way (73 notes in 14 days) and the line blamed the typed
+# judge even when another caller of the service made the request. The pause and the log's warning stay.
+_NOT_PAID_FOR: frozenset[str] = frozenset({"not in the plan", "out of credits"})
 JUDGE_ERROR_EVENT: str = "judge_error"
 # The Gemini Decision 2 API answers a body it rejects, and a safety block, with HTTP 400 (item 3191).
 _REJECTED_STATUS: int = 400
@@ -468,7 +468,7 @@ class JudgeService:
             error=message,
             context=context,
         )
-        if reason != _NOT_IN_THE_PLAN:
+        if reason not in _NOT_PAID_FOR:
             await self._bus.emit(
                 run_id,
                 JUDGE_UNAVAILABLE_EVENT,

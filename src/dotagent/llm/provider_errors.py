@@ -111,6 +111,9 @@ _GOOGLE_KEY_INVALID: str = "API_KEY_INVALID"
 # How Google's 429 names a quota counted by the day ("GenerateRequestsPerDayPerProjectPerModel-FreeTier"). The delay the
 # same answer names is seconds long and does not say when the day's count starts again.
 _GOOGLE_DAILY: re.Pattern[str] = re.compile(r'"quotaId"\s*:\s*"[^"]*PerDay')
+# How Google words a prepaid balance that is spent, with HTTP 402 (item 4487, seen since 2026-12-24): "Your prepayment
+# credits are depleted. Please go to AI Studio …".
+_GOOGLE_NO_CREDIT: str = "credits are depleted"
 # Google writes the wait of a ``RetryInfo`` detail as seconds with an "s" ("38s", "1.5s").
 _GOOGLE_DELAY: re.Pattern[str] = re.compile(r"(\d+(?:\.\d+)?)s")
 # Ollama gives an error inside a stream as words alone. These say which HTTP status the same words come with.
@@ -269,12 +272,15 @@ def classify_generic(
 def classify_google(
     status: int, wire: WireError | None, retry_after_s: float | None, detail: JsonObject
 ) -> ProviderHttpError:
-    """Google: a 400 whose body gives the reason ``API_KEY_INVALID`` is a refused key, and a 429 for a quota counted by
+    """Google: a 400 whose body gives the reason ``API_KEY_INVALID`` is a refused key, a 402 that says the prepaid
+    credits are depleted is a spent balance (any other 402 a model the plan lacks), and a 429 for a quota counted by
     the day is a spent window, which the connector does not retry as a burst."""
     body: JsonValue = detail.get("response_body")
     said: str = body if isinstance(body, str) else ""
     if status == 400 and _GOOGLE_KEY_INVALID in said:
         return ProviderAuthError(error_message(status, wire), status, detail)
+    if status == 402 and wire is not None and _GOOGLE_NO_CREDIT in wire.message.lower():
+        return ProviderCreditError(error_message(status, wire), status, retry_after_s, detail, None)
     if status == 429 and _GOOGLE_DAILY.search(said):
         return ProviderWindowError(error_message(status, wire), status, None, detail)
     return classify_generic(status, wire, retry_after_s, detail)

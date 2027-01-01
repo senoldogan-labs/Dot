@@ -210,6 +210,10 @@ def test_googles_error_in_an_array_is_read_so_a_404_names_the_missing_model() ->
     assert parse_wire_error('[{"error": "a"}, {"error": "b"}]') is None
 
 
+# How Google answers once a prepaid balance is spent (item 4487), with HTTP 402.
+_GOOGLE_NO_CREDIT: str = "Your prepayment credits are depleted. Please go to AI Studio to manage your project."
+
+
 def _client(answer: Callable[[], httpx.Response], asked: list[str]) -> httpx.AsyncClient:
     def handle(request: httpx.Request) -> httpx.Response:
         asked.append(request.url.path)
@@ -218,8 +222,8 @@ def _client(answer: Callable[[], httpx.Response], asked: list[str]) -> httpx.Asy
     return httpx.AsyncClient(transport=httpx.MockTransport(handle))
 
 
-def _google_refusal(status: int, *details: JsonObject) -> httpx.Response:
-    error: JsonObject = {"code": status, "message": "refused", "details": list(details)}
+def _google_refusal(status: int, *details: JsonObject, message: str = "refused") -> httpx.Response:
+    error: JsonObject = {"code": status, "message": message, "details": list(details)}
     return httpx.Response(status, json=[{"error": error}])
 
 
@@ -233,8 +237,10 @@ def _quota(quota_id: str) -> tuple[JsonObject, JsonObject]:
         (_google_refusal(400, {"reason": "API_KEY_INVALID"}), ProviderAuthError, None),
         (_google_refusal(429, *_quota("GenerateRequestsPerDayPerProjectPerModel-FreeTier")), ProviderWindowError, None),
         (_google_refusal(429, *_quota("GenerateRequestsPerMinutePerProjectPerModel")), ProviderRateLimitError, 38.0),
+        (_google_refusal(402, message=_GOOGLE_NO_CREDIT), ProviderCreditError, None),
+        (_google_refusal(402), ProviderQuotaError, None),
     ],
-    ids=["bad-key", "daily-quota", "per-minute"],
+    ids=["bad-key", "daily-quota", "per-minute", "spent-credit", "not-in-the-plan"],
 )
 async def test_googles_refusals_are_told_apart(
     answer: httpx.Response, kind: type[ProviderHttpError], wait_s: float | None

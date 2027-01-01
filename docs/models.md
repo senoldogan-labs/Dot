@@ -202,8 +202,8 @@ during that pause is answered on the key in use (a pause a later failure set sta
 saved. A model the plan of its provider does not include (HTTP 402, "not in the plan") and
 a plan whose included usage is used up (Ollama's 429 that says so) are such errors too: the connector does not retry
 them, and the model is paused for `helper_cooldown_s` at once (item 254). OpenRouter's 402 that says the account's
-credits do not pay for the request pauses it as "out of credits"; one that says its other requests still hold them is
-a rate limit, below. Dot sends no `max_tokens` unless a call sets one, and OpenRouter then prices a call at
+credits do not pay for the request pauses it as "out of credits", and so does Google's that says the prepaid credits are
+depleted (item 4487); OpenRouter's that says its other requests still hold them is a rate limit, below. Dot sends no `max_tokens` unless a call sets one, and OpenRouter then prices a call at
 the model's longest answer (131072 tokens for some), so an account with few credits can be refused a call whose answer
 would be short; when that 402 names the longest answer the credits pay for (`can only afford 29597`) and it is at least
 1,024 tokens, the connector asks once more with that as `max_tokens` (no more than the model's output limit), logs
