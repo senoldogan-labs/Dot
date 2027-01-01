@@ -375,16 +375,6 @@ async def test_messages_sent_while_the_model_writes_are_read_at_once_and_the_wor
     assert "And say when the tide turns." in stored  # the owner's words alone
 
 
-async def test_a_program_that_cannot_be_asked_reads_the_message_once_its_reply_is_written(room: Room) -> None:
-    started: RunRecord = await _writes_at_length(room, "Please write at length, older program.")
-    room.manager.steer(started.id, "And say when the tide turns.", ())
-    async with asyncio.timeout(40):
-        ended: RunRecord = await room.manager.wait(started.id)
-    assert (ended.status, ended.result) == ("done", "Both done after 1.")
-    written, answer = await _said_in(room, started.id)
-    assert str(written).endswith("word119 ") and answer == "Both done after 1."
-
-
 async def test_a_run_ends_with_its_finish_and_does_not_wait_for_the_programs_closing_words(room: Room) -> None:
     """Item 4393: Claude Code asks its model once more after a finish, for words the chat never shows."""
     began: float = time.monotonic()
@@ -396,14 +386,6 @@ async def test_a_run_ends_with_its_finish_and_does_not_wait_for_the_programs_clo
     )
 
 
-async def test_an_older_programs_closing_words_are_waited_for_and_not_shown(room: Room) -> None:
-    ended: RunRecord = await _finished(
-        room, await _start(room, "When does the tide turn: finish and linger, older program.")
-    )
-    assert (ended.status, ended.result, ended.steps) == ("done", "The tide turns at six.", 2)
-    assert await _said_in(room, ended.id) == ["Here it is.", ""]
-
-
 async def test_a_stop_right_after_a_message_stops_the_run(room: Room) -> None:
     started: RunRecord = await _writes_at_length(room, "Please write at length.")
     room.manager.steer(started.id, "Now write at length about the harbour.", ())
@@ -411,38 +393,6 @@ async def test_a_stop_right_after_a_message_stops_the_run(room: Room) -> None:
     async with asyncio.timeout(10):
         stopped: RunRecord = await room.manager.wait(started.id)
     assert stopped.status == "cancelled"
-
-
-async def test_a_reaction_while_held_waits_for_the_owners_word(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Item 4288: a 👎 on a held run is kept and read when the owner lets the work go on; it starts no turn of the
-    program by itself, as a helper's report does not (item 4188)."""
-    rested: asyncio.Event = asyncio.Event()
-    wait_next = run_module._Follow._next
-
-    async def waiting(follow: run_module._Follow) -> object:
-        if follow.quiet.held_since is not None and follow.quiet.resting_since is not None:
-            rested.set()
-        return await wait_next(follow)
-
-    monkeypatch.setattr(run_module._Follow, "_next", waiting)
-    started: RunRecord = await room.manager.start(
-        "Please talk with me.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
-    )
-    await asyncio.sleep(0.3)
-    room.manager.tell(started.id, "The owner reacted ✋: hold on.", "hold")
-    async with asyncio.timeout(30):
-        await rested.wait()
-    replies: int = await _replies(room, started.id)
-    room.manager.tell(started.id, "The owner reacted 👎: that is not right.", "note")
-    await asyncio.sleep(1.0)
-    assert room.manager.holding(started.id) and await _replies(room, started.id) == replies
-    assert await room.runtime.store.events_of_kind(started.id, "reaction_hold_ended", 5) == []
-    room.manager.steer(started.id, "Go on now.", ())
-    async with asyncio.timeout(30):
-        ended: RunRecord = await room.manager.wait(started.id)
-    assert ended.status == "done", ended.result
-    messages: list[Message] = await room.runtime.store.load_messages(started.thread_id, 0)
-    assert any("that is not right" in message.content for message in messages)
 
 
 async def test_the_owners_message_ends_a_wait_of_dots_once_and_the_program_takes_it_in_after_it(
@@ -488,31 +438,6 @@ async def test_the_owners_message_ends_a_wait_of_dots_once_and_the_program_takes
         ("wait_until", False),
         ("finish", True),
     ]
-
-
-async def test_on_the_plan_a_helpers_report_ends_one_wait(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Item 4406: the plan's own count of what the program has not read ends a wait on a report too; every wait that
-    slept through one in 30 days was on the plan."""
-    pausing: asyncio.Event = asyncio.Event()
-    pause = waits_module._pause
-
-    async def paused(seconds: float, owner: OwnerWords | None) -> None:
-        pausing.set()
-        await pause(seconds, owner)
-
-    monkeypatch.setattr(waits_module, "_pause", paused)
-    started: RunRecord = await room.manager.start(
-        "Please wait for the owner.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
-    )
-    async with asyncio.timeout(30):
-        await pausing.wait()
-        room.manager.note(started.id, "The helper says: the build is green.", False, "run_h", None)
-        ended: RunRecord = await room.manager.wait(started.id)
-    assert ended.status == "done", ended.result
-    first, second = json.loads(await asyncio.to_thread((room.record / "waits.json").read_text, encoding="utf-8"))
-    assert first.startswith("A helper ended while you waited; its report follows this result."), first
-    assert "No other helper works in this chat now." in first and "not there yet" in first
-    assert "did not hold within 0.05 min" in second, second
 
 
 async def test_the_emergency_stop_a_tool_meets_ends_the_run_as_one(room: Room) -> None:

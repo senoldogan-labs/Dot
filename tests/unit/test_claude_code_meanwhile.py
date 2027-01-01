@@ -10,7 +10,7 @@ import pytest
 from tests.unit.test_claude_code_hold import _follow, _input
 
 from dotagent.claude_code.run import _CUT_AMISS, _MEANWHILE, _Record, _Step, _watched_call
-from dotagent.claude_code.stream import CallAnswered, Result, StepBegan, StepClosed, StepFinished
+from dotagent.claude_code.stream import CallAnswered, Result, StepBegan, StepClosed, StepFinished, read_line
 from dotagent.llm.types import ToolCall
 from dotagent.tools.base import ok
 from dotagent.tools.meta import FinishArgs
@@ -58,10 +58,30 @@ async def test_a_reply_that_called_a_tool_is_not_ended(quiet: dict[str, object])
 
 async def test_a_note_of_dots_and_a_reaction_end_nothing() -> None:
     follow: Any = _writing()
+    wait: asyncio.Task[None] = asyncio.create_task(follow.quiet.owner.news_arrival())
     await follow.steer(_input("a helper is done", of_dot=True))
     await follow.steer(_input("hold on", reaction="hold"))
     await follow.steer(_input("the owner reacted", reaction="note"))
+    await asyncio.sleep(0)
+    assert not wait.done()
+    # Its report ends a wait of the run's all the same, on the plan as well (item 4406).
+    await follow.steer(_input("what the helper found", of_dot=True, helper_run_id="run_h"))
+    async with asyncio.timeout(1):
+        await wait
     assert "interrupt" not in _sent(follow)
+
+
+async def test_an_older_program_is_asked_to_end_nothing() -> None:
+    """Its first line does not say that it can be: a message waits for its reply, and Dot for its closing words."""
+    line: str = json.dumps({"type": "system", "subtype": "init", "mcp_servers": [{"name": "d", "status": "connected"}]})
+    writing, finishing = _writing(), _finishing()
+    for follow in (writing, finishing):
+        follow.door = "d"
+        await follow.seen(read_line(line))
+    await writing.steer(_input("and the tide"))
+    await finishing.seen(StepClosed())
+    await finishing.seen(CallAnswered())
+    assert (_sent(writing), _sent(finishing)) == ([f"and the tide\n\n{_MEANWHILE}"], [])
 
 
 async def test_an_answer_to_a_question_carries_the_line_too_as_it_ends_the_reply() -> None:
