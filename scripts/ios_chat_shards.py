@@ -62,6 +62,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testVoiceOverBringsBackTheWatchControlsAndKeepsThem",
         "testAMentionedBotAndTeamWearTheirTags",
         "testYourMessagesSayWhetherTheTaskReadThem",
+        "testAnAnswerHeldWhereItsReactionsMeasureAnotherPixelOpensItsMenu",
     ),
     "chat2": (
         "testAFailedRunsPlanSaysWhereItFailed",

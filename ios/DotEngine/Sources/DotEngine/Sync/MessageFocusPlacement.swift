@@ -26,3 +26,11 @@ public func focusPlacement(top: Double, height: Double, bar: Double, menu: Doubl
     let lowest: Double = viewBottom - (barPart + messageHeight + menuPart)
     return FocusPlacement(top: max(viewTop, min(top - barPart, lowest)), messageHeight: messageHeight)
 }
+
+/// The height to lay a view out by that was `measured` on the screen: a taller one than it `was` at once, a shorter one from a point on.
+/// Where a view stands by its own measured height, that alone goes on without end (item 4484): SwiftUI rounds a height to the
+/// screen's pixels by where the view stands, so 51 pt put a held message's reactions where they measured 51.33, and 51.33 put them
+/// back where they measured 51. The taller one stands, as words that scroll in less room than they take move under the finger.
+public func settledHeight(_ measured: Double, was: Double) -> Double {
+    measured > was || was - measured >= 1 ? measured : was
+}
