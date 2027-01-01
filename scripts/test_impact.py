@@ -390,16 +390,21 @@ _GITHUBS: str = ".github/"
 
 def same_but_comments(path: str, before: str, after: str) -> bool:
     """Whether two texts of the file ``path`` do the same when it is run: only comments, blank lines or the layout
-    differ. A docstring is no comment: Dot shows some to a model. A kind of file not known here, and one that does not
-    parse, is never the same; neither is a Swift file with a text of many lines, in which ``//`` may be words."""
+    differ. A docstring is no comment: Dot shows some to a model. Neither is a first line, which may name the program
+    that runs the file, Swift's tools or the encoding. A kind of file not known here, and one that does not parse, is
+    never the same; nor is a Swift file with a text of many lines, in which ``//`` may be words."""
+    if before.split("\n", 1)[0] != after.split("\n", 1)[0]:
+        return False
     if path.endswith(".py"):
         try:
-            return ast.dump(ast.parse(before)) == ast.dump(ast.parse(after))
+            # As bytes: an encoding named on the second line can make code of what reads as a comment.
+            return ast.dump(ast.parse(before.encode())) == ast.dump(ast.parse(after.encode()))
         except (SyntaxError, ValueError):
             return False
     if path.endswith(".toml"):
         try:
-            return tomllib.loads(before) == tomllib.loads(after)
+            # By what they read as: 1 and true are equal to Python.
+            return repr(tomllib.loads(before)) == repr(tomllib.loads(after))
         except tomllib.TOMLDecodeError:
             return False
     mark: str | None = _COMMENT_LINE.get(Path(path).suffix)
@@ -676,16 +681,22 @@ def _git(arguments: list[str]) -> str:
     return done.stdout
 
 
+def _files_listed(arguments: list[str]) -> list[str]:
+    """The file names git lists for ``arguments``, as they are: without ``-z`` it puts one with a letter beyond ASCII
+    in quotes, and no rule here would know it."""
+    return [name for name in _git([*arguments, "-z"]).split("\0") if name]
+
+
 def _changed(base: str) -> list[str]:
     """The files that differ between the commit ``base`` and the checkout's head; a renamed one is two."""
-    return [line for line in _git(["diff", "--name-only", "--no-renames", base, "HEAD"]).splitlines() if line]
+    return _files_listed(["diff", "--name-only", "--no-renames", base, "HEAD"])
 
 
 def in_comments(base: str, head: str, changed: list[str]) -> frozenset[str]:
     """Those of ``changed`` that do the same at ``head`` as at ``base`` (:func:`same_but_comments`); one added or gone
     does not."""
     added_or_gone: set[str] = set(
-        _git(["diff", "--name-only", "--no-renames", "--diff-filter=AD", base, head]).splitlines()
+        _files_listed(["diff", "--name-only", "--no-renames", "--diff-filter=AD", base, head])
     )
     return frozenset(
         path
@@ -697,7 +708,7 @@ def in_comments(base: str, head: str, changed: list[str]) -> frozenset[str]:
 
 
 def _tree() -> frozenset[str]:
-    return frozenset(line for line in _git(["ls-files"]).splitlines() if line)
+    return frozenset(_files_listed(["ls-files"]))
 
 
 def _sources(tree: frozenset[str]) -> dict[str, str]:

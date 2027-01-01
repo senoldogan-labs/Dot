@@ -4,7 +4,7 @@
 # request that changes something under .github/ runs it from the gate (gate.yml's `zizmor` job, item 1189), so that
 # `ci`, the check main's protection requires, waits for it. A push to main that does runs it here, and so does a run
 # every week, since an advisory or an impostor commit appears without any change here, and one on demand. Any finding
-# fails the job; one that is accepted is in .github/zizmor.yml with its reason. The same check on a Mac:
+# fails the job; one that is accepted says so beside its line, `# zizmor: ignore[<audit>]`. The same check on a Mac:
 # `uvx zizmor@1.31.1 --min-severity low .`.
 name: zizmor
 

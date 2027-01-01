@@ -44,12 +44,14 @@ def test_a_plan_without_the_macs_files_is_a_fault_and_not_an_empty_selection() -
         ui_ci.smoke_from_plan({"full": True})
 
 
-def test_no_pull_request_of_a_fork_reaches_a_mac_of_dots_or_runs_with_mains_rights() -> None:
+def test_no_pull_request_of_a_fork_reaches_a_mac_of_dots_a_secret_or_mains_rights() -> None:
     """Anybody may open one on a public repository. A job that can ask for Dot's own Mac asks only while the repository
     says it is there, and for its own pull requests or a whole run alone."""
     asking: set[str] = set()
     for file in sorted((_ROOT / ".github" / "workflows").glob("*.yml")):
-        workflow = yaml.safe_load(file.read_text(encoding="utf-8"))
+        text: str = file.read_text(encoding="utf-8")
+        workflow = yaml.safe_load(text)
+        assert "secrets." not in text, file.name
         assert "pull_request_target" not in workflow[True], file.name  # YAML 1.1 reads the key ``on`` as true.
         for name, job in workflow["jobs"].items():
             machine, when = str(job.get("runs-on")), " ".join(str(job.get("if")).split())

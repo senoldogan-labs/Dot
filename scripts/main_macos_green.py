@@ -61,7 +61,8 @@ GATE: str = "gate.yml"
 IOS: str = "ios.yml"
 BROWSER: str = "browser.yml"
 SMOKE_MACOS: str = "smoke-macos.yml"
-# The workflows that run whole at night and when asked: the owner's deploy waits for all of them (:func:`night_problem`).
+# The workflows that run whole at night and when asked: the owner's deploy waits for all of them
+# (:func:`night_problem`).
 # The gate's runs every test on Linux then, where a push to main runs those it can reach.
 NIGHT_WORKFLOWS: tuple[str, ...] = (GATE, BROWSER, IOS, SMOKE_MACOS)
 # The events of a night's run: its schedule, and a run asked for by hand (``gh workflow run``).
@@ -74,6 +75,8 @@ GREEN: frozenset[str] = frozenset({"success", "skipped"})
 # The job of each workflow that runs ``report`` (gate.yml, ios.yml, browser.yml): its own run is read from its other
 # jobs.
 REPORT_JOB: str = "main-health"
+# Who writes that job's comments.
+REPORTER: str = "github-actions"
 _RUN_LINK: re.Pattern[str] = re.compile(r"/actions/runs/(\d+)")
 
 Verdict = Literal["green", "red", "pending"]
@@ -369,8 +372,10 @@ def _night_runs(workflow: str) -> list[dict[str, object]]:
 
 def _runs(sha: str) -> list[Run]:
     """The gate's run that speaks for main's commit ``sha`` (:func:`newest`): none when it says nothing of its commit
-    (:func:`says_nothing`) or has not begun."""
-    chosen: dict[str, object] | None = newest(_listed_runs(GATE, f"head_sha={sha}"))
+    (:func:`says_nothing`) or has not begun. A pull request's is none of main's: one from a fork's branch named main is
+    listed here too, and anybody can open it."""
+    listed: list[dict[str, object]] = _listed_runs(GATE, f"head_sha={sha}")
+    chosen: dict[str, object] | None = newest([run for run in listed if run.get("event") != "pull_request"])
     if chosen is None:
         return []
     url: str = str(chosen.get("html_url", ""))
@@ -486,14 +491,18 @@ def _report_suite(sha: str, run: Run, jobs: list[dict[str, object]], partial: bo
 
 
 def _latest_report(number: int) -> str:
-    """The issue ``number``'s latest red report: its newest comment, or its body when it has none (each red verdict
-    after the first is a comment, :func:`_report`)."""
+    """The issue ``number``'s latest red report: the newest comment of the workflow's own, or its body when it has none
+    (each red verdict after the first is a comment, :func:`_report`). Anybody can comment on a public repository."""
     view: object = json.loads(_gh(["issue", "view", str(number), "--json", "body,comments"]))
     if not isinstance(view, dict):
         raise RuntimeError(f"the issue {number} came back as {view!r}")
     comments: object = view.get("comments")
     said: list[str] = (
-        [str(comment.get("body") or "") for comment in comments if isinstance(comment, dict)]
+        [
+            str(comment.get("body") or "")
+            for comment in comments
+            if isinstance(comment, dict) and (comment.get("author") or {}).get("login") == REPORTER
+        ]
         if isinstance(comments, list)
         else []
     )

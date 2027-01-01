@@ -32,9 +32,11 @@ runs:
         WORKFLOW: ${{ inputs.workflow }}
         UNREAD: ${{ inputs.unread }}
       run: |
-        # A fork's pull request from a branch named main is listed under main too, and says nothing of it.
+        # Main's own runs that say something of it: not a fork's pull request from a branch named main, not ten merges'
+        # short set (ios.yml), not a push's run that a newer one replaced. A night that was cancelled did not pass.
         runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs?branch=main&status=completed&per_page=100" \
-          --jq '[.workflow_runs[] | select(.event != "pull_request" and .conclusion != "cancelled")]')" || runs="[]"
+          --jq '[.workflow_runs[] | select(.event != "pull_request" and .event != "repository_dispatch"
+            and (.conclusion != "cancelled" or .event == "schedule"))]')" || runs="[]"
         newest="$(jq -r '.[0].conclusion // "none"' <<<"$runs")"
         night="$(jq -r '[.[] | select(.event == "schedule" and .conclusion == "success")][0].head_sha // ""' <<<"$runs")"
         moved=true
@@ -47,7 +49,7 @@ runs:
         else
           but=()
           for folder in $UNREAD; do but+=(":!$folder"); done
-          files="$(git diff --name-only --no-renames "$night" HEAD -- . "${but[@]}")"
+          files="$(git -c core.quotePath=false diff --name-only --no-renames "$night" HEAD -- . "${but[@]}")"
           if [[ "$(python3 scripts/prose_ci.py <<<"$files")" == "true" ]]; then
             moved=false
             echo "::notice::nothing this suite may read changed since $night, where it passed"

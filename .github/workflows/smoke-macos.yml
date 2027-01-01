@@ -72,6 +72,7 @@ jobs:
         env:
           # A draft or a fork's pull request spends no Mac runner; marking a draft ready starts the run again.
           SKIP: ${{ github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$SKIP" == "true" ]]; then
             echo "a draft or a fork's pull request runs no test on macOS"
@@ -84,12 +85,18 @@ jobs:
           scripts="$RUNNER_TEMP/main/scripts"
           # A comparison that fails leaves the whole list: then every changed file counts.
           changed="$(python3 "$scripts/test_impact.py" changed --base "$base")" \
-            || changed="$(git diff --name-only --no-renames "$base" HEAD)"
+            || changed="$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)"
           if [[ "$(python3 "$scripts/ui_ci.py" smoke-affected <<<"$changed")" != "true" ]]; then
             # scripts/merge_pr.py reads this line.
             echo "smoke on macOS: 0 files"
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          # As the gate's `plan`: a map the pull request's own runs kept is not the night's.
+          own="$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=$GITHUB_REF&key=impact-map" --jq .total_count)" || own=unread
+          if [[ "$own" != 0 ]]; then
+            echo "the pull request's own cache may hold a map ($own); every test that needs macOS runs"
+            rm -f .ci/impact-map.json
           fi
           python3 "$scripts/test_impact.py" plan --map .ci/impact-map.json --base "$base" --workers 4 --max-shards 8 \
             | python3 "$scripts/ui_ci.py" smoke-plan >> "$GITHUB_OUTPUT"

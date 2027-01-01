@@ -10,7 +10,8 @@
 # the screenshots in it for 7 days.
 #
 # Native pull requests compile only. A push checks the engine and build, but not again what the pull request it merged
-# already passed over exactly the same files (scripts/built_tree.py, item 4173). After ten merges a repository
+# already passed over exactly the same files (scripts/built_tree.py, item 4173), and neither when only comments changed
+# since main last passed here (item 4489). After ten merges a repository
 # dispatch runs chat1 (including ChatSettingsUITests) and settings with two focused navigation checks. Only scheduled
 # and manual runs cover all eight parts and e2e, and a scheduled one runs them only when something changed since a night
 # last passed (.github/actions/moved, item 4489). Those use two hosted slots plus a separate Settings matrix when enabled on main, on
@@ -144,11 +145,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          BEFORE: ${{ github.event.before }}
         run: |
-          # A push that changed only comments in what starts this workflow (the paths above) has nothing to do again.
-          if git fetch --quiet --no-tags --depth=1 origin "$BEFORE" \
-            && told="$(python3 scripts/test_impact.py changed --base "$BEFORE")" \
+          # Nothing to do again when, of what starts this workflow (the paths above), only comments changed since main last
+          # passed here; not since the push before, whose run a newer one may have stopped.
+          green="$(gh api "repos/$REPO/actions/workflows/ios.yml/runs?branch=main&status=success&per_page=30" \
+            --jq '[.workflow_runs[] | select(.event != "pull_request" and .event != "repository_dispatch")][0].head_sha // ""')" \
+            || green=""
+          if [[ "$green" =~ ^[0-9a-f]{40}$ ]] && git fetch --quiet --no-tags --depth=1 origin "$green" \
+            && told="$(python3 scripts/test_impact.py changed --base "$green")" \
             && ! grep -qE '^(ios/|\.github/workflows/ios\.yml$|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|scripts/ios_chat_shards\.py$)' <<<"$told"; then
             printf 'build=false\nengine=false\n' >> "$GITHUB_OUTPUT"
             exit 0
@@ -177,7 +181,7 @@ jobs:
           scripts="$RUNNER_TEMP/main/scripts"
           # A file of which only comments differ compiles nothing new. A comparison that fails leaves the whole list.
           changed="$(python3 "$scripts/test_impact.py" changed --base "$base")" \
-            || changed="$(git diff --name-only --no-renames "$base" HEAD)"
+            || changed="$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)"
           # pipefail: a failed read of the earlier runs fails the job, never an empty list that selects nothing.
           set -o pipefail
           python3 "$scripts/ios_delta.py" <<<"$changed" | python3 "$scripts/ui_ci.py" ios >> "$GITHUB_OUTPUT"

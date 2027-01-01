@@ -32,6 +32,8 @@ def _chosen(status: str, delta: list[str]) -> list[str]:
 def test_since_a_green_head_only_the_pull_requests_own_files_that_changed_again_compile_the_app() -> None:
     assert not ui_ci.ios_build(_chosen("ahead", ["docs/phone.md", "roadmap/3400.md"]))
     assert ui_ci.ios_build(_chosen("ahead", ["docs/phone.md", "ios/Next/Settings/VaultPages.swift"]))
+    # A green head that passed another workflow or script of the checks proves nothing of this one.
+    assert ui_ci.ios_build(_chosen("ahead", [".github/workflows/ios.yml"]))
     # An iPhone file main alone changed is left to main's own runs.
     assert not ui_ci.ios_build(_chosen("ahead", ["ios/Next/Settings/MemoryPage.swift", "docs/phone.md"]))
 

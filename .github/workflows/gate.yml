@@ -96,7 +96,8 @@ jobs:
         id: decide
         run: |
           git show HEAD^1:scripts/prose_ci.py > "$RUNNER_TEMP/prose_ci.py"
-          files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+          # Unquoted: git puts a name with a letter beyond ASCII in quotes otherwise, and no rule would know it.
+          files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
           answer="$(python3 "$RUNNER_TEMP/prose_ci.py" <<<"$files")"
           echo "prose alone: $answer"
           echo "prose_only=$answer" >> "$GITHUB_OUTPUT"
@@ -245,11 +246,11 @@ jobs:
       # it, fails here as it fails scripts/check.sh.
       - name: Function size
         run: uv run python scripts/check_function_size.py
-      # The complexity ratchet on main's push, against the tree's own baseline (item 3254): the pull request guard
-      # compares with the pull request's base, and merge_pr.py no longer sends a pull request back to main for a
-      # baseline main also edited, so two that merge cleanly are checked together here.
+      # The complexity ratchet over the whole tree, against its own baseline (item 3254): the pull request guard compares
+      # with the pull request's base, and merge_pr.py no longer sends a pull request back to main for a baseline main
+      # also edited, so two that merge cleanly are checked together here.
       - name: Python function complexity on main
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name != 'pull_request' }}
         run: uv --no-config run --no-project --python 3.13 --with ruff==0.17.6 python .github/check_complexity.py
       - name: Format
         run: uv run ruff format --check src tests
@@ -345,6 +346,12 @@ jobs:
             script="$RUNNER_TEMP/test_impact.py"
             git show HEAD^1:scripts/test_impact.py > "$script"
             base="$(git rev-parse HEAD^1)"
+            # GitHub looks in a pull request's own cache before main's: a map its own runs kept is not the night's.
+            own="$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=$GITHUB_REF&key=impact-map" --jq .total_count)" || own=unread
+            if [[ "$own" != 0 ]]; then
+              echo "the pull request's own cache may hold a map ($own); every test runs"
+              rm -f .ci/impact-map.json
+            fi
           elif [[ "$EVENT" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
             # A fork's pull request from a branch named main is listed here too, and says nothing of main.
             base="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/gate.yml/runs?branch=main&status=success&per_page=30" \
@@ -520,8 +527,9 @@ jobs:
         id: decide
         run: |
           git show HEAD^1:scripts/test_impact.py > "$RUNNER_TEMP/test_impact.py"
-          files="$(python3 "$RUNNER_TEMP/test_impact.py" changed --base "$(git rev-parse HEAD^1)")"
-          all="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+          all="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+          # A comparison that fails leaves the whole list: then every changed file counts.
+          files="$(python3 "$RUNNER_TEMP/test_impact.py" changed --base "$(git rev-parse HEAD^1)")" || files="$all"
           has() { if grep -qE "$1" <<<"$2"; then echo true; else echo false; fi; }
           {
             echo "workflows=$(has '^\.github/' "$all")"
@@ -533,12 +541,12 @@ jobs:
   # After every other job of a run on main (item 1899): the issue "main is red on macOS" is opened, or told again, when
   # this run failed, and closed when it passed (scripts/main_macos_green.py reads this run from its other jobs). Only
   # the gate's red holds merges (the owner's decision of 2026-12-06); the other nights keep fix items of their own. Not
-  # for a pull request nor for a release, nor for a night that ran nothing.
+  # for a pull request nor for a release, nor for a night that ran no test and found nothing wrong.
   main-health:
     needs: [plan, impact-map, ci]
     if: >-
       ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-      && needs.plan.outputs.moved != 'false' }}
+      && (needs.plan.outputs.moved != 'false' || needs.ci.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -684,5 +692,10 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
+          # A green run against another branch would stand for main when the pull request is turned to it, unread.
+          if [[ -n "$GITHUB_BASE_REF" && "$GITHUB_BASE_REF" != main ]]; then
+            echo "::error::this pull request is against $GITHUB_BASE_REF: turn it to main and push again"
+            exit 1
+          fi
           jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS"
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" > /dev/null

@@ -23,7 +23,7 @@ A guard that fails says what to do; its message is the rule. What no check holds
 | --- | --- | --- | --- |
 | `gate.yml` (Linux) | format, lint, types, item records; the unit and offline smoke tests the change can reach; zizmor when `.github/` changes; `swift test` of a Swift package it changes, on a Mac | the same checks; the tests reached by what changed since `main` was last green | every test that runs on Linux, and the map the others select by |
 | `smoke-macos.yml` | of the same selection, the tests only macOS runs | nothing | every offline smoke test, the unit tests that need macOS, `dotx eval check` |
-| `ios.yml` | the app compiles | the app and the engine, unless the pull request passed them over the same files (item 4173) | every screen test in eight parts, and Settings end to end |
+| `ios.yml` | the app compiles | the app and the engine, unless the pull request passed them over the same files (item 4173) or only comments changed since `main` last passed here | every screen test in eight parts, and Settings end to end |
 | `browser.yml` | nothing (item 3190) | nothing | every browser test |
 
 - **The selection** (`scripts/test_impact.py`, item 2740): a test file runs when its tests ran code of, or read, a changed

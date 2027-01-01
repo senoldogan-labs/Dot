@@ -120,14 +120,19 @@ def test_a_change_of_comments_alone_runs_only_the_tests_that_read_the_text() -> 
     """What does something else is a change all the same: a docstring, which a model may be shown, a value, a comment
     beside a value where no parser is at hand, a text of many lines in which ``//`` is words."""
     same = impact.same_but_comments
-    assert same("a.py", "x = 1  # one\n", "# why\n\nx = (\n    1\n)\n")
+    assert same("a.py", "import os\nx = 1  # one\n", "import os\n# why\n\nx = (\n    1\n)\n")
     assert not same("a.py", 'def f():\n    "Old."\n', 'def f():\n    "New."\n')
-    assert not same("a.py", "x = 1\n", "x = (\n")
-    assert same("a.toml", "a = 1 # one\n", "# why\na = 1\n") and not same("a.toml", "a = 1\n", "a = 2\n")
+    assert not same("a.py", "x = 1\n", "x = 1\ny = (\n")
+    # What reads as a comment and is none: a program's first line, and code behind an encoding.
+    assert not same("a.py", "#!/bin/a\n", "#!/bin/b\n")
+    assert not same("a.py", "#!/bin/a\n# one\n", "#!/bin/a\n# coding: raw_unicode_escape\n# \\u000aimport os\n")
+    assert not same("Package.swift", "// swift-tools-version: 6.2\n", "// swift-tools-version: 99.0\n")
+    assert same("a.toml", "a = 1\nb = 1 # one\n", "a = 1\n# why\nb = 1\n")
+    assert not same("a.toml", "a = 1\nb = 1\n", "a = 1\nb = true\n")
     gate: str = ".github/workflows/gate.yml"
-    assert same(gate, "a: 1\n", "# why\na: 1\n") and not same(gate, "a: 1\n", "a: 1 # why\n")
+    assert same(gate, "a: 1\nb: 2\n", "a: 1\n# why\nb: 2\n") and not same(gate, "a: 1\nb: 2\n", "a: 1\nb: 2 # why\n")
     assert not same("evals/words.yml", "a: |\n  b\n", "a: |\n  # a heading\n  b\n")
-    assert same("a.swift", "let a = 1\n", "// why\nlet a = 1\n")
+    assert same("a.swift", "import A\nlet a = 1\n", "import A\n// why\nlet a = 1\n")
     assert not same("a.swift", 'let a = """\n"""\n', 'let a = """\n// b\n"""\n')
     assert not same("a.json", "{}\n", "{}\n\n")
     record: str = "roadmap/1.md"
