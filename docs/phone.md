@@ -1667,13 +1667,13 @@ Dot Next's Settings › Notifications has a switch for each ([its alerts](#dotne
 The phone's own performance record (item 1926), which Dot Next shows in Settings › Maintenance under **This
 phone's performance**. The app sends what iOS's MetricKit measured of it (about once a day: CPU and GPU time, the time on
 screen and in the background, hang time, the median launch, the memory's peak, disk writes, cellular and Wi-Fi data, the
-scroll hitches; and with a diagnostics delivery the count of its crash, hang, CPU and disk-write reports, never their
-contents) and its own counters of each time it was open (the seconds, the bytes it read from and sent to the Mac, an answer
-it held already and the Mac did not send again counted whole among them, its requests, the streams it opened and those
-that broke, how often it redrew a chat). Only numbers come: no chat's words,
-no path, no stack. The reports wait on the phone and go when the app is open; nothing is sent from the background, and
-nothing goes anywhere but the paired Mac. Launch can draw while the key, saved chats and waiting messages are read
-away from the screen's work (item 2991). The performance report file is also read and saved separately.
+scroll hitches; and with a diagnostics delivery the count of its crash, hang, CPU and disk-write reports) and its own
+counters of each time it was open (the seconds, the bytes it read from and sent to the Mac, an answer it held already and
+the Mac did not send again counted whole among them, its requests, the streams it opened and those that broke, how often
+it redrew a chat). Only numbers come: no chat's words, no path, no stack of a crash. The reports wait on the phone and go
+when the app is open; nothing is sent from the background, and nothing goes anywhere but the paired Mac. Launch can draw
+while the key, saved chats and waiting messages are read away from the screen's work (item 2991). The performance report
+file is also read and saved separately.
 
 **How long a message waited** (item 3890). Dot Next measures, from the tap on Send, when the first words of Dot's
 answer are drawn in the chat (once whole, or word by word when **Response streaming** is on), and apart from that
@@ -1696,6 +1696,13 @@ and rows that come more than half a minute after the start, when the Mac was not
 something else. The numbers go in a report of their own, as the messages' times do; a Mac from before item 4482 refuses
 that report alone.
 
+**Where the app hung** (item 4486). iOS looks into an app whose screen answers nothing for a second or more, and gives the
+app the calls it was in. Of each such hang (the ten longest, when iOS tells of more at once) Dot Next tells how long it
+was and the way most of the looks found it on: the calls of its own code and the last twelve of all, each as how far into
+which binary it stood and how many looks found it there, at most 60. Those are numbers, which only the symbols of that
+very build turn into names; no words of a chat are in them. Each hang is a report of its own; a Mac from before item 4486
+refuses that report alone.
+
 `POST` takes `{"reports": [...]}`, 1 to 50 reports, each with `source` (`metrickit` or `app`), `begins_at` and `ends_at`
 (Unix seconds), `app_version` and `os_version` (at most 40 characters each) and the measures it has, each optional and
 not below zero: `foreground_s`, `background_s`, `cpu_s`, `gpu_s`, `hang_s`, `launch_ms`, `peak_memory_mb`,
@@ -1703,9 +1710,10 @@ not below zero: `foreground_s`, `background_s`, `cpu_s`, `gpu_s`, `hang_s`, `lau
 `disk_write_exceptions`, `open_s`, `bytes_in`, `bytes_out`, `requests`, `stream_opens`, `stream_breaks`, `redraws`,
 `answer_ms` and `early_line_ms` (at most 100 whole milliseconds each, one for each message), `untimed_messages`, and of
 a start `launch_load_ms`, `launch_frame_ms`, `launch_chat_ms`, `launch_list_ms` (whole milliseconds) and
-`launch_prepared` (true or false). `launch_ms` is iOS's own number, the day's median to the first picture. The daemon
-keeps the newest 600 reports of the last 30 days for the phone whose key sent them and answers 204. Any other key, a
-value of another type or a report too many is a 422 and nothing of the request is kept.
+`launch_prepared` (true or false), and of a hang `hang_ms` (whole milliseconds) and `hang_places` (at most 60, each
+`binary`, `at` and `samples`). `launch_ms` is iOS's own number, the day's median to the first picture. The daemon keeps
+the newest 600 reports of the last 30 days for the phone whose key sent them and answers 204. Any other key, a value of
+another type or a report too many is a 422 and nothing of the request is kept.
 
 `GET` answers the last seven days summed: `days`, `reports`, `last_at`, `app_version` (the newest report's), from
 MetricKit's `foreground_min`, `cpu_s`, `hang_s`, `launch_ms` (the newest), `peak_memory_mb` (the highest),

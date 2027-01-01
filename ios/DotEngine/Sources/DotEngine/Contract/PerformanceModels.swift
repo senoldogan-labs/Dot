@@ -50,20 +50,25 @@ public struct PhoneReport: Codable, Sendable, Equatable {
     public var launchChatMs: Int?
     public var launchListMs: Int?
     public var launchPrepared: Bool?
+    /// A hang of a second or more (item 4486): how long it was, and where in the code most of its samples found the app.
+    public var hangMs: Int?
+    public var hangPlaces: [HangPlace]?
 
     /// The most messages' times a report carries, as the daemon takes them.
     public static let mostTimes: Int = 100
 
-    /// What a report tells. Each kind is sent apart: a daemon from before a kind (items 3890 and 4482) refuses it, and
+    /// What a report tells. Each kind is sent apart: a daemon from before a kind (items 3890, 4482 and 4486) refuses it, and
     /// with it the whole request.
     enum Kind {
         case measures
         case messages
         case launch
+        case hang
     }
 
     var kind: Kind {
         if launchFrameMs != nil { return .launch }
+        if hangMs != nil { return .hang }
         return answerMs != nil || earlyLineMs != nil || untimedMessages != nil ? .messages : .measures
     }
 
@@ -112,6 +117,8 @@ public struct PhoneReport: Codable, Sendable, Equatable {
         case launchChatMs = "launch_chat_ms"
         case launchListMs = "launch_list_ms"
         case launchPrepared = "launch_prepared"
+        case hangMs = "hang_ms"
+        case hangPlaces = "hang_places"
     }
 }
 
