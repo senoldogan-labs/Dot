@@ -222,6 +222,58 @@
           "default": null,
           "title": "Hang S"
         },
+        "launch_chat_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Launch Chat Ms"
+        },
+        "launch_frame_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Launch Frame Ms"
+        },
+        "launch_list_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Launch List Ms"
+        },
+        "launch_load_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Launch Load Ms"
+        },
         "launch_ms": {
           "anyOf": [
             {
@@ -234,6 +286,18 @@
           ],
           "default": null,
           "title": "Launch Ms"
+        },
+        "launch_prepared": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Launch Prepared"
         },
         "open_s": {
           "anyOf": [

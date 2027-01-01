@@ -6,7 +6,8 @@ import os
 
 /// The app's own performance record for the owner (item 1926): what iOS's MetricKit measures of the app (a day's CPU time,
 /// hangs, launch, memory, disk writes, network, and the counts of its crash and hang reports) and the app's own counters
-/// of each time it was open (`appReport`), and how long its messages waited for their answers (`timings`, item 3890). The reports wait in a file of the app's caches and go to the owner's Mac
+/// of each time it was open (`appReport`), how long its messages waited for their answers (`timings`, item 3890) and how long it
+/// took to start from nothing (`launch`, item 4482). The reports wait in a file of the app's caches and go to the owner's Mac
 /// (`POST /api/phone/metrics`) when the app is open and paired: nothing is sent while it is in the background, and
 /// nothing goes anywhere else. A report not sent stays for the next time (the newest `limit` are kept).
 @MainActor
@@ -21,6 +22,13 @@ final class PerfReporter: NSObject, MXMetricManagerSubscriber {
     private var started: Bool = false
     /// The messages that wait for their answer on screen and the times of those that are done (item 3890).
     var timings: SendTimings = SendTimings()
+    /// The start from nothing (item 4482), from the app's coming to the screen for the first time until it leaves it.
+    private var launch: LaunchTiming?
+    private var called: Double?
+    /// What of the launch was drawn and waits to be given to the screen, and the link that tells of it: iOS calls one only while
+    /// someone holds it.
+    private var drawn: [(inout LaunchTiming, Double) -> Void] = []
+    private var link: UIUpdateLink?
     private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "perf")
 
     init(file: URL? = nil) {
@@ -35,6 +43,60 @@ final class PerfReporter: NSObject, MXMetricManagerSubscriber {
         MXMetricManager.shared.add(self)
     }
 
+    // MARK: The start from nothing (item 4482)
+
+    /// iOS called the app at `time`: its first coming to the screen says whether the owner's tap started it.
+    func called(at time: Double) {
+        called = time
+        NotificationCenter.default.addObserver(self, selector: #selector(comesToTheScreen), name: UIScene.willEnterForegroundNotification, object: nil)
+    }
+
+    @objc private func comesToTheScreen() {
+        guard let called else { return }
+        self.called = nil
+        guard let age: Double = processAge() else { return }
+        let now: Double = ProcessInfo.processInfo.systemUptime
+        launch = LaunchTiming(
+            process: now - age, called: called, shown: now, saysPrepared: ProcessInfo.processInfo.environment["ActivePrewarm"] == "1")
+    }
+
+    /// The app's first picture is being drawn.
+    func drawsFrame() { onceOnScreen { $0.drewFrame(at: $1) } }
+
+    /// The start opens `place` by itself.
+    func launchOpens(_ place: LaunchTiming.Place) { launch?.opens(place) }
+
+    /// The first rows of `place` are being drawn.
+    func drawsRows(of place: LaunchTiming.Place) {
+        if launch?.waits(for: place) == true { onceOnScreen { $0.drewRows(of: place, at: $1) } }
+    }
+
+    /// Tells the launch under way when what is being drawn now was given to the screen.
+    private func onceOnScreen(_ tell: @escaping (inout LaunchTiming, Double) -> Void) {
+        guard launch != nil else { return }
+        drawn.append(tell)
+        guard drawn.count == 1 else { return }
+        // Two signs come after the picture's commit, and the first of them counts: a link, told right after a commit but of the
+        // app's very first one only with the next, and a task, which waits for its turn.
+        Task { givenToTheScreen() }
+        guard let scene: UIWindowScene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let link: UIUpdateLink = UIUpdateLink(windowScene: scene)
+        link.addAction(to: .afterCATransactionCommit) { [weak self] _, _ in self?.givenToTheScreen() }
+        link.isEnabled = true
+        self.link = link
+    }
+
+    private func givenToTheScreen() {
+        link?.isEnabled = false
+        link = nil
+        let now: Double = ProcessInfo.processInfo.systemUptime
+        if var launch {
+            for tell in drawn { tell(&launch, now) }
+            self.launch = launch
+        }
+        drawn = []
+    }
+
     /// The app came to the screen: a time open starts.
     func appeared() {
         inForeground = true
@@ -45,6 +107,8 @@ final class PerfReporter: NSObject, MXMetricManagerSubscriber {
     /// The app left the screen: the time it was open becomes a report, sent the next time it opens.
     func disappeared() {
         inForeground = false
+        let started: LaunchTiming? = launch
+        launch = nil
         guard let from: PerfReading = opened, let to: PerfReading = PerfCounters.shared.reading() else { return }
         opened = nil
         var reports: [PhoneReport] = [
@@ -56,6 +120,9 @@ final class PerfReporter: NSObject, MXMetricManagerSubscriber {
             reports.append(timingReport(
                 timings, openedAt: openedWall, endedAt: Date().timeIntervalSince1970, appVersion: Self.appVersion, osVersion: Self.osVersion))
             timings = timings.told()
+        }
+        if let report: PhoneReport = started?.report(now: to.at, wall: to.wall, appVersion: Self.appVersion, osVersion: Self.osVersion) {
+            reports.append(report)
         }
         let previous: Task<Void, Never>? = recording
         recording = Task { [shelf, reports] in
@@ -226,7 +293,10 @@ private func metricReport(_ payload: MXMetricPayload) -> PhoneReport {
     report.cpuS = payload.cpuMetrics?.cumulativeCPUTime.converted(to: .seconds).value
     report.gpuS = payload.gpuMetrics?.cumulativeGPUTime.converted(to: .seconds).value
     report.hangS = payload.applicationResponsivenessMetrics.map { histogramTotal(buckets($0.histogrammedApplicationHangTime)) }
-    report.launchMs = payload.applicationLaunchMetrics.flatMap { histogramMedian(buckets($0.histogrammedTimeToFirstDraw)) }.map { $0 * 1000 }
+    // iOS counts the launches whose process it had started before the tap apart from the others.
+    report.launchMs = payload.applicationLaunchMetrics.flatMap {
+        histogramMedian(buckets($0.histogrammedTimeToFirstDraw) + buckets($0.histogrammedOptimizedTimeToFirstDraw))
+    }.map { $0 * 1000 }
     report.peakMemoryMb = payload.memoryMetrics.map { mebibytes($0.peakMemoryUsage) }
     report.diskWritesMb = payload.diskIOMetrics.map { mebibytes($0.cumulativeLogicalWrites) }
     if let network: MXNetworkTransferMetric = payload.networkTransferMetrics {

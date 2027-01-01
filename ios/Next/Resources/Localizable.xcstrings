@@ -13943,6 +13943,39 @@
         }
       }
     },
+    "Launch to chat": {
+      "comment": "Maintenance › Performance: from the start of the app until the messages of the last chat stand",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açılıştan sohbete"
+          }
+        }
+      }
+    },
+    "Launch to chat list": {
+      "comment": "Maintenance › Performance: from the start of the app until the chat list stands",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açılıştan sohbet listesine"
+          }
+        }
+      }
+    },
+    "Launch to first frame": {
+      "comment": "Maintenance › Performance: from the start of the app until it draws something",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açılıştan ilk kareye"
+          }
+        }
+      }
+    },
     "Launch, Research desk…": {
       "comment": "New group chat: example names",
       "localizations": {

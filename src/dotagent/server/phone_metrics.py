@@ -1,7 +1,8 @@
 """A phone's own performance record (item 1926): what iOS's MetricKit measured of the Dot app each day (CPU time, hangs,
 launch, memory, disk writes, network, the crash and hang reports), the app's own counters of each time it was open
 (the bytes it read and sent, its requests, the streams it opened and those that broke, how often it redrew a chat) and,
-in a report of their own, how long its messages waited for Dot's first words (item 3890).
+in reports of their own, how long its messages waited for Dot's first words (item 3890) and how long it took to start
+from nothing (item 4482).
 The phone sends them with its own key; the daemon keeps the newest of each phone in its store and answers a short
 summary of the last days, which the app shows in Settings › Maintenance. Nothing leaves the Mac: no third party hears
 any of it.
@@ -14,7 +15,7 @@ import statistics
 import time
 from typing import Annotated, Literal
 
-from pydantic import Field, StrictFloat, StrictInt, ValidationError
+from pydantic import Field, StrictBool, StrictFloat, StrictInt, ValidationError
 
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
@@ -34,7 +35,7 @@ MOST_PER_REQUEST: int = 50
 # The most messages' times one report carries, the newest: single values, so that a percentile over days can be taken.
 MOST_TIMES: int = 100
 
-# A time from a tap on Send, in milliseconds.
+# A time the owner waited, in milliseconds.
 _Ms = Annotated[StrictInt, Field(ge=0)]
 
 _DAY_S: float = 24 * 3600
@@ -79,6 +80,13 @@ class PhoneReport(FrozenModel):
     answer_ms: list[_Ms] | None = Field(default=None, max_length=MOST_TIMES)
     early_line_ms: list[_Ms] | None = Field(default=None, max_length=MOST_TIMES)
     untimed_messages: StrictInt | None = Field(default=None, ge=0)
+    # A start of the app from nothing (item 4482): until the system had loaded it, to its first frame, and to the first
+    # rows of the chat it opened at or of the chat list. `launch_prepared`: iOS had started the process before the tap.
+    launch_load_ms: _Ms | None = None
+    launch_frame_ms: _Ms | None = None
+    launch_chat_ms: _Ms | None = None
+    launch_list_ms: _Ms | None = None
+    launch_prepared: StrictBool | None = None
 
 
 class PhoneReports(FrozenModel):
@@ -122,6 +130,17 @@ class PhoneMetricsSummary(FrozenModel):
     answer_p95_ms: float | None
     early_line_p50_ms: float | None
     early_line_p95_ms: float | None
+    # Its starts from nothing (item 4482).
+    launches: int
+    launches_prepared: int
+    launch_load_p50_ms: float | None
+    launch_load_p95_ms: float | None
+    launch_frame_p50_ms: float | None
+    launch_frame_p95_ms: float | None
+    launch_chat_p50_ms: float | None
+    launch_chat_p95_ms: float | None
+    launch_list_p50_ms: float | None
+    launch_list_p95_ms: float | None
 
 
 def _key(phone_id: str) -> str:
@@ -173,6 +192,10 @@ def _count(values: list[int | None]) -> int:
     return sum(value for value in values if value is not None)
 
 
+def _known(values: list[int | None]) -> list[int]:
+    return [value for value in values if value is not None]
+
+
 def _median(values: list[int]) -> float | None:
     return statistics.median(values) if values else None
 
@@ -197,6 +220,10 @@ def summary_of(reports: list[PhoneReport], now: float) -> PhoneMetricsSummary:
     redraw_s: float = _total([report.open_s for report in redrawn])
     answered: list[int] = [ms for report in opens for ms in report.answer_ms or []]
     early: list[int] = [ms for report in opens for ms in report.early_line_ms or []]
+    loads: list[int] = _known([report.launch_load_ms for report in opens])
+    frames: list[int] = _known([report.launch_frame_ms for report in opens])
+    to_chat: list[int] = _known([report.launch_chat_ms for report in opens])
+    to_list: list[int] = _known([report.launch_list_ms for report in opens])
     return PhoneMetricsSummary(
         days=SUMMARY_DAYS,
         reports=len(recent),
@@ -226,4 +253,14 @@ def summary_of(reports: list[PhoneReport], now: float) -> PhoneMetricsSummary:
         answer_p95_ms=_slow_end(answered),
         early_line_p50_ms=_median(early),
         early_line_p95_ms=_slow_end(early),
+        launches=len(frames),
+        launches_prepared=sum(report.launch_prepared is True for report in opens),
+        launch_load_p50_ms=_median(loads),
+        launch_load_p95_ms=_slow_end(loads),
+        launch_frame_p50_ms=_median(frames),
+        launch_frame_p95_ms=_slow_end(frames),
+        launch_chat_p50_ms=_median(to_chat),
+        launch_chat_p95_ms=_slow_end(to_chat),
+        launch_list_p50_ms=_median(to_list),
+        launch_list_p95_ms=_slow_end(to_list),
     )

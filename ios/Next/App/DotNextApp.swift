@@ -319,6 +319,7 @@ struct RootView: View {
         .tint(Tone.text)
         .appearancePreferences()
         .modifier(ShakeToReport())
+        .onAppear { model.perf.drawsFrame() }
         .alert(
             String(localized: "Pair this phone with another Mac?", comment: "Alert: a pair link opened while the phone is paired"),
             // The buttons alone settle the link: Cancel drops it, Pair again keeps it for the pairing screen, which then shows

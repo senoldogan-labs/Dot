@@ -2,6 +2,7 @@ import Darwin
 import DotEngine
 import QuartzCore
 import SwiftUI
+import os
 
 /// Debug builds: the open and typing checks of a big chat (`UITests/ChatUITests+Open.swift`, `scripts/open_check.sh`).
 ///
@@ -127,13 +128,17 @@ func footprintMegabytes() -> Double {
     return Double(info.phys_footprint) / 1_048_576
 }
 
-/// How long ago the app's process started, in seconds (the kernel's start time of the process).
-func processAge() -> Double {
+/// How long ago the app's process started, in seconds (the kernel's start time of the process); `nil`, with a line in the
+/// log, if the kernel refuses to say.
+func processAge() -> Double? {
     var info: kinfo_proc = kinfo_proc()
     var size: Int = MemoryLayout<kinfo_proc>.stride
     var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
-    let failed: Bool = sysctl(&name, 4, &info, &size, nil, 0) != 0
-    precondition(!failed, "sysctl(KERN_PROC_PID) failed: errno \(errno)")
+    guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else {
+        let code: Int32 = errno
+        Logger(subsystem: "dev.dotagent.phone.next", category: "perf").error("the process's start time was not read, errno \(code)")
+        return nil
+    }
     let start: timeval = info.kp_proc.p_un.__p_starttime
     return Date().timeIntervalSince1970 - (Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
 }
@@ -232,7 +237,7 @@ final class TypeMeter: NSObject {
             }
             .task {
                 // The launch to the root's first frame, which the warm-up (item 2637) must not delay.
-                OpenMeter.write(String(format: "launch first_frame_ms=%.0f\n", processAge() * 1000), to: "dotnext-open.txt")
+                if let age: Double = processAge() { OpenMeter.write(String(format: "launch first_frame_ms=%.0f\n", age * 1000), to: "dotnext-open.txt") }
                 try? await Task.sleep(for: .seconds(2))
                 // The owner's first tap comes after the warm-up of the chat screen (item 2637), which takes about a second.
                 while ChatWarmUp.state != .done {

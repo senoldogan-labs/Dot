@@ -42,13 +42,30 @@ public struct PhoneReport: Codable, Sendable, Equatable {
     public var answerMs: [Int]?
     public var earlyLineMs: [Int]?
     public var untimedMessages: Int?
+    /// A start of the app from nothing (item 4482): until the system had loaded it, to its first frame, and to the first
+    /// rows of the chat it opened at or of the chat list, in milliseconds; and whether iOS had started the process before
+    /// the tap.
+    public var launchLoadMs: Int?
+    public var launchFrameMs: Int?
+    public var launchChatMs: Int?
+    public var launchListMs: Int?
+    public var launchPrepared: Bool?
 
     /// The most messages' times a report carries, as the daemon takes them.
     public static let mostTimes: Int = 100
 
-    /// Whether the report is one of messages' times: sent apart, as a daemon from before item 3890 refuses it, and with
-    /// it the whole request.
-    var carriesTimings: Bool { answerMs != nil || earlyLineMs != nil || untimedMessages != nil }
+    /// What a report tells. Each kind is sent apart: a daemon from before a kind (items 3890 and 4482) refuses it, and
+    /// with it the whole request.
+    enum Kind {
+        case measures
+        case messages
+        case launch
+    }
+
+    var kind: Kind {
+        if launchFrameMs != nil { return .launch }
+        return answerMs != nil || earlyLineMs != nil || untimedMessages != nil ? .messages : .measures
+    }
 
     /// A report with no measure yet: the caller sets those it has.
     public init(source: Source, beginsAt: Double, endsAt: Double, appVersion: String, osVersion: String) {
@@ -90,6 +107,11 @@ public struct PhoneReport: Codable, Sendable, Equatable {
         case answerMs = "answer_ms"
         case earlyLineMs = "early_line_ms"
         case untimedMessages = "untimed_messages"
+        case launchLoadMs = "launch_load_ms"
+        case launchFrameMs = "launch_frame_ms"
+        case launchChatMs = "launch_chat_ms"
+        case launchListMs = "launch_list_ms"
+        case launchPrepared = "launch_prepared"
     }
 }
 
@@ -133,6 +155,13 @@ public struct PhoneMetricsSummary: Codable, Sendable, Equatable {
     public let answerP95Ms: Double?
     public let earlyLineP50Ms: Double?
     public let earlyLineP95Ms: Double?
+    /// The app's starts from nothing (item 4482); `nil` from a daemon before it, and with none in these days.
+    public let launchFrameP50Ms: Double?
+    public let launchFrameP95Ms: Double?
+    public let launchChatP50Ms: Double?
+    public let launchChatP95Ms: Double?
+    public let launchListP50Ms: Double?
+    public let launchListP95Ms: Double?
 
     enum CodingKeys: String, CodingKey {
         case days
@@ -163,14 +192,20 @@ public struct PhoneMetricsSummary: Codable, Sendable, Equatable {
         case answerP95Ms = "answer_p95_ms"
         case earlyLineP50Ms = "early_line_p50_ms"
         case earlyLineP95Ms = "early_line_p95_ms"
+        case launchFrameP50Ms = "launch_frame_p50_ms"
+        case launchFrameP95Ms = "launch_frame_p95_ms"
+        case launchChatP50Ms = "launch_chat_p50_ms"
+        case launchChatP95Ms = "launch_chat_p95_ms"
+        case launchListP50Ms = "launch_list_p50_ms"
+        case launchListP95Ms = "launch_list_p95_ms"
     }
 }
 
-/// The reports to send next: those held, oldest first, at most `PhoneReports.most`, and only of the first's kind (the
-/// messages' times or the measures, item 3890); the rest wait for the next send. Pure.
+/// The reports to send next: those held, oldest first, at most `PhoneReports.most`, and only of the first's kind
+/// (`PhoneReport.Kind`); the rest wait for the next send. Pure.
 public func reportsToSend(_ held: [PhoneReport]) -> (send: [PhoneReport], keep: [PhoneReport]) {
-    let timings: Bool = held.first?.carriesTimings ?? false
-    let send: [PhoneReport] = Array(held.prefix { $0.carriesTimings == timings }.prefix(PhoneReports.most))
+    let kind: PhoneReport.Kind? = held.first?.kind
+    let send: [PhoneReport] = Array(held.prefix { $0.kind == kind }.prefix(PhoneReports.most))
     return (send, Array(held.dropFirst(send.count)))
 }
 

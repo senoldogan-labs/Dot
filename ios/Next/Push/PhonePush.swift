@@ -7,12 +7,15 @@ import os
 
 @MainActor
 final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// When iOS called the app (item 4482): read before anything of the app is made.
+    private let called: Double = ProcessInfo.processInfo.systemUptime
     let push: PhonePush = PhonePush()
     let model: AppModel = AppModel()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         PhonePush.registerApprovalCategory()
+        model.perf.called(at: called)
         // ActivityKit can launch the app in the background to deliver an update token without drawing a window.
         if !LaunchOptions.read(UserDefaults.standard).drawsFixture {
             model.bind(push: push)
