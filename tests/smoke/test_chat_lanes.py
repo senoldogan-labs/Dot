@@ -19,6 +19,7 @@ import pytest_asyncio
 from dotagent.agent.busy import ROUTE_TOOL, SEPARATE_TOOL
 from dotagent.agent.manager import RunManager
 from dotagent.agent.parking import handed_back_text
+from dotagent.agent.prompt import SYSTEM_NOTE
 from dotagent.agent.stop_record import STOPPED_FROM_EVENT
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import NotFoundError, ProviderError
@@ -407,7 +408,8 @@ class _Failing(_Model):
     """As :class:`_Model`, but a run waits for the gate a word of the owner's own words names (the last line of its
     first message: a lane's opening quotes what its chat said before, and a run is told of the others at work), and
     one whose messages hold ``BROKEN`` ends at its first step as a model refusal, a failed end that holds its queue
-    for the owner (item 3129)."""
+    for the owner (item 3129). Dot's own notes are left out of both: one of them names the goals of the others at work,
+    so a task whose first step came late read ``BROKEN`` there, failed too and freed the queue."""
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         if any(spec.name == SEPARATE_TOOL for spec in request.tools):
@@ -418,7 +420,11 @@ class _Failing(_Model):
         if any(spec.name == ROUTE_TOOL for spec in request.tools):
             routed: ScriptedTurn = ScriptedTurn(text="", calls=(ScriptedCall(tool=ROUTE_TOOL, arguments={"task": 0}),))
             return await ScriptedProvider(_PROVIDER, [routed]).complete(request, sink)
-        users: list[str] = [message.content for message in request.messages if message.role == "user"]
+        users: list[str] = [
+            message.content
+            for message in request.messages
+            if message.role == "user" and not message.content.startswith(SYSTEM_NOTE)
+        ]
         if any("BROKEN" in said for said in users):
             raise ProviderError(
                 f"{PREFIX_MODEL_REFUSED} (scripted). Its words:\n\nI can't help with that.", {"said": "BROKEN"}
