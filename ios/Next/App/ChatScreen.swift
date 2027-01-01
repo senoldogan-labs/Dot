@@ -1156,7 +1156,7 @@ struct ChatScreen: View {
             atEnd = now.atEnd
             let moved: Int = now.offset - before.offset - place.takeMoved()
             // As the phone is turned the rows get shorter and bring the end up to what is read: no return to it (item 4476).
-            if now.width == before.width { follow(moved: moved) }
+            if now.width == before.width, !place.isTurned { follow(moved: moved) }
         }
         .modifier(EndHoldFollow(
             end: ChatEnd(

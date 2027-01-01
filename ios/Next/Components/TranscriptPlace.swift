@@ -23,6 +23,8 @@ final class TranscriptPlace {
     /// Where each row stood in the transcript as it was last laid out, and where those that moved since stand now.
     private var stood: [String: CGRect] = [:]
     private var stands: [String: CGRect] = [:]
+    /// The rows that went since: as the phone is turned, what was read goes before the content's size changes.
+    private var gone: Set<String> = []
     private var height: CGFloat = 0
     /// Where the page stands at the transcript's end, as it was last laid out.
     private var end: CGFloat = 0
@@ -35,7 +37,7 @@ final class TranscriptPlace {
     /// What was read as the content's size began to change: the topmost row under the head, and how far down it the page stood.
     private var read: Reading?
     /// What was read as the page took another width, while the passes of that turn come (item 4476).
-    private var turned: (reading: Reading, until: CFTimeInterval, sought: Bool)?
+    private var turned: (reading: Reading, until: CFTimeInterval, seeks: Int)?
     private var width: CGFloat = 0
     fileprivate weak var probe: UIView?
 
@@ -61,16 +63,20 @@ final class TranscriptPlace {
 
     func stands(_ id: String, at frame: CGRect) {
         stands[id] = frame
+        gone.remove(id)
         probe?.setNeedsLayout()
     }
 
     func pageWent(_ way: CGFloat) { ways = stands.isEmpty ? [way] : ways + [way] }
 
+    /// Whether the passes of a turn still come: the page may stand at the end of rows that are not measured yet.
+    var isTurned: Bool { turned.map { CACurrentMediaTime() < $0.until } ?? false }
+
     /// The owner's finger moves the page, or a scroll of the scroll view's own: a turn has nothing to put back any more.
     fileprivate func goesOn() { turned = nil }
 
     func goes(_ id: String) {
-        stood[id] = nil
+        gone.insert(id)
         stands[id] = nil
     }
 
@@ -87,20 +93,21 @@ final class TranscriptPlace {
     fileprivate func turns(to now: CGFloat) {
         defer { width = now }
         guard width > 0, now != width, let read else { return }
-        (turned, stood) = ((read, CACurrentMediaTime() + 0.6, false), [:])
+        (turned, stood) = ((read, CACurrentMediaTime() + 0.6, 0), [:])
     }
 
     /// Puts what was read before a turn back under the head. `seek` takes the page to a row that the lazy stack did not make where the
     /// page stands now.
     fileprivate func putsBack(in scroll: UIScrollView, endIsHeld: Bool, seek: (String) -> Void) {
-        guard let (reading, until, sought) = turned else { return }
+        guard let (reading, until, seeks) = turned else { return }
         guard CACurrentMediaTime() < until, !endIsHeld else { return turned = nil }
         if let row = stood[reading.row] {
             let (from, start): (CGFloat, CGFloat) = (scroll.contentOffset.y, -scroll.adjustedContentInset.top)
             scroll.contentOffset.y = max(start, min(row.minY + reading.part * row.height + start, end))
             moved += Int(scroll.contentOffset.y.rounded()) - Int(from.rounded())
-        } else if !sought {
-            turned?.sought = true
+        } else if seeks < 5 {
+            // Sought over rows that are still estimated far too short, it is beyond their end at first.
+            turned?.seeks += 1
             seek(reading.row)
         }
     }
@@ -108,6 +115,8 @@ final class TranscriptPlace {
     /// `changed` is where the page stood as the content's size changed, `nil` when it did not. What a finger or its glide moved it
     /// since is the owner's.
     func laidOut(in scroll: UIScrollView, from changed: CGFloat?, endIsHeld: Bool) {
+        gone.forEach { stood[$0] = nil }
+        gone.removeAll(keepingCapacity: true)
         let now: CGFloat = scroll.contentOffset.y
         let glides: Bool = scroll.isDragging || scroll.isDecelerating
         let offset: CGFloat = glides ? now : changed ?? now

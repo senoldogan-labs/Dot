@@ -44,6 +44,8 @@ final class TranscriptPlaceTests: XCTestCase {
         let place: TranscriptPlace
         let neverLazy: Int
         let seen: Seen
+        /// How often each of four rows in turn says its line.
+        var lines: [Int] = [1, 9, 2, 24]
         @State private var position: ScrollPosition = ScrollPosition()
 
         /// Where the rows stand on the screen.
@@ -62,7 +64,7 @@ final class TranscriptPlaceTests: XCTestCase {
         }
 
         private func row(_ id: Int) -> some View {
-            Text(String(repeating: "Line \(id) of the list is paid. ", count: [1, 9, 2, 24][id % 4])).frame(maxWidth: .infinity)
+            Text(String(repeating: "Line \(id) of the list is paid. ", count: lines[id % 4])).frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { seen.rows[id] = $0 }
                 .onDisappear { seen.rows[id] = nil }
                 .stands(in: place, as: String(id))
@@ -86,30 +88,26 @@ final class TranscriptPlaceTests: XCTestCase {
         }
     }
 
-    /// The phone is turned on its side and back while one reads far above the end, among the lazy rows and among the last ones: each row
-    /// is laid out anew, in half the height or twice it. What stood under the head stands there again (item 4476).
+    /// The phone is turned on its side and back while one reads above the end, among the lazy rows and among the last ones: each row is laid
+    /// out anew, in half the height or twice it. What stood under the head stands there again (item 4476).
     func testWhatIsReadStaysAsThePhoneIsTurned() throws {
-        for above in [9_000.0, 900] {
+        for (lines, above): ([Int], Int) in [([1, 9, 2, 24], 9_000), ([1, 9, 2, 24], 900), ([1, 160, 2, 240], 30_000)] {
             let seen: TwoStacks.Seen = TwoStacks.Seen()
-            let (window, scroll) = try atItsEnd(TwoStacks(place: TranscriptPlace(), neverLazy: 200, seen: seen))
+            let (window, scroll) = try atItsEnd(TwoStacks(place: TranscriptPlace(), neverLazy: 200, seen: seen, lines: lines))
             defer { window.isHidden = true }
-            for _ in 0..<Int(above / 300) {
+            for _ in 0..<(above / 300) {
                 scroll.contentOffset.y -= 300
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             }
-            /// The row under the head, and how far down it the page stands.
-            func read() throws -> (row: Int, part: CGFloat) {
-                let top: CGFloat = scroll.adjustedContentInset.top
-                let (row, frame) = try XCTUnwrap(seen.rows.filter { $0.value.maxY > top + 1 }.min { $0.value.minY < $1.value.minY })
-                return (row, max(0, top - frame.minY) / frame.height)
-            }
-            let (row, part) = try read()
+            /// How far down a row the page stands under the head.
+            func part(of row: CGRect) -> CGFloat { (scroll.adjustedContentInset.top - row.minY) / row.height }
+            let (read, row) = try XCTUnwrap(seen.rows.filter { part(of: $0.value) >= 0 }.max { $0.key < $1.key })
             for size in [CGSize(width: 860, height: 400), CGSize(width: 400, height: 860)] {
+                // A row that is let go tells no new place: only what is laid out after the turn counts.
+                seen.rows = [:]
                 window.frame.size = size
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
-                let now = try read()
-                XCTAssertEqual(now.row, row, "\(above) pt above the end, \(size.width) wide")
-                XCTAssertEqual(now.part, part, accuracy: 0.05, "\(above) pt above the end, \(size.width) wide")
+                XCTAssertEqual(seen.rows[read].map(part) ?? -1, part(of: row), accuracy: 0.05, "row \(read), \(above) pt above the end, \(size.width) wide")
             }
         }
     }
