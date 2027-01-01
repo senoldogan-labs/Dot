@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 
 @testable import DotNext
@@ -46,5 +47,20 @@ final class SpokenVoiceTests: XCTestCase {
         XCTAssertEqual(spokenVoice(voices, language: "tr-TR", chosen: "tr.gone")?.id, "tr.enhanced", "a missing voice: the best one")
         XCTAssertEqual(spokenVoice(voices, language: "en-US", chosen: "tr.basic")?.id, "en.premium", "a choice of another language")
         XCTAssertEqual(phoneVoices(voices, language: "tr").map(\.id), ["tr.enhanced", "tr.basic"])
+    }
+
+    /// Item 4477: a chat's first message made the whole loudspeaker, for a voice that nobody had asked for, and waited for it for up to 0.25 s.
+    @MainActor
+    func testTheLoudspeakerIsMadeWithTheFirstWordsOfAnOwnVoiceAndNotBefore() throws {
+        guard (try? AVAudioSession.sharedInstance().setActive(true)) != nil else { throw XCTSkip("no sound on this machine") }
+        let reader: ReadAloud = .shared
+        reader.stop()
+        XCTAssertNil(reader.mouth, "nobody has asked for a voice of Dot's yet")
+        reader.sample("Bir, iki.", voice: OwnVoice.ela.id)
+        let made: OwnMouth = try XCTUnwrap(reader.mouth)
+        reader.stop()
+        reader.sample("Üç.", voice: OwnVoice.ela.id)
+        XCTAssertTrue(reader.mouth === made, "the next words come out of the same one")
+        reader.stop()
     }
 }
