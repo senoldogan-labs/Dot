@@ -257,7 +257,7 @@ and is rewritten when the connection is back ("The connection to openrouter.ai i
 A local server that is not running (Ollama on `localhost:11434`) is waited for the same way. OpenCode's agent, a server
 of Dot's own, is not checked. A stop ends the wait at once. A model still out of reach when the wait is over fails the run,
 and the result names the wait and the error. A refused request ends the run at once; spent credits (OpenRouter's,
-Anthropic's prepaid balance, OpenCode's `CreditsError`) move it to a standby model or end it at once; a key or access
+Anthropic's and Google's prepaid balance, OpenCode's `CreditsError`) move it to a standby model or end it at once; a key or access
 error, a model the plan does not include or a missing key ends it at once.
 
 When a limit moves a run to a standby, the named model takes that step. If it cannot answer, Dot uses the next
