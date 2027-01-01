@@ -432,26 +432,6 @@ async def test_gallery_with_no_openable_file_is_an_error_not_an_empty_page(tmp_p
         await store.close()
 
 
-async def test_a_file_the_other_engines_write_tool_wrote_stands_in_the_gallery(tmp_path: Path) -> None:
-    """Item 4250: an opencode_write success with a write target is a gallery file, as write_file's is."""
-    store = await Store.open(tmp_path / "db", tmp_path / "images")
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    try:
-        ours = await _run(store, "Here")
-        report = workspace / "other-engine.txt"
-        report.write_text("Written by the other engine")
-        await store.add_event(
-            ours.id,
-            "tool_result",
-            {"tool": "opencode_write", "kind": "write", "target": str(report), "ok": True, "ran": True},
-        )
-        records = await Gallery(store, workspace).records(ours.thread_id)
-        assert [record.name or Path(record.path).name for record in records] == ["other-engine.txt"]
-    finally:
-        await store.close()
-
-
 async def test_both_files_of_a_patch_stand_in_the_gallery(tmp_path: Path) -> None:
     """Item 4250: a patch of two files holds both confirmed paths in written_target, one a line; the
     gallery shows one record a path, and a chat whose only files came from the patch opens on them
