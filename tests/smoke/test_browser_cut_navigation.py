@@ -5,14 +5,15 @@ server: Chrome cancels that navigation (``net::ERR_ABORTED``) and the tab ends o
 used to fail with the tab already on the real page, unread.
 """
 
+import asyncio
 import threading
-import time
 from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from playwright.async_api import Page
 
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import PageView
@@ -23,9 +24,18 @@ pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
 SERVER: ServerConfig = load_default_config().server
 
-# The page sends the tab on after this long: while the slow page below is still being waited for.
-_SEND_ON_MS: int = 900
-_SLOW_S: float = 1.4
+# The slow page was asked for. Its first answer is held then until the test is over, and the page the tab stands on is
+# told to send the tab on meanwhile: by a timer of its own it did so before it was read, on a runner that stalled.
+_ASKED: threading.Event = threading.Event()
+_OVER: threading.Event = threading.Event()
+
+
+def _sends_on(address: str) -> str:
+    """A page that sends its tab to ``address`` once another page of the site says so."""
+    return (
+        "<html><body>start<script>new BroadcastChannel('send-on').onmessage = "
+        f"() => {{ location.href = '{address}' }}</script></body></html>"
+    )
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -33,13 +43,14 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path: str = self.path.split("?", 1)[0]
-        if path == "/slow":
-            time.sleep(_SLOW_S)
+        if path == "/slow" and not _ASKED.is_set():
+            _ASKED.set()
+            _OVER.wait(20)
+            self.close_connection = True
+            return  # the navigation that asked was cut meanwhile
         pages: dict[str, str] = {
-            "/start": f"<html><body>start<script>setTimeout(() => location.href = '/final', {_SEND_ON_MS})</script>"
-            "</body></html>",
-            "/start-blocked": "<html><body>start<script>setTimeout(() => location.href = "
-            f"'http://localhost:{self.port}/final', {_SEND_ON_MS})</script></body></html>",
+            "/start": _sends_on("/final"),
+            "/start-blocked": _sends_on(f"http://localhost:{self.port}/final"),
             "/slow": "<html><body>slow page</body></html>",
             "/final": "<html><head><title>Final</title></head><body><h1>Final page</h1></body></html>",
             "/plain": "<html><head><title>Plain</title></head><body><h1>Plain page</h1></body></html>",
@@ -91,12 +102,27 @@ async def browser(
     await session.aclose()
 
 
+async def _open_slow_and_send_on(browser: BrowserSession, thread: str, site: str, start: str) -> PageView:
+    """What an open of the slow page gives, while the page the tab stands on, ``start``, sends the tab elsewhere."""
+    await browser.open_url(thread, f"{site}{start}", True)
+    await browser.open_url("teller", f"{site}/plain", True)
+    _ASKED.clear()
+    _OVER.clear()
+    try:
+        opening: asyncio.Task[PageView] = asyncio.create_task(browser.open_url(thread, f"{site}/slow", True))
+        assert await asyncio.to_thread(_ASKED.wait, 30), "the slow page was never asked for"
+        # From another tab: a page with a navigation under way answers no question of the test's.
+        teller: Page = browser._threads["teller"].tabs[0].page
+        await teller.evaluate("new BroadcastChannel('send-on').postMessage('now')")
+        return await opening
+    finally:
+        _OVER.set()
+
+
 async def test_a_navigation_cut_off_by_a_redirect_reads_the_page_the_tab_is_on(
     browser: BrowserSession, site: str
 ) -> None:
-    await browser.open_url("cut", f"{site}/start", True)
-
-    view: PageView = await browser.open_url("cut", f"{site}/slow", True)
+    view: PageView = await _open_slow_and_send_on(browser, "cut", site, "/start")
 
     assert view.url == f"{site}/final", view.url
     assert "Final page" in view.body
@@ -118,9 +144,7 @@ async def test_a_cut_navigation_whose_redirect_the_rules_refused_is_tried_once_m
 ) -> None:
     """The page's script sends the tab to a blocked host: Chrome's guard refuses that request, the navigation Dot began
     is cut and the tab stands on no page, so it is made once more, and the tab ends on the page asked for."""
-    await browser.open_url("blocked", f"{site}/start-blocked", True)
-
-    view: PageView = await browser.open_url("blocked", f"{site}/slow", True)
+    view: PageView = await _open_slow_and_send_on(browser, "blocked", site, "/start-blocked")
 
     assert view.url == f"{site}/slow", view.url
     assert "slow page" in view.body
