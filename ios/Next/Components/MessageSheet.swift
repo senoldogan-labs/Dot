@@ -27,10 +27,8 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     override init() {
         super.init()
         synthesizer.delegate = self
-        // A chat's first message makes this. The first audio engine of a launch takes the system 0.13 to 0.25 s, whoever asks for it, and
-        // the next ones a millisecond: that part is paid here, away from the main thread, so that no tap on Dictate, Talk or Read aloud
-        // waits for it either (item 4477).
-        Task.detached(priority: .utility) { _ = AVAudioEngine().mainMixerNode }
+        // A chat's first message makes this, so no audio engine is made here, on any thread: where iOS's audio server does not answer, the
+        // system ends the app after some seconds (item 4488).
     }
 
     /// Reads `text`, or stops it when it is being read; `failed` is told in the owner's words why nothing is heard.
