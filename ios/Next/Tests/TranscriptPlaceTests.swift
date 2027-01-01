@@ -91,7 +91,7 @@ final class TranscriptPlaceTests: XCTestCase {
     /// The phone is turned on its side and back while one reads above the end, among the lazy rows and among the last ones: each row is laid
     /// out anew, in half the height or twice it. What stood under the head stands there again (item 4476).
     func testWhatIsReadStaysAsThePhoneIsTurned() throws {
-        for (lines, above): ([Int], Int) in [([1, 9, 2, 24], 9_000), ([1, 9, 2, 24], 900), ([1, 160, 2, 240], 30_000)] {
+        for (lines, above): ([Int], Int) in [([1, 9, 2, 24], 9_000), ([1, 9, 2, 24], 900), ([1, 9, 2, 24], 300), ([1, 160, 2, 240], 30_000)] {
             let seen: TwoStacks.Seen = TwoStacks.Seen()
             let (window, scroll) = try atItsEnd(TwoStacks(place: TranscriptPlace(), neverLazy: 200, seen: seen, lines: lines))
             defer { window.isHidden = true }
