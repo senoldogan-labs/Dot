@@ -29,12 +29,14 @@ from dotagent.previews.paths import (
     HEAD_BYTES,
     ShownKind,
     command_paths,
+    files_found,
     image_type,
     in_folders,
     located_file,
     opens_on_mac,
     playable_type,
     shown_kind,
+    whole_path,
 )
 from dotagent.previews.pdfpages import page_png
 from dotagent.previews.printed import OfficePrinter
@@ -186,7 +188,7 @@ def _chat_paths(calls: Sequence[FileCall], workspace: Path) -> ChatPaths:
     those they only named (a ``cd``'s, but an ``ls``'s and a ``grep``'s too): a file made where a command ran is never
     taken for one of its name in a folder a command only looked at. Pure but for following the links of the first."""
     named: list[str] = []
-    ran_in: list[str] = []
+    ran_in: dict[str | None, None] = {}
     looked_at: list[str] = []
     for call in calls:
         if call.tool not in _COMMAND_TOOLS:
@@ -196,12 +198,14 @@ def _chat_paths(calls: Sequence[FileCall], workspace: Path) -> ChatPaths:
         words: tuple[str, ...] = command_paths(call.target)
         named.extend(words)
         looked_at.extend(words)
-        ran_in.append(str(workspace if call.cwd is None else expand_path(call.cwd, workspace)))
-    return ChatPaths(named=tuple(dict.fromkeys(named)), folders=tuple(dict.fromkeys((*ran_in, *looked_at))))
+        ran_in[call.cwd] = None
+    cwds: list[str] = [str(workspace if cwd is None else expand_path(cwd, workspace)) for cwd in ran_in]
+    return ChatPaths(named=tuple(dict.fromkeys(named)), folders=tuple(dict.fromkeys((*cwds, *looked_at))))
 
 
-async def _read_chat(store: Store | None, workspace: Path, thread: str | None) -> ChatPaths:
-    if store is None or thread is None:
+async def _read_chat(store: Store | None, workspace: Path, thread: str | None, raws: Sequence[str]) -> ChatPaths:
+    """What the chat ``thread`` says of where ``raws`` are: nothing when each of them says so itself."""
+    if store is None or thread is None or all(whole_path(raw) for raw in raws):
         return _NO_CHAT
     calls: list[FileCall] = await store.thread_file_targets(thread)
     return await asyncio.to_thread(_chat_paths, calls, workspace)
@@ -215,24 +219,16 @@ def _located_in(chat: ChatPaths, home: Path, workspace: Path, raw: str) -> Path:
 
 async def _located_named(store: Store | None, home: Path, workspace: Path, thread: str | None, raw: str) -> Path:
     """``raw`` located with the ``thread`` it was named in (``_located_in``); attachments pass no thread."""
-    absolute: bool = raw.startswith("~/") or Path(raw).is_absolute()
-    chat: ChatPaths = _NO_CHAT if absolute else await _read_chat(store, workspace, thread)
+    chat: ChatPaths = await _read_chat(store, workspace, thread, (raw,))
     return await asyncio.to_thread(_located_in, chat, home, workspace, raw)
 
 
-def _found(chat: ChatPaths, home: Path, workspace: Path, raw: str) -> bool:
-    try:
-        _located_in(chat, home, workspace, raw)
-    except (NotFoundError, InvalidValueError):
-        return False
-    return True
-
-
 async def _openable(store: Store, home: Path, workspace: Path, request: OpenableRequest) -> OpenableView:
-    """Which of the asked paths the preview would find. The chat is read once for all of them."""
-    chat: ChatPaths = await _read_chat(store, workspace, request.thread)
+    """Which of the asked paths the preview would find. The chat is read once for all of them, and so is the
+    workspace."""
+    chat: ChatPaths = await _read_chat(store, workspace, request.thread, request.paths)
     return OpenableView(
-        openable=await asyncio.to_thread(lambda: [_found(chat, home, workspace, path) for path in request.paths])
+        openable=await asyncio.to_thread(files_found, request.paths, home, workspace, chat.named, chat.folders)
     )
 
 

@@ -21,9 +21,10 @@ Only documents open in their application (``OPENED_SUFFIXES``): a script, a page
 """
 
 import os
-import shlex
+import re
 from collections import deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
+from functools import cache
 from pathlib import Path
 from typing import Literal
 
@@ -119,10 +120,21 @@ _LIBRARY: str = "library"
 # The ways a command writes the home folder before a path, read as ``~/``.
 _HOME_VARIABLE: tuple[str, ...] = ("$HOME/", "${HOME}/")
 _CLOUD_FOLDERS: frozenset[str] = frozenset({"cloudstorage", "mobile documents"})
+# What ``shlex.split`` reads in a command beside plain characters: a quotation, and a character after a ``\``. These
+# patterns give back nothing they took, so a line made to be slow is read once too.
+_QUOTATION: str = r"""'[^']*+'|"(?:[^"\\]++|\\.)*+"|\\."""
+_QUOTED: re.Pattern[str] = re.compile(_QUOTATION, re.DOTALL)
+_WORD: re.Pattern[str] = re.compile(rf"""(?:[^ \t\r\n'"\\]++|{_QUOTATION})++""", re.DOTALL)
+# A command with no quotation left open and no ``\`` at its end.
+_CLOSED: re.Pattern[str] = re.compile(rf"""(?:[^'"\\]++|{_QUOTATION})*+""", re.DOTALL)
+# What a ``\`` escapes in double quotes; before another character there it stands for itself.
+_ESCAPED: re.Pattern[str] = re.compile(r"""\\(["\\])""")
 
 
 log = get_logger(__name__)
 
+# The files of the workspace that have a case-folded name.
+type FilesNamed = Callable[[str], Sequence[Path]]
 # The entries the search of the workspace for a file named by the end of its path looks at at most, so that a name in
 # a big workspace (a project and its packages) is found in a moment or not at all.
 _SEARCHED_ENTRIES: int = 20_000
@@ -133,11 +145,19 @@ _SKIPPED_FOLDERS: frozenset[str] = frozenset(
 )
 
 
-def _named(raw: str, home: Path, workspace: Path) -> Path:
-    if raw.startswith("~/"):
-        return home / raw.removeprefix("~/")
-    path: Path = Path(raw)
-    return path if path.is_absolute() else _in_workspace(raw, workspace)
+def whole_path(raw: str) -> bool:
+    """Whether ``raw`` is absolute or under ``~/``: it says by itself where its file is."""
+    return raw.startswith(("/", "~/"))
+
+
+def _absolute(whole: str, home: Path) -> str:
+    """``whole`` (absolute or under ``~/``) with ``~/`` read as ``home``."""
+    return str(home / whole.removeprefix("~/")) if whole.startswith("~/") else whole
+
+
+def _named(raw: str, home: Path, workspace: Path, files: FilesNamed) -> Path:
+    path: Path = Path(_absolute(raw, home))
+    return path if path.is_absolute() else _in_workspace(raw, workspace, files)
 
 
 def _workspace_parts(raw: str) -> tuple[str, ...]:
@@ -159,14 +179,6 @@ def _ends_with_parts(path: Path, wanted: tuple[str, ...]) -> bool:
     return tuple(part.casefold() for part in path.parts[-len(wanted) :]) == wanted
 
 
-def _matched_file(name: str, path: str, wanted: tuple[str, ...]) -> Path | None:
-    """``Path(path)`` when ``name`` and ``path`` end with the case-folded ``wanted`` parts, else ``None``."""
-    if name.casefold() != wanted[-1]:
-        return None
-    candidate: Path = Path(path)
-    return candidate if _ends_with_parts(candidate, wanted) else None
-
-
 def _folder_entries(folder: Path) -> list[os.DirEntry[str]]:
     """The entries of ``folder``, or none when the disk will not read it."""
     try:
@@ -176,8 +188,8 @@ def _folder_entries(folder: Path) -> list[os.DirEntry[str]]:
         return []
 
 
-def _matching_entries(entries: Sequence[os.DirEntry[str]], wanted: tuple[str, ...]) -> tuple[list[Path], list[Path]]:
-    """The subfolders to walk next and the non-link files ending with ``wanted`` among ``entries``."""
+def _matching_entries(entries: Sequence[os.DirEntry[str]], names: Collection[str]) -> tuple[list[Path], list[Path]]:
+    """The subfolders to walk next and the non-link files with one of the case-folded ``names`` among ``entries``."""
     folders: list[Path] = []
     matches: list[Path] = []
     for entry in entries:
@@ -187,29 +199,41 @@ def _matching_entries(entries: Sequence[os.DirEntry[str]], wanted: tuple[str, ..
         if entry.is_dir():
             if _searched_folder(entry.name):
                 folders.append(Path(entry.path))
-        elif (candidate := _matched_file(entry.name, entry.path, wanted)) is not None:
-            matches.append(candidate)
+        elif entry.name.casefold() in names:
+            matches.append(Path(entry.path))
     return folders, matches
 
 
-def _search_workspace(raw: str, workspace: Path, wanted: tuple[str, ...]) -> list[Path]:
-    """Every non-link file under ``workspace`` whose path ends with ``wanted``, walked folder by folder from the top up
-    to ``_SEARCHED_ENTRIES`` entries."""
-    found: list[Path] = []
+def _search_workspace(names: Collection[str], workspace: Path) -> dict[str, list[Path]]:
+    """Every non-link file under ``workspace`` with one of the case-folded ``names``, by its name: one walk for them
+    all, folder by folder from the top up to ``_SEARCHED_ENTRIES`` entries."""
+    found: dict[str, list[Path]] = {name: [] for name in names}
     seen: int = 0
     waiting: deque[Path] = deque([workspace])
     while waiting and seen <= _SEARCHED_ENTRIES:
         entries: list[os.DirEntry[str]] = _folder_entries(waiting.popleft())
         seen += len(entries)
-        folders, matches = _matching_entries(entries, wanted)
+        folders, matches = _matching_entries(entries, names)
         waiting.extend(folders)
-        found.extend(matches)
+        for match in matches:
+            found[match.name.casefold()].append(match)
     if waiting:
-        log.warning("workspace_search_cut", path=raw, searched=seen, found=len(found))
+        log.warning("workspace_search_cut", names=sorted(names), searched=seen, found=sum(map(len, found.values())))
     return found
 
 
-def _in_workspace(raw: str, workspace: Path) -> Path:
+def _files_named(names: Collection[str], workspace: Path) -> FilesNamed:
+    """The files of ``workspace`` with one of the case-folded ``names``, by that name, from one walk for them all, made
+    when the first is asked for."""
+
+    @cache
+    def walked() -> dict[str, list[Path]]:
+        return _search_workspace(names, workspace)
+
+    return lambda name: walked()[name]
+
+
+def _in_workspace(raw: str, workspace: Path, files: FilesNamed) -> Path:
     """The file of the workspace the relative path ``raw`` names (module docstring): ``workspace / raw`` when it is a
     file, else the newest file (no link) whose path ends with ``raw``'s parts, its case aside. The search goes folder
     by folder from the top (item 1088: a walk that went down into a project's packages first spent the
@@ -220,7 +244,7 @@ def _in_workspace(raw: str, workspace: Path) -> Path:
     direct: Path = workspace / raw
     if direct.is_file():
         return direct
-    found: list[Path] = _search_workspace(raw, workspace, wanted)
+    found: list[Path] = [file for file in files(wanted[-1]) if _ends_with_parts(file, wanted)]
     if not found:
         raise NotFoundError("there is no such file in the workspace", {"path": raw, "workspace": str(workspace)})
     return max(found, key=lambda candidate: candidate.stat().st_mtime_ns)
@@ -250,16 +274,29 @@ def _from_home(word: str) -> str:
     return next((f"~/{word.removeprefix(name)}" for name in _HOME_VARIABLE if word.startswith(name)), word)
 
 
+def _spelled(quoted: re.Match[str]) -> str:
+    """What a quotation or an escaped character stands for."""
+    text: str = quoted[0]
+    if text.startswith("\\"):
+        return text[1]
+    return text[1:-1] if text.startswith("'") else _ESCAPED.sub(r"\1", text[1:-1])
+
+
+def path_words(command: str) -> list[str]:
+    """The words of ``command`` that hold a ``/``, as ``shlex.split`` gives them; where it refuses a command (one with a
+    quotation left open), what stands between the blanks. Not by ``shlex``, which takes each character by itself: a
+    quarter of a second for the commands of a busy chat (item 4471). Pure."""
+    if _CLOSED.fullmatch(command) is None:
+        return [word for word in command.split() if "/" in word]
+    return [_QUOTED.sub(_spelled, word) for word in _WORD.findall(command) if "/" in word]
+
+
 def command_paths(command: str) -> tuple[str, ...]:
     """The absolute and ``~/`` paths a shell command names, as its words give them (a redirect's ``>`` or an
     assignment's ``name=`` before one aside, ``$HOME/`` read as ``~/``): where a run's shell wrote or read, for item
     3307's matching. A redacted word (``***``) names nothing. Pure."""
-    try:
-        words: list[str] = shlex.split(command)
-    except ValueError:
-        words = command.split()
     found: list[str] = []
-    for word in words:
+    for word in path_words(command):
         cleaned: str = _from_home(word.lstrip("><|&;()"))
         name, sign, value = cleaned.partition("=")
         value = _from_home(value)
@@ -277,7 +314,19 @@ def in_folders(raw: str, folders: Sequence[str]) -> tuple[str, ...]:
     return tuple(f"{folder.rstrip('/')}/{raw}" for folder in folders)
 
 
-def _from_named(raw: str, home: Path, workspace: Path, named: Iterable[str]) -> Path | InvalidValueError | None:
+def _gone(path: str) -> bool:
+    """Whether the kernel says at once that nothing is at ``path``. ``Path.resolve`` finds the same with a call for each
+    folder on the way. Whatever else it says (a folder Dot may not look into) is left to that to judge."""
+    try:
+        os.stat(path)
+    except OSError as error:
+        return isinstance(error, FileNotFoundError | NotADirectoryError)
+    return False
+
+
+def _from_named(
+    raw: str, home: Path, workspace: Path, named: Iterable[str], files: FilesNamed
+) -> Path | InvalidValueError | None:
     """The newest of ``named`` (the paths a chat's runs wrote or read, newest first) whose path ends with the
     relative ``raw``'s parts, its case aside, when the panel shows it; the refusal when the newest match is in a
     place it does not show; ``None`` when none matches or every match is gone."""
@@ -291,11 +340,14 @@ def _from_named(raw: str, home: Path, workspace: Path, named: Iterable[str]) -> 
         # The last part alone first: a long chat names thousands of paths, and the phone asks for many names at once.
         if candidate.rstrip("/").rpartition("/")[2].casefold() != wanted[-1]:
             continue
+        # Most folders a command named hold no such file.
+        if whole_path(candidate) and _gone(_absolute(candidate.rstrip("/"), home)):
+            continue
         parts: tuple[str, ...] = Path(candidate.removeprefix("~/")).parts
         if tuple(part.casefold() for part in parts[-len(wanted) :]) != wanted:
             continue
         try:
-            return located_file(candidate, home, workspace)
+            return _located(candidate, home, workspace, files)
         except NotFoundError:
             continue
         except InvalidValueError as error:
@@ -309,22 +361,45 @@ def located_file(raw: str, home: Path, workspace: Path, named: Iterable[str] = (
     3307, module docstring), then the workspace as before; a match in a place the panel does not show is refused
     with its reason when the workspace holds no file of that name either. ``NotFoundError`` when there is no such
     file; ``InvalidValueError`` when it is no file, is elsewhere (and where), or its path cannot be followed."""
-    if not raw.startswith("~/") and not Path(raw).is_absolute():
-        matched: Path | InvalidValueError | None = _from_named(raw, home, workspace, named)
-        if isinstance(matched, Path):
-            return matched
+    return _located_file(raw, home, workspace, named, _files_named((Path(raw).name.casefold(),), workspace))
+
+
+def files_found(
+    raws: Sequence[str], home: Path, workspace: Path, named: Sequence[str], folders: Sequence[str]
+) -> list[bool]:
+    """For each of ``raws``, whether ``located_file`` finds it by the paths ``named`` and by those it would have in
+    ``folders`` (``in_folders``). What serves them all is read once (item 4471): which of ``folders`` are there, and the
+    workspace."""
+    there: list[str] = [folder for folder in folders if not _gone(f"{_absolute(folder, home)}/.")]
+    files: FilesNamed = _files_named({Path(raw).name.casefold() for raw in raws}, workspace)
+
+    def found(raw: str) -> bool:
         try:
-            return _located(raw, home, workspace)
-        except NotFoundError:
-            if matched is not None:
-                raise matched from None
-            raise
-    return _located(raw, home, workspace)
+            _located_file(raw, home, workspace, (*named, *in_folders(raw, there)), files)
+        except (NotFoundError, InvalidValueError):
+            return False
+        return True
+
+    return [found(raw) for raw in raws]
 
 
-def _located(raw: str, home: Path, workspace: Path) -> Path:
+def _located_file(raw: str, home: Path, workspace: Path, named: Iterable[str], files: FilesNamed) -> Path:
+    if whole_path(raw):
+        return _located(raw, home, workspace, files)
+    matched: Path | InvalidValueError | None = _from_named(raw, home, workspace, named, files)
+    if isinstance(matched, Path):
+        return matched
     try:
-        path: Path = _named(raw, home, workspace).resolve(strict=True)
+        return _located(raw, home, workspace, files)
+    except NotFoundError:
+        if matched is not None:
+            raise matched from None
+        raise
+
+
+def _located(raw: str, home: Path, workspace: Path, files: FilesNamed) -> Path:
+    try:
+        path: Path = _named(raw, home, workspace, files).resolve(strict=True)
     except (FileNotFoundError, NotADirectoryError) as error:
         # A file where the path needs a folder names no file either.
         raise NotFoundError("there is no such file", {"path": raw}) from error

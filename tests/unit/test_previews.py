@@ -378,8 +378,6 @@ def test_workspace_path_helpers_refuse_empty_and_climbing_paths_and_match_search
     folders: tuple[str, ...] = ("site", "Pods2", ".git", ".cache", *paths._SKIPPED_FOLDERS)
     assert [name for name in folders if paths._searched_folder(name)] == ["site", "Pods2"]
     wanted: tuple[str, ...] = ("site", "readme.md")
-    assert paths._matched_file("README.md", "/work/site/README.md", wanted) == Path("/work/site/README.md")
-    assert paths._matched_file("other.md", "/work/site/other.md", wanted) is None
-    assert paths._matched_file("README.md", "/work/other/README.md", wanted) is None
-    assert paths._matched_file("README.md", "README.md", wanted) is None
-    assert not paths._ends_with_parts(Path("README.md"), wanted)
+    assert paths._ends_with_parts(Path("/work/site/README.md"), wanted)
+    for other in ("/work/site/other.md", "/work/other/README.md", "README.md"):
+        assert not paths._ends_with_parts(Path(other), wanted), other
