@@ -7,8 +7,9 @@ The phone sends them with its own key; the daemon keeps the newest of each phone
 summary of the last days, which the app shows in Settings › Maintenance. Nothing leaves the Mac: no third party hears
 any of it.
 
-Only numbers are kept: no chat's words, no path, no stack trace of a crash (the app sends a report's count, not its
-contents)."""
+Only numbers are kept: no chat's words and no path. Of a crash the app sends the count alone; of a hang of a second or
+more also how long it was and where in the code the app stood (item 4486), how far into which binary, which only that
+build's own symbols turn into names."""
 
 import math
 import statistics
@@ -34,12 +35,23 @@ SUMMARY_DAYS: int = 7
 MOST_PER_REQUEST: int = 50
 # The most messages' times one report carries, the newest: single values, so that a percentile over days can be taken.
 MOST_TIMES: int = 100
+# The most calls a hang is told by: the app's own on the way to where it stood, and the last ones of the system's.
+MOST_PLACES: int = 60
 
 # A time the owner waited, in milliseconds.
 _Ms = Annotated[StrictInt, Field(ge=0)]
 
 _DAY_S: float = 24 * 3600
 _MB: float = 1024 * 1024
+
+
+class PhoneHangPlace(FrozenModel):
+    """A call the app was in as it hung (item 4486): how far into the code of ``binary``, and how many of the hang's
+    samples found it there."""
+
+    binary: str = Field(max_length=80)
+    at: StrictInt = Field(ge=0)
+    samples: StrictInt = Field(ge=0)
 
 
 class PhoneReport(FrozenModel):
@@ -87,6 +99,10 @@ class PhoneReport(FrozenModel):
     launch_chat_ms: _Ms | None = None
     launch_list_ms: _Ms | None = None
     launch_prepared: StrictBool | None = None
+    # A hang of a second or more (item 4486), from MetricKit: how long it was, and where most of its samples found the
+    # app, the outermost call first.
+    hang_ms: _Ms | None = None
+    hang_places: list[PhoneHangPlace] | None = Field(default=None, max_length=MOST_PLACES)
 
 
 class PhoneReports(FrozenModel):

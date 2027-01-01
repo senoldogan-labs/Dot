@@ -1,5 +1,33 @@
 {
   "$defs": {
+    "PhoneHangPlace": {
+      "additionalProperties": false,
+      "description": "A call the app was in as it hung (item 4486): how far into the code of ``binary``, and how many of the hang's\nsamples found it there.",
+      "properties": {
+        "at": {
+          "minimum": 0,
+          "title": "At",
+          "type": "integer"
+        },
+        "binary": {
+          "maxLength": 80,
+          "title": "Binary",
+          "type": "string"
+        },
+        "samples": {
+          "minimum": 0,
+          "title": "Samples",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "binary",
+        "at",
+        "samples"
+      ],
+      "title": "PhoneHangPlace",
+      "type": "object"
+    },
     "PhoneReport": {
       "additionalProperties": false,
       "description": "One report of the phone's: ``metrickit`` (a day of iOS's measures, with the diagnostics' counts) or ``app`` (one\ntime the app was open, its own counters). A measure a report does not carry is ``None``.",
@@ -195,6 +223,35 @@
           ],
           "default": null,
           "title": "Gpu S"
+        },
+        "hang_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hang Ms"
+        },
+        "hang_places": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/PhoneHangPlace"
+              },
+              "maxItems": 60,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hang Places"
         },
         "hang_reports": {
           "anyOf": [

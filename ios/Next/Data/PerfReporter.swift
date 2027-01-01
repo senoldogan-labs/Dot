@@ -169,7 +169,7 @@ final class PerfReporter: NSObject, MXMetricManagerSubscriber {
     }
 
     nonisolated func didReceive(_ payloads: [MXDiagnosticPayload]) {
-        let reports: [PhoneReport] = payloads.map(diagnosticReport)
+        let reports: [PhoneReport] = payloads.flatMap { [diagnosticReport($0)] + hangReports($0) }
         Task { [shelf] in await shelf.add(reports) }
     }
 }
@@ -305,6 +305,19 @@ private func metricReport(_ payload: MXMetricPayload) -> PhoneReport {
     }
     report.scrollHitchMsPerS = payload.animationMetrics?.scrollHitchTimeRatio.value
     return report
+}
+
+/// Each hang of a delivery as a report of its own (item 4486): how long it was and where in the code it stood, as numbers that
+/// only the build's own symbols turn into names.
+private func hangReports(_ payload: MXDiagnosticPayload) -> [PhoneReport] {
+    (payload.hangDiagnostics ?? []).prefix(10).map { hang in
+        var report: PhoneReport = PhoneReport(
+            source: .metrickit, beginsAt: payload.timeStampBegin.timeIntervalSince1970, endsAt: payload.timeStampEnd.timeIntervalSince1970,
+            appVersion: hang.metaData.applicationBuildVersion, osVersion: hang.metaData.osVersion)
+        report.hangMs = Int(hang.hangDuration.converted(to: .milliseconds).value)
+        report.hangPlaces = hangPlaces(in: hang.callStackTree.jsonRepresentation(), app: ProcessInfo.processInfo.processName)
+        return report
+    }
 }
 
 /// A delivery of MetricKit's diagnostics as a report: how many of each, never their contents.
