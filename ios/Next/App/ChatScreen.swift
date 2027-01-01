@@ -29,10 +29,12 @@ extension ScrollGeometry {
     var distanceFromEnd: Double { Double(contentSize.height + contentInsets.bottom - visibleRect.maxY) }
 }
 
-/// What the transcript's scroll says to the follow (item 2110): whether it is at its end, and where it stands, in whole points.
+/// What the transcript's scroll says to the follow (item 2110): whether it is at its end, where it stands, and how wide it is laid
+/// out, in whole points.
 struct ScrollFacts: Equatable {
     let atEnd: Bool
     let offset: Int
+    let width: Int
 }
 
 /// The hold on a chat's end while its rows settle late (the owner's report of 2026-12-07, item 2748's second cause): the
@@ -1076,7 +1078,7 @@ struct ChatScreen: View {
             // The real end of the transcript, shared by opening, following and composer growth (`EndHoldFollow`).
             .background(alignment: .bottom) { Color.clear.frame(height: 1).id(EndHoldFollow.endID) }
             // What is read stays in its place as rows above it are measured, change or join (item 4469).
-            .background { HoldsTranscriptPlace(place: place, endIsHeld: { pinned && !ownerScrolls }) }
+            .background { HoldsTranscriptPlace(place: place, endIsHeld: { pinned && !ownerScrolls }, seek: { scroll.to(id: $0, anchor: .top) }) }
             .coordinateSpace(.named(TranscriptPlace.space))
             .onChange(of: ids.first) { before, _ in place.first(was: before, of: ids) }
         }
@@ -1149,10 +1151,13 @@ struct ChatScreen: View {
         .onScrollGeometryChange(for: ScrollFacts.self) { geometry in
             ScrollFacts(
                 atEnd: isAtEnd(distanceFromEnd: geometry.distanceFromEnd),
-                offset: Int(geometry.contentOffset.y.rounded()))
+                offset: Int(geometry.contentOffset.y.rounded()), width: Int(geometry.contentSize.width.rounded()))
         } action: { before, now in
             atEnd = now.atEnd
-            follow(moved: now.offset - before.offset - place.takeMoved())
+            let moved: Int = now.offset - before.offset - place.takeMoved()
+            // As the phone is turned the rows get shorter and bring the end up to what is read: no return to it (item 4476).
+            if before.width > 0, now.width != before.width { place.turnBegins() }
+            if ownerScrolls || !place.isTurned { follow(moved: moved) }
         }
         .modifier(EndHoldFollow(
             end: ChatEnd(

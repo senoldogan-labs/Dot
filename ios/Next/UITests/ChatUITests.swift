@@ -162,6 +162,40 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(jump.waitForNonExistence(timeout: 5), "scrolled back to the end by hand, the button leaves")
     }
 
+    /// The phone is turned on its side and back while one reads far above a long chat's end (item 4476). Its rows get half as tall, and
+    /// the chat went to its end and stayed there. Each answer of this chat names its own page, and so do the lines of its code.
+    @MainActor
+    func testAChatTurnedOnItsSideAndBackShowsWhatWasRead() throws {
+        expectChatFreezeBelowIOS27()
+        let app: XCUIApplication = XCUIApplication()
+        app.launchArguments = ["-DotNextScene", "n2-long", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        let transcript: XCUIElement = app.scrollViews["chat.transcript"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 20), "the chat's transcript")
+        for _ in 0..<5 { transcript.swipeDown(velocity: .fast) }
+        /// The pages whose words are in sight, from one picture of the tree.
+        func pages() throws -> Set<String> {
+            let tree: any XCUIElementSnapshot = try transcript.snapshot()
+            func words(in part: any XCUIElementSnapshot) -> [String] {
+                let shown: Bool = part.elementType == .staticText && part.frame.maxY > tree.frame.minY + 120 && part.frame.minY < tree.frame.maxY - 120
+                return (shown ? [part.label] : []) + part.children.flatMap(words)
+            }
+            return Set(words(in: tree).flatMap { $0.matches(of: /page\d+/).map { String($0.output) } })
+        }
+        let read: Set<String> = try pages()
+        XCTAssertFalse(read.isEmpty || read.contains("page23"), "far above the end: \(read)")
+        for side in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = side
+            let turned: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    MainActor.assumeIsolated { (transcript.frame.width > transcript.frame.height) == side.isLandscape && (try? pages())?.isDisjoint(with: read) == false }
+                }, object: nil)
+            let seen: XCTWaiter.Result = XCTWaiter.wait(for: [turned], timeout: 10)
+            XCTAssertEqual(seen, .completed, "\(side.isLandscape ? "on its side" : "upright again"): \((try? pages()) ?? []), not \(read)")
+        }
+    }
+
     /// A long chat left scrolled up opens again at its newest message (the owner's report of 2026-12-07, item 2748; item
     /// 2577 had it open on the message that was at the top). The app is sent to the background and launched again into the
     /// same chat: its last row stands over the composer, rows are drawn, and the way down is not offered.
