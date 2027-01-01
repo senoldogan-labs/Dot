@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import JsonValue
+from structlog.testing import capture_logs
 
 from dotagent.agent.prompt import _accounts_section
 from dotagent.agent.verify import OpenAct, _closes
@@ -304,6 +305,18 @@ async def test_no_word_of_a_mail_is_in_an_error_as_dots_own(
     assert failed.value.__suppress_context__
 
 
+async def test_a_search_that_fails_is_told_as_one_and_logged_with_its_place_in_the_script(
+    stands_in: Callable[[_Mail], MacMail],
+) -> None:
+    """Item 4478: the first two searches of the owner's Mail failed, and nothing said at which of its questions."""
+    mail: _Mail = _Mail([])
+    mail.fails = DesktopError("osascript failed", {"stderr": f"1024:1131: execution error: {_PLANTED} (-10000)"})
+    with capture_logs() as logs, pytest.raises(DesktopError, match=r"not be searched: .* \(error -10000\)"):
+        await stands_in(mail).search(MailQuery(), 1, _NOW, attended=False)
+    told: dict[str, object] = {"what": "be searched", "error": -10000, "place": "1024:1131"}
+    assert logs == [{"event": "mac_mail_failed", "log_level": "warning", **told}]
+
+
 def test_a_message_that_is_not_there_is_told_from_a_mail_that_failed() -> None:
     for box in ("inbox", "junk"):
         assert "if theNumber is not in notThere then error theWords number theNumber" in read_script(box)
@@ -459,6 +472,31 @@ def test_every_script_compiles_against_mails_own_dictionary(tmp_path: Path, name
         check=False,
     )
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.macos
+@pytest.mark.parametrize("number", [-10000, -609])
+async def test_a_mail_that_does_not_say_how_busy_it_is_has_been_asked_for_new_mail_all_the_same(number: int) -> None:
+    """Item 4478: Mail's "background activity count" ends in "AppleEvent handler failed", so no search of the Mail app
+    ever came to its messages. The script runs with that answer in Mail's place, and nothing else of Mail's. Any other
+    error, such as a Mail that quit meanwhile, is told."""
+    script: str = FETCH
+    for line, instead in (
+        ("set inUse to count of (accounts whose enabled is true)", "set inUse to 2"),
+        ("check for new mail", "set theMail to true"),
+        (
+            'tell application "Mail" to set busy to background activity count',
+            f'error "Mail got an error." number {number}',
+        ),
+        ('tell application "Mail"', "tell me"),
+    ):
+        assert script.count(line) == 1, line
+        script = script.replace(line, instead)
+    if number == -10000:
+        assert json.loads(await run_osascript("AppleScript", script, ("3",), (), 30.0)) == [2, True]
+    else:
+        with pytest.raises(DesktopError, match=f"error {number}"):
+            await run_osascript("AppleScript", script, ("3",), (), 30.0)
 
 
 @pytest.mark.macos

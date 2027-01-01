@@ -25,8 +25,11 @@ from dotagent.connections.mac import automation_state, start_hidden
 from dotagent.connections.states import AutomationState
 from dotagent.connectors.types import Attachment, MailList, MailMessage, MailSummary
 from dotagent.core.errors import DesktopError, DesktopPermissionError, ScriptTimedOut, ToolInputError
+from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.script import run_osascript, script_error_number
+
+_log = get_logger(__name__)
 
 type Mailbox = Literal["inbox", "junk", "sent", "trash", "drafts", "anywhere"]
 
@@ -54,6 +57,8 @@ _MOST_TERMS: int = 12
 # that was not enough.
 _TRIES: int = 3
 _MOVED: int = 4462
+# What macOS answers for an application that broke on a question: "AppleEvent handler failed".
+_BROKE: int = -10000
 
 _WORDS_FOR_QUERY: str = (
     'words of the sender or the subject ("a phrase" in quotes), from:, subject:, is:unread, after:2026-12-31, before:, '
@@ -90,6 +95,8 @@ _MOMENTS: dict[str, str] = {
 _TERM: re.Pattern[str] = re.compile(r'(?:([A-Za-z_]+):)?(?:"([^"]*)"|([^\s"]+))')
 _SPAN: re.Pattern[str] = re.compile(r"(\d{1,4})([hdwmy])")
 _SPAN_HOURS: dict[str, float] = {"h": 1, "d": 24, "w": 168, "m": 730.5, "y": 8766}
+# The characters of a script osascript stopped at, as its message begins.
+_PLACE: re.Pattern[str] = re.compile(r"(\d+:\d+): ")
 _MESSAGE_ID: re.Pattern[str] = re.compile(r"(inbox|junk|sent|trash|drafts|anywhere):(\d{1,12})")
 
 
@@ -230,6 +237,8 @@ end take
 """
 
 # Arguments: how many seconds Mail may take. Answers with the accounts in use and whether Mail could be asked to fetch.
+# How much Mail is at work on is its "background activity count", a question that breaks inside Mail since about macOS
+# 12 (item 4478): then it has a third of that time, whether it is done sooner or not.
 FETCH: str = (
     _HEAD
     + f"""
@@ -248,11 +257,16 @@ on run argv
   end tell
   if asked then
     delay 2
-    repeat ((item 1 of argv) as integer) times
-      tell application "{MAIL_APP}" to set busy to background activity count
-      if busy is 0 then exit repeat
-      delay 1
-    end repeat
+    try
+      repeat ((item 1 of argv) as integer) times
+        tell application "{MAIL_APP}" to set busy to background activity count
+        if busy is 0 then exit repeat
+        delay 1
+      end repeat
+    on error theWords number theNumber
+      if theNumber is not {_BROKE} then error theWords number theNumber
+      delay ((item 1 of argv) as integer) div 3
+    end try
   end if
   return my asJson({{inUse, asked}})
 end run
@@ -480,7 +494,7 @@ class MacMail:
         for days in _WINDOWS_DAYS:
             oldest: float = furthest if days is None else min(furthest, newest_age + days * 86400.0)
             found, left_out, rows = _answer(
-                _SEARCHED, await self._run(script, (repr(oldest), repr(newest_age), *values))
+                _SEARCHED, await self._run("be searched", script, (repr(oldest), repr(newest_age), *values))
             )
             if len(rows) >= limit or oldest >= furthest:
                 break
@@ -503,7 +517,7 @@ class MacMail:
             raise ToolInputError("not an id of a message in the Mail app of this Mac: mail_search gives it", {})
         mailbox: Mailbox = _BOXES[named.group(1)]
         await self._ready(attended, fetch=False)
-        said: str = await self._run(read_script(mailbox), (named.group(2),))
+        said: str = await self._run("be read", read_script(mailbox), (named.group(2),))
         if said == "[]":
             raise DesktopError("the message is not in that mailbox any more: search for it again", {})
         (age, sender, subject, read), to, cc, files, text = _answer(_READ, said)
@@ -537,7 +551,7 @@ class MacMail:
             if not started and since is not None and since < _FETCH_EVERY_S:
                 return True
             patience: int = _FIRST_FETCH_S if started else _FETCH_S
-            accounts, asked = _answer(_FETCHED, await self._run(FETCH, (str(patience),)))
+            accounts, asked = _answer(_FETCHED, await self._run("look for new mail", FETCH, (str(patience),)))
             if accounts == 0:
                 raise DesktopError("the Mail app of this Mac has no account in use: the owner adds one in Mail", {})
             self._fetched_at = time.monotonic() if asked else None
@@ -560,20 +574,24 @@ class MacMail:
             )
         return closed
 
-    async def _run(self, script: str, arguments: tuple[str, ...]) -> str:
-        """What ``script`` answers. An error says what went wrong in Dot's own words: osascript's can quote a value of a
-        mail, and the title of a window of Mail's is a subject."""
+    async def _run(self, what: str, script: str, arguments: tuple[str, ...]) -> str:
+        """What ``script`` answers. An error says ``what`` Mail could not do and why in Dot's own words: osascript's can
+        quote a value of a mail, and the title of a window of Mail's is a subject. The log has the script's place."""
         try:
             return await run_osascript("AppleScript", script, arguments, (), _SCRIPT_S, targets=(MAIL_APP,))
         except ScriptTimedOut:
+            _log.warning("mac_mail_timed_out", what=what)
             raise DesktopError(
-                f"Mail did not answer within {_SCRIPT_S:g} s: it may be busy, or show a question on the Mac, as macOS "
-                "may when Dot reads it for the first time",
+                f"Mail was to {what} and did not answer within {_SCRIPT_S:g} s: it may be busy, or show a question on "
+                "the Mac, as macOS may when Dot reads it for the first time",
                 {},
             ) from None
         except DesktopError as failed:
-            number: int | None = script_error_number(str(failed.context.get("stderr", "")))
+            stderr: str = str(failed.context.get("stderr", ""))
+            number: int | None = script_error_number(stderr)
             if number == _MOVED:
                 raise DesktopError("mail kept coming and going while Mail told of it: search again", {}) from None
+            place: re.Match[str] | None = _PLACE.match(stderr)
+            _log.warning("mac_mail_failed", what=what, error=number, place=None if place is None else place.group(1))
             told: str = "" if number is None or str(number) in failed.message else f" (error {number})"
-            raise DesktopError(f"Mail could not be read: {failed.message}{told}", {}) from None
+            raise DesktopError(f"Mail could not {what}: {failed.message}{told}", {}) from None

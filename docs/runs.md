@@ -1721,7 +1721,8 @@ fixed scripts of its own (`connectors/mac_mail.py`), whose arguments are the wor
 mail says is a word of a script. They run in Dot's own process and not in the run's sandbox: macOS turns every script of
 a run nobody started away ([Safety](safety.md)), so a schedule that looked into iCloud read nothing. Mail is started
 hidden when it is closed, and stays open; it is asked for new mail before a search, once a minute at most, and waited
-for up to 10 s (25 s when it has just started). A query takes words of the sender or the subject, `from:`, `subject:`,
+for up to 10 s (25 s when it has just started), or for 5 s (10 s) where it cannot say how busy it is, as on macOS 26.
+A query takes words of the sender or the subject, `from:`, `subject:`,
 `is:unread`, `after:`, `before:`, `newer_than:`, `older_than:` and `in:` with `inbox` (as without it), `junk`, `sent`,
 `trash`, `drafts` or `anywhere`; what Mail cannot be asked, such as `has:attachment` or `OR`, is refused with these
 words rather than looked for. A search looks at the last 3 days, then 30, a year and as far back as the query goes,
