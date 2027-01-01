@@ -2,7 +2,7 @@ import DotEngine
 import SwiftUI
 
 // The rows of a chat, each drawn again for a change of what it shows and for nothing else (item 4457). The chat screen
-// is drawn for every change of the chat, some hundred view bodies for one word before, and it hands its rows closures,
+// is drawn for every change of the chat, some hundred view bodies for one word before, and it handed its rows closures,
 // which are never equal, so SwiftUI drew every row in sight with it.
 
 /// What a row shows of its chat beside its own item.
@@ -40,18 +40,61 @@ struct RowShows: Equatable {
     let facts: RowFacts
 }
 
-/// One row: its content is made only when `shows` is another. The content must read the chat's picture nowhere, or a
+/// One row: its content is made only when it shows something else. The content must read the chat's picture nowhere, or a
 /// change of anything in the chat draws the row again.
-struct TranscriptRow<Content: View>: View, Equatable {
-    let shows: RowShows
-    @ViewBuilder let content: () -> Content
-
-    nonisolated static func == (one: Self, other: Self) -> Bool { one.shows == other.shows }
+struct TranscriptRow<Content: View>: View {
+    fileprivate let shown: RowShown
+    fileprivate let kind: RowKind<Content>
 
     var body: some View {
-        let _ = RowMeter.drew(shows.block.id)
-        content()
+        let _ = RowMeter.drew(shown.shows.block.id)
+        kind.content(shown.shows)
     }
+}
+
+/// Hands out the rows of an open chat, each as the very value it was for as long as it shows the same (item 4470).
+///
+/// The rows were `Equatable` (item 4457), and that alone is not enough. SwiftUI makes ready how it compares two values of a type on
+/// a queue in the background; until that is done it asks no `==` and compares their bytes, and a closure has other bytes each time
+/// it is made. Read from inside the app: in one opening, 8 of 8 drawings of the screen over 3 s drew all 20 to 26 rows in sight. With
+/// that queue held back it was so in 4 openings of 4, and with its work done at once in none; the busier the phone, the longer it
+/// lasts. So what a row shows is compared here, and the row holds two objects alone, the same ones until it shows something else.
+@MainActor
+final class TranscriptRows {
+    /// Held by their rows alone: how a screen draws a row holds that screen, and so this.
+    private var kinds: [ObjectIdentifier: Weak] = [:]
+
+    private struct Weak { weak var kind: AnyObject? }
+
+    /// The row that shows `shows`; `content` is how the screen draws one now.
+    func row<Content: View>(_ shows: RowShows, @ViewBuilder content: @escaping (RowShows) -> Content) -> TranscriptRow<Content> {
+        let kind: RowKind<Content> = kinds[ObjectIdentifier(Content.self)]?.kind as? RowKind<Content> ?? RowKind(content: content)
+        kinds[ObjectIdentifier(Content.self)] = Weak(kind: kind)
+        kind.content = content
+        return TranscriptRow(shown: kind.shown(shows), kind: kind)
+    }
+}
+
+/// The rows of one kind, those of the stream or those in a fold: how the screen draws them, and what each showed last.
+@MainActor
+private final class RowKind<Content: View> {
+    var content: (RowShows) -> Content
+    private var last: [String: RowShown] = [:]
+
+    init(content: @escaping (RowShows) -> Content) { self.content = content }
+
+    func shown(_ shows: RowShows) -> RowShown {
+        if let same = last[shows.block.id], same.shows == shows { return same }
+        let other: RowShown = RowShown(shows: shows)
+        last[shows.block.id] = other
+        return other
+    }
+}
+
+/// What a row shows, one object for as long as it is the same.
+private final class RowShown {
+    let shows: RowShows
+    init(shows: RowShows) { self.shows = shows }
 }
 
 /// A block with the words or the thinking being written in it as they stand now: this view alone reads them, so a word
