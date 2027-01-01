@@ -88,8 +88,9 @@ final class TranscriptPlace {
     /// The content's size is about to change, and every row still stands where it was read.
     fileprivate func changes(in scroll: UIScrollView) {
         let top: CGFloat = scroll.contentOffset.y + scroll.adjustedContentInset.top
-        // The end as it was last laid out: the page may have its new height already.
-        read = isAtEnd(distanceFromEnd: end - scroll.contentOffset.y) ? nil : stood.filter { $0.value.maxY > top }.min { $0.value.minY < $1.value.minY }.map {
+        // The end as it was last laid out, as the page may have its new height already, or as the room under the rows put it since.
+        let last: CGFloat = max(end, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+        read = isAtEnd(distanceFromEnd: last - scroll.contentOffset.y) ? nil : stood.filter { $0.value.maxY > top }.min { $0.value.minY < $1.value.minY }.map {
             Reading(row: $0.key, part: max(0, top - $0.value.minY) / max($0.value.height, 1))
         }
     }
