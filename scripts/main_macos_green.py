@@ -440,8 +440,10 @@ def suite_body(run: Run, sha: str, tests: dict[str, frozenset[str]], quarantined
 
 def _open_issue(title: str) -> int | None:
     """The oldest open issue of the workflows' own with exactly this title."""
+    # Asked for by its author too, as GitHub answers with so many at most, and strangers' could fill them.
+    asked: str = f'in:title "{title}" author:app/{REPORTER}'
     listed: object = json.loads(
-        _gh(["issue", "list", "--state", "open", "--search", f'in:title "{title}"', "--json", "number,title,author"])
+        _gh(["issue", "list", "--state", "open", "--search", asked, "--json", "number,title,author"])
     )
     if not isinstance(listed, list):
         raise RuntimeError(f"the open issues came back as {listed!r}")
