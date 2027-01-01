@@ -98,8 +98,9 @@ final class ChatCopyTests: XCTestCase {
         let folder: URL = scratchFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let cache: SyncCache = SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil)
+        let answer: String = String(repeating: "The answer says it at length. ", count: 200)
         let chat: ChatProjection = ChatProjection.drawn(
-            view: view(revision: 1, runs: [record("r1", at: 1)]), events: [], freshness: .live)
+            view: view(revision: 1, runs: [record("r1", at: 1, result: answer)]), events: [], freshness: .live)
         let file: URL = folder.appending(path: "cache/chats/thr_1.json")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let plain: Data = try JSONEncoder().encode(
@@ -109,6 +110,7 @@ final class ChatCopyTests: XCTestCase {
         XCTAssertTrue(cache.saveChat(chat, version: "1.0", now: now))
         let kept: Data = try Data(contentsOf: file)
         XCTAssertNotEqual(kept.first, UInt8(ascii: "{"), "the copy kept now is not plain JSON")
+        XCTAssertLessThan(kept.count, plain.count / 2, "and much smaller")
         XCTAssertEqual(cache.loadChat("thr_1", now: now)?.content, chat, "and it reads back whole")
     }
 
