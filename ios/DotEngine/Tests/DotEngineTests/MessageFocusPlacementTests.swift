@@ -44,4 +44,10 @@ final class MessageFocusPlacementTests: XCTestCase {
         XCTAssertFalse(places.allSatisfy { rests(messageAt: $0) { now, _ in now } }, "the screen of this test has the fault")
         XCTAssertEqual(places.filter { !rests(messageAt: $0, taking: { settledHeight($0, was: $1) }) }, [])
     }
+
+    func testAMeasuredHeightGrowsAtOnceAndShrinksFromAPointOn() {
+        XCTAssertEqual(settledHeight(120.5, was: 120), 120.5)
+        XCTAssertEqual(settledHeight(120, was: 120.5), 120.5)
+        XCTAssertEqual(settledHeight(80, was: 120.5), 80)
+    }
 }
