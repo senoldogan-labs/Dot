@@ -15,17 +15,25 @@ it took. A change is good when its cause was found, nothing else moved, and anot
   say so with the line that shows it, and stop there.
 - Look for the same work: open pull requests, the board, `rg <path> roadmap/`.
 
-## 2. The failing test first
+## 2. The failing test first, and seldom another
 
 - Write the test that shows the fault, run it, and keep its failing line. A fault you cannot make fail is one you have
   not found: go back to reading.
 - Look where the fault lives, as the owner meets it. The first test of item 4031 read a browser's start switches, while
   what it guarded against came in later, over the connection: it would have stayed green for ever.
 - Wait for the event itself, never for a number of seconds.
-- A test earns its place by the mistake it alone would notice: name that mistake before you write it. One for what broke
-  and one for what must not break is often all. Not worth writing: a test that cannot fail, that says a constant or a
-  type again, that tries a library, that checks that something removed is still gone, or a row beside five that take the
-  same branch. Item 4239 took hundreds of these out.
+- That one is often all. Each further test is run, read and kept true by every later change, so it earns its place only by
+  a mistake in our code that it alone would notice: name that mistake first, and look whether a test that is there
+  notices it already (`rg <the function> tests/`). An assertion or a row there is better than a new test, and no test is
+  better than one nobody would miss.
+- Not worth writing: a test that cannot fail; that says a constant, a type, a sentence or the lines of a workflow again;
+  that tries a library; that checks that something removed is still gone; a row beside five that take the same branch.
+  A change of comments, words, layout or docs gets none. "No new test, because" is a good line of a hand-over. Items
+  4239 and 4489 took a thousand such tests out.
+- A test that starts Dot, a process or a screen is for the story no unit test can tell. Over two seconds, it holds up
+  everybody: look for what it waits on.
+- A test that failed and then passed at the same commit is mended that day, or deleted. `tests/quarantine.toml` is only
+  for one that guards money, a secret, an approval or a lost message while its mending is under way.
 - When the change is done, take its sources out once (`git diff origin/main -- <the changed sources> > <file>`,
   `git apply -R <file>`), and the test must fail for the reason you fix, not for a missing name. Then put them back.
 

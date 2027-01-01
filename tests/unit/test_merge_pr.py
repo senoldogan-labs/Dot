@@ -444,21 +444,6 @@ def test_a_red_ui_suite_holds_no_merge(monkeypatch: pytest.MonkeyPatch) -> None:
     assert green.red_now() == frozenset()
 
 
-# The browser tests the pull request can break run on this Mac before the merge (item 3040).
-
-
-def test_a_merge_runs_no_browser_test_on_the_mac(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Item 3190: a pull request that changes what a browser test reads merges on its GitHub runs alone; nothing
-    checks a worktree out or starts a browser test before the merge (the suite runs at night, browser.yml)."""
-    calls: list[list[str]] = _install(
-        monkeypatch, _answers(_OURS, "src/dotagent/browser/session.py\n"), False, frozenset()
-    )
-    assert merge_pr.merge(7, "squash") == 0
-    assert _touched(calls)[-1][:3] == ["gh", "pr", "merge"]
-    assert not any(argv[:2] == ["git", "worktree"] for argv in calls)
-    assert not hasattr(merge_pr, "browser_local")
-
-
 def test_a_red_github_ui_run_of_the_head_refuses_the_merge(monkeypatch: pytest.MonkeyPatch) -> None:
     """The GitHub iPhone and smoke runs of the head still hold the merge once the Mac's browser run is gone."""
     answers = {
@@ -585,7 +570,7 @@ def test_a_red_github_ui_run_of_the_head_refuses_the_merge(monkeypatch: pytest.M
                 merge_pr.NativeJob("select", "completed", "success", 151030448486),
                 merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
             ],
-            "2026-12-18T10:00:00.0000000Z 3 files change; compile False, parts []",
+            "2026-12-18T10:00:00.0000000Z 3 files change; compile False",
             (),
         ),
         (
@@ -595,7 +580,7 @@ def test_a_red_github_ui_run_of_the_head_refuses_the_merge(monkeypatch: pytest.M
                 merge_pr.NativeJob("select", "completed", "success", 151030448486),
                 merge_pr.NativeJob("build", "completed", "success", 151030448487),
             ],
-            "2026-12-18T10:00:00.0000000Z 1 files change; compile True, parts ['rows']",
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile True",
             (),
         ),
         (
@@ -605,7 +590,7 @@ def test_a_red_github_ui_run_of_the_head_refuses_the_merge(monkeypatch: pytest.M
                 merge_pr.NativeJob("select", "completed", "success", 151030448486),
                 merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
             ],
-            "2026-12-18T10:00:00.0000000Z 1 files change; compile True, parts ['rows']",
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile True",
             ("build (skipped)",),
         ),
         (
@@ -615,18 +600,8 @@ def test_a_red_github_ui_run_of_the_head_refuses_the_merge(monkeypatch: pytest.M
                 merge_pr.NativeJob("select", "completed", "success", 151030448486),
                 merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
             ],
-            "2026-12-18T10:00:00.0000000Z 1 files change; compile False, parts ['not-a-part']",
-            ("build (skipped)",),
-        ),
-        (
-            "ios.yml",
-            ["ios/Next/Settings/SavedPages.swift"],
-            [
-                merge_pr.NativeJob("select", "completed", "success", 151030448486),
-                merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
-            ],
-            "2026-12-18T10:00:00.0000000Z 1 files change; compile False, parts []\n"
-            "2026-12-18T10:00:01.0000000Z 1 files change; compile True, parts ['rows']",
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile False\n"
+            "2026-12-18T10:00:01.0000000Z 1 files change; compile True",
             ("build (skipped)",),
         ),
     ],
@@ -646,7 +621,7 @@ def test_native_gate_paths_match_the_workflow_selector() -> None:
     gate = (_SCRIPT.parents[1] / ".github/workflows/gate.yml").read_text(encoding="utf-8")
     selector = re.search(r"(?ms)^  changes:\n(.*?)(?=^  \w[\w-]*:\n)", gate)
     assert selector is not None
-    selected = re.search(r"engine=false\s+if [^\n]*\| grep -qE\s*(?:\\\s*)?'([^']+)'", selector[1])
+    selected = re.search(r"engine=\$\(has '([^']+)'", selector[1])
     assert selected is not None
     assert selected[1] == merge_pr.GATE_ENGINE_PATHS
 

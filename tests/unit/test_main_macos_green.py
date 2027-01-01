@@ -95,12 +95,6 @@ def _night(run_id: int, created: str, event: str, status: str, conclusion: str |
     }
 
 
-def test_the_nights_are_the_three_workflows_that_run_by_schedule() -> None:
-    """The owner's decision of 2026-12-06 (evening): the long UI suites run at night only, and the deploy reads them."""
-    assert green.NIGHT_WORKFLOWS == ("browser.yml", "ios.yml", "smoke-macos.yml")
-    assert frozenset({"schedule", "workflow_dispatch"}) == green.NIGHT_EVENTS
-
-
 def test_a_night_speaks_by_its_newest_completed_scheduled_or_manual_run_that_was_not_cancelled() -> None:
     runs = [
         _night(6, "2026-12-07T01:44:00Z", "schedule", "in_progress", None),
@@ -180,10 +174,11 @@ def test_check_says_which_night_is_red_with_its_run_and_exits_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     recorded = _recorded_nights()
-    recorded["smoke-macos.yml"] = {
-        "schedule": [_night(9, "2026-12-06T01:37:00Z", "schedule", "completed", "success")],
-        "workflow_dispatch": [],
-    }
+    for workflow in ("smoke-macos.yml", "gate.yml"):
+        recorded[workflow] = {
+            "schedule": [_night(9, "2026-12-06T01:37:00Z", "schedule", "completed", "success")],
+            "workflow_dispatch": [],
+        }
     _night_github(monkeypatch, recorded)
     monkeypatch.setattr(green, "_runs", lambda sha: [_run("gate.yml", "completed", "success")])
     assert green.main(["check", "--sha", "abc"]) == 1
@@ -237,6 +232,20 @@ def test_while_main_s_runs_are_to_come_the_open_issue_keeps_it_red(monkeypatch: 
     monkeypatch.setattr(green, "_latest_report", lambda number: "no link")
     with pytest.raises(RuntimeError, match="links no run"):
         green.red_now()
+
+
+def test_a_strangers_issue_and_comment_neither_hold_the_merges_nor_free_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    bot, stranger = {"login": "app/github-actions"}, {"login": "anybody"}
+    issues = [{"number": 1, "title": green.ISSUE_TITLE, "author": stranger}]
+    page = "https://github.com/o/r/actions/runs/"
+    comments = [{"author": {"login": "github-actions"}, "body": f"{page}5"}, {"author": stranger, "body": f"{page}6"}]
+    monkeypatch.setattr(
+        green, "_gh", lambda argv: json.dumps(issues if argv[1] == "list" else {"body": "", "comments": comments})
+    )
+    assert green._open_issue(green.ISSUE_TITLE) is None
+    issues.append({"number": 2, "title": green.ISSUE_TITLE, "author": bot})
+    assert green._open_issue(green.ISSUE_TITLE) == 2
+    assert green.run_ids(green._latest_report(2)) == {5}
 
 
 def test_a_finished_green_commit_is_not_red_whatever_the_issue_says(monkeypatch: pytest.MonkeyPatch) -> None:

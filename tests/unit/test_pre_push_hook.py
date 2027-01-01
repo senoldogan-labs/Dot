@@ -36,9 +36,9 @@ def made_once(tmp_path_factory: pytest.TempPathFactory) -> Path:
     pushed: made once for the file, as the twelve commands of git took longer than most of its tests."""
     folder: Path = tmp_path_factory.mktemp("made-once")
     remote: Path = folder / "remote.git"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], cwd=folder, check=True)
     work: Path = folder / "work"
-    subprocess.run(["git", "clone", "-q", str(remote), str(work)], check=True, capture_output=True)
+    subprocess.run(["git", "clone", "-q", str(remote), str(work)], cwd=folder, check=True, capture_output=True)
     _git(work, "config", "user.email", "test@example.com")
     _git(work, "config", "user.name", "Test")
     _git(work, "checkout", "-q", "-b", "main")

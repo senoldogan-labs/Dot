@@ -55,6 +55,9 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 WAIT_S: float = 60.0
 GOAL: str = "Collect the figures of the night."
+# Once a year, and never near: the first of the month half a year from now. On 1 January, its day until then, these
+# tests were red at 09:00 UTC.
+_FAR_OFF: str = f"0 9 1 {(time.gmtime().tm_mon + 5) % 12 + 1} *"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _WORKING: ScriptedTurn = ScriptedTurn(
     text="", calls=(ScriptedCall(tool="shell", arguments={"command": "sleep 3", "timeout_s": 13}),)
@@ -111,13 +114,13 @@ async def _scheduling(
 
 
 async def _schedule(runtime: Runtime) -> ScheduleRecord:
-    """A schedule that fires once a year (on 1 January at 09:00), in a chat of its own each time: none of its firings
-    comes within the minutes a test ticks through, but on that morning."""
+    """A schedule that fires once a year (:data:`_FAR_OFF`), in a chat of its own each time: none of its firings comes
+    within the minutes a test ticks through."""
     return await create_schedule(
         runtime.store,
         runtime.config.scheduler,
         runtime.schedule_zone,
-        ScheduleRequest(name="Digest", goal=GOAL, cron="0 9 1 1 *", at=None, mode="task", options=UNSET_OPTIONS),
+        ScheduleRequest(name="Digest", goal=GOAL, cron=_FAR_OFF, at=None, mode="task", options=UNSET_OPTIONS),
         time.time(),
         None,
     )
@@ -213,7 +216,7 @@ async def test_a_firing_that_opened_with_outside_words_is_not_retried(login_env:
             ScheduleRequest(
                 name="Digest",
                 goal=GOAL,
-                cron="0 9 1 1 *",
+                cron=_FAR_OFF,
                 at=None,
                 mode="task",
                 options=UNSET_OPTIONS.model_copy(update={"from_outside": True}),
@@ -333,7 +336,7 @@ def _broke() -> ProviderTransportError:
 
 
 def _request(name: str, goal: str) -> ScheduleRequest:
-    return ScheduleRequest(name=name, goal=goal, cron="0 9 1 1 *", at=None, mode="task", options=UNSET_OPTIONS)
+    return ScheduleRequest(name=name, goal=goal, cron=_FAR_OFF, at=None, mode="task", options=UNSET_OPTIONS)
 
 
 async def _edit(runtime: Runtime, schedule_id: str, request: ScheduleRequest) -> None:

@@ -1,8 +1,7 @@
 """Check the shape of Dot's maturity scorecard (``docs/maturity.md``, item 1857), as the gate does: the table between
 its markers reads, every row names its feature once and says how it was proven, and its date is ``YYYY-MM-DD`` or
-``unproven`` and never after today. How old a proof is never fails here: a date passes with the calendar and no change
-of code, and a gate that failed on it would hold every merge. ``scripts/maturity_lapsed.py`` checks that, every day, in
-``.github/workflows/maturity.yml``.
+``unproven`` and never after today. How old a proof is fails nothing: a date passes with the calendar and no change of
+code.
 
 Usage: uv run python scripts/check_maturity.py [--today YYYY-MM-DD]
 """
@@ -63,11 +62,6 @@ def read_rows(text: str) -> list[Row]:
     if twice:
         raise ValueError(f"a feature is named twice: {', '.join(twice)}")
     return rows
-
-
-def lapsed(rows: list[Row], today: date, limit_days: int) -> list[Row]:
-    """The rows proven more than ``limit_days`` days before ``today``."""
-    return [row for row in rows if row.proven is not None and (today - row.proven).days > limit_days]
 
 
 def from_future(rows: list[Row], today: date) -> list[Row]:

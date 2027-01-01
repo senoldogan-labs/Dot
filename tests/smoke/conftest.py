@@ -18,18 +18,13 @@ serves Dot waited a fifth to a third of a second for that, most of what many of 
 the same each time, how a value is checked and what a tool's arguments are, is made once for the run
 (:func:`_kept_adapters`, :func:`_kept_schemas`), a sixth of what an ordinary test took. On a Mac each start also tries
 the profiles of the sandbox by eight starts of ``sandbox-exec``, a quarter of such a test: the first start of a run
-does, and every one of the sandbox's own tests (:func:`_sandbox_tried_at_first`).
-
-``--part k/n`` keeps the files of one part of n (item 944), ``--part j,k/n`` those of two: the gate runs the smoke tests
-on two runners at once, the files of the tests' folders dealt to the parts in turn by their sorted paths, so that a new
-file joins a part by itself and a retry of the failed tests alone keeps each in its part."""
+does, and every one of the sandbox's own tests (:func:`_sandbox_tried_at_first`)."""
 
 import asyncio
 import fcntl
 import functools
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -131,9 +126,6 @@ base.tool_parameters_schema = _kept_schemas()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption(
-        "--part", action="store", default=None, help="k/n, or j,k/n: run only the files of these parts of n (item 944)"
-    )
     parser.addoption("--linux-smoke", action="store_true", help="run the Linux PR subset of the offline smoke tests")
     parser.addoption(
         "--macos-smoke-only",
@@ -149,10 +141,7 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
         return None
     if config.getoption("--linux-smoke") and collection_path.name in MACOS_IMPORTS:
         return True
-    if config.getoption("--macos-smoke-only") and collection_path.name not in MACOS_FILES:
-        return True
-    dealt: frozenset[str] | None = _files_dealt(config, frozenset({collection_path.parent}))
-    return True if dealt is not None and collection_path.relative_to(config.rootpath).as_posix() not in dealt else None
+    return True if config.getoption("--macos-smoke-only") and collection_path.name not in MACOS_FILES else None
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -176,33 +165,6 @@ def _no_banners() -> Iterator[None]:
         yield
 
 
-def files_of_part(files: list[str], part: int, parts: int) -> set[str]:
-    """The files part ``part`` (from 1) of ``parts`` runs: every ``parts``-th of the sorted paths, from its own."""
-    if not 1 <= part <= parts:
-        raise ValueError(f"part {part} is not one of 1 to {parts}")
-    return set(sorted(set(files))[part - 1 :: parts])
-
-
-@functools.cache
-def _files_dealt(config: pytest.Config, folders: frozenset[Path]) -> frozenset[str] | None:
-    """The files of the parts ``--part`` names, as node ids name them; None without it. The parts are dealt from every
-    test file (pytest's ``python_files``) in the folders the tests come from rather than from what was collected, so
-    that a run of the failed tests alone (``--last-failed``, the gate's retry) keeps each file in the part it ran in.
-    Dealt from the collected files, a retry of one file of part 2 dealt it to part 1, and the retry ran no test and
-    failed (exit 5)."""
-    said: str | None = config.getoption("--part")
-    if said is None:
-        return None
-    chosen, _, parts = said.partition("/")
-    beside: list[str] = [
-        path.relative_to(config.rootpath).as_posix()
-        for folder in folders
-        for pattern in config.getini("python_files")
-        for path in folder.glob(pattern)
-    ]
-    return frozenset(file for part in chosen.split(",") for file in files_of_part(beside, int(part), int(parts)))
-
-
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if config.getoption("--macos-smoke-only"):
         if config.getoption("--linux-smoke"):
@@ -215,14 +177,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for item in items:
             if reason := macos_test_reason(item.nodeid):
                 item.add_marker(pytest.mark.skip(reason=reason))
-    # A file named on the command line is collected whatever part it is of.
-    kept_files: frozenset[str] | None = _files_dealt(config, frozenset(item.path.parent for item in items))
-    if kept_files is None:
-        return
-    kept: list[pytest.Item] = [item for item in items if item.nodeid.split("::")[0] in kept_files]
-    dropped: list[pytest.Item] = [item for item in items if item.nodeid.split("::")[0] not in kept_files]
-    config.hook.pytest_deselected(items=dropped)
-    items[:] = kept
 
 
 @pytest.fixture(autouse=True)
@@ -244,9 +198,6 @@ def _no_screen_capture(monkeypatch: pytest.MonkeyPatch) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     if config.getoption("--linux-smoke") and sys.platform != "linux":
         raise pytest.UsageError("--linux-smoke is only for the Linux runner")
-    part: str | None = config.getoption("--part")
-    if part is not None and not re.fullmatch(r"[0-9]+(?:,[0-9]+)*/[0-9]+", part):
-        raise pytest.UsageError(f"--part takes k/n, as 1/2, or j,k/n, as 1,3/3, not {part!r}")
     os.environ["DOT_OPENCODE"] = MISSING_OPENCODE
     os.environ["DOT_CLAUDE"] = MISSING_CLAUDE
     os.environ["DOT_CAFFEINATE"] = MISSING_CAFFEINATE

@@ -694,8 +694,10 @@ final class ChatUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(first.size.width, 280, name)
             XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "postOpen").count, 2, name)
             XCTAssertGreaterThanOrEqual(app.buttons.matching(identifier: "postCopy").firstMatch.frame.height, leastTarget, name)
-            // The chat opens at its end, where the drafts' row is: the posted row is brought into sight before its swipe.
-            swipeUntil(10, found: { rows.element(boundBy: 0).isHittable }) { app.swipeDown() }
+            // The chat opens at its end, where the drafts' row is: the posted row comes out from under the header before its swipe,
+            // which starts at its middle and would press the header's buttons on a smaller screen.
+            let header: CGFloat = app.buttons["botChat.pill"].frame.maxY
+            swipeUntil(10, found: { rows.element(boundBy: 0).frame.midY > header }) { app.swipeDown() }
             rows.element(boundBy: 0).swipeLeft()
             XCTAssertLessThan(cards.element(boundBy: 0).frame.minX, first.minX, "\(name): the row scrolls sideways")
             rows.element(boundBy: 0).swipeRight()

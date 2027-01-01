@@ -1,38 +1,23 @@
-# The gate. A pull request runs its Linux jobs (item 1886): the format check, the lint, mypy, the checks of the
-# interface, the item records, the portable offline smoke tests (item 2703: no macOS, browser, network or model) and the
-# unit tests but those that need macOS (item 1270; the marker on the PyObjC dependencies lets `uv sync` install there),
-# and zizmor when its files change. It runs no browser test and no iPhone test: the long UI
-# suites are their own workflows (the owner's decision of 2026-12-09, items 3039 and 3040, which replaced the night-only
-# rule of 2026-12-06, item 2723): browser.yml, ios.yml and smoke-macos.yml run every night, and on a pull request the
-# browser suite runs at night and by hand only (no browser test before a merge, item 3190), while ios.yml
-# and smoke-macos.yml run the parts its changed files can affect on GitHub (scripts/ui_ci.py; the smoke files are this
-# gate's own selection, `plan` below, run again on macOS). The owner's deploy waits for the nights to be green
-# (scripts/main_macos_green.py check); a merge waits for this gate and for those two runs.
-# The other macOS jobs run on the push to main that merges a pull request, chosen by the
-# files changed since main was last green: the unit tests and the smoke tests Linux leaves out (`--macos-only`,
-# `--macos-smoke-only`) when the Python package can be affected (scripts/python_ci.py). So a break only macOS shows is
-# seen on main, and fixed before anything else is merged; the job `main-health` keeps the issue "main is red on macOS"
-# (item 1899). `dotx eval check` runs at night (smoke-macos.yml): on main's push it took half of its job and found
-# nothing in thirty days (item 4239). The release, which calls this gate, and a run by hand run every job and the eval
-# check. The smoke tests here are every one that
-# needs no service, chosen by their marks: a scripted model or a stand-in plays the real loop, tools, policy and store;
-# one that needs the local Ollama server's embedding model skips itself here. The tests marked live, internet, desktop
-# or hosted stay on the developer's Mac.
+# The gate, on Linux but for one job. What runs when (docs/development.md has the whole table, item 4489):
+#
+# - A pull request runs the format check, the lint, the types, the item records and the unit and offline smoke tests its
+#   change can reach (scripts/test_impact.py), zizmor when .github/ changes, and the Swift tests of the packages it
+#   changes, on a Mac. Two workflows of their own hold its merge too: ios.yml compiles the app, smoke-macos.yml runs the
+#   tests only macOS runs.
+# - A push to main runs the same Linux jobs for what changed since main was last green here.
+# - The night runs every test that runs on Linux, when anything but prose changed since a night last passed, and leaves
+#   the map the others select by. A release and a run by hand run every one too.
+#
+# The job `main-health` keeps the issue "main is red on macOS" (item 1899), and a red gate on main holds every merge
+# (scripts/main_macos_green.py). The tests marked live, internet, desktop or hosted stay on the developer's Mac.
 name: gate
 
 # A change to prose alone (the Markdown at the root, docs/ and the issue and pull request templates) runs nothing heavy,
 # as no command below reads it; but the Markdown a test or a script of the gate reads does run it, listed once in
-# scripts/prose_ci.py (CLAUDE.md, REVIEW.md, the pages the sheets and the scorecard are
-# checked against, docs/freedom.md), and a skill's SKILL.md under src/, which Dot reads, does too
-# (item 2553). Only Markdown is prose: a schema under docs/ that a test reads runs the gate. A pull request that changes
-# this workflow or the classifier runs it whatever the answer, so a branch cannot loosen the check that decides its own
-# gate. zizmor's audit of the workflows (zizmor.yml) runs from here for a pull request that changes what it reads (item
-# 1189), so that `ci` waits for it, and from its own workflow for a push to main.
-#
-# A pull request starts this workflow even when it changes prose alone: branch protection requires `ci`, and a workflow
-# a path filter skips reports no check at all, so that pull request would wait on a check nothing would ever report. The
-# `prose` job below reads the changed files instead, and every heavy job skips when they are prose alone. A push to main
-# keeps the filter, where no protection waits on a check.
+# scripts/prose_ci.py, and a skill's SKILL.md under src/, which Dot reads, does too (item 2553). Only Markdown is prose:
+# a schema under docs/ that a test reads runs the gate. A pull request starts this workflow even when it changes prose
+# alone: branch protection requires `ci`, and a workflow a path filter skips reports no check at all. The `prose` job
+# reads the changed files instead. A push to main keeps the filter, where no protection waits on a check.
 on:
   pull_request:
   push:
@@ -58,15 +43,19 @@ on:
       - "**/AGENTS.md"
       - "**/CLAUDE.md"
       - "**/CONTRIBUTING.md"
-  # GitHub Merge Queue validates the combined batch tip against `main` (grouping_strategy HEADGREEN) before landing.
+  # A batch of GitHub's Merge Queue, should it be turned on (item 3483), runs every test, as a run by hand does.
   merge_group:
     types: [checks_requested]
-  # The release runs the whole gate again on the tagged commit before it publishes (release.yml, item 457); a call
-  # ignores the paths above, so the gate always runs whole there.
+  # The release runs every test of the gate again on the tagged commit before it publishes (release.yml, item 457); a
+  # call ignores the paths above.
   workflow_call:
   # dependabot-merge.yml starts main's run after a merge it made (item 1190): a merge made with a workflow's token
   # starts no push run. A run started so runs whole, as a release's does.
   workflow_dispatch:
+  # The nights are asked for in the evening: GitHub starts this repository's schedules seven to eight hours late (26
+  # December 2026 to 1 January 2027), and asked for at one they ran until noon, when a pull request wants the Macs.
+  schedule:
+    - cron: "7 18 * * *"
 
 # The jobs only read the code: the token GitHub hands them can do nothing more.
 permissions:
@@ -77,29 +66,20 @@ permissions:
 
 # A new push to a pull request stops its run that is still going: that run checks a head no merge will take. A run of
 # `main` goes to its end (item 4224), and of the pushes that come meanwhile only the newest waits: GitHub keeps one
-# waiting run of a group, and that run tests every file changed since main was last green (the `changes` job), so it
-# checks what the replaced ones would have. Stopping main's run at each push left main untested while merges came
-# faster than a run ends: on 24 and 25 December 2026, 59 of 80 runs were stopped, 1,060 Linux and 281 macOS minutes
-# that told nothing, and main stood up to 193 minutes without a finished run. scripts/main_macos_green.py reads a run
-# replaced while it waited as saying nothing of its commit. A release's tag (through `workflow_call`) and a Merge Queue
-# batch (`merge_group`) are never stopped halfway either.
+# waiting run of a group, and that run tests what changed since main was last green (the `plan` job), so it checks what
+# the replaced ones would have. scripts/main_macos_green.py reads a run replaced while it waited as saying nothing of
+# its commit. The night's has a group of its own, which no push replaces. A release's tag is never stopped halfway.
 concurrency:
-  group: gate-${{ github.ref }}
-  cancel-in-progress: >-
-    ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' && !startsWith(github.ref, 'refs/tags/') }}
+  group: gate-${{ github.ref }}-${{ github.event_name == 'schedule' && 'night' || 'change' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
-# The work is spread so a change waits on its slowest part. The checks run on Linux and take none of the five macOS
-# runners. The unit tests and a third of the smoke tests run here, the eval references and the other two thirds in
-# `smoke`. The `ci` job is the one a required check can name: a job that this pull request skips reports no check of
-# its own, and branch protection would wait for it forever.
+# The `ci` job is the one a required check can name: a job that this pull request skips reports no check of its own, and
+# branch protection would wait for it forever.
 jobs:
-  # The one job a pull request that changes prose alone still runs: it reads the changed files and tells the heavy jobs
-  # to skip. scripts/prose_ci.py decides which are prose: the Markdown nothing in the gate reads, and not the files a
-  # test or a script of it does (item 2553). Only Markdown is prose: a schema under docs/ that a test reads runs the
-  # gate. The job runs the script only when the change touches neither it nor this workflow, so a branch cannot loosen
-  # the check that decides its own gate. Anything it cannot read (no base sha, a base that will not fetch, a diff that
-  # fails, a classifier that gives no answer) counts as not prose, so a broken answer runs the gate rather than
-  # skipping it.
+  # The one job a pull request that changes prose alone still runs: scripts/prose_ci.py says whether the change is such
+  # Markdown that nothing in the gate reads (item 2553), and the heavy jobs skip. Main's own copy of the script answers,
+  # so that a branch cannot loosen the check that decides its own gate; an answer that cannot be read fails the job, and
+  # `ci` with it.
   prose:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -110,44 +90,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          # The merge a pull request's run checks, and its first parent: main as the merge has it.
+          fetch-depth: 2
       - name: Whether the change is prose alone
         id: decide
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          decide() { echo "prose_only=$1" >> "$GITHUB_OUTPUT"; }
-          decide false
-          if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "the base is not a sha; the gate runs"
-            exit 0
-          fi
-          if ! git fetch --no-tags --depth=1 origin "$BASE"; then
-            echo "the base could not be fetched; the gate runs"
-            exit 0
-          fi
-          if ! files="$(git diff --name-only --no-renames "$BASE" HEAD)"; then
-            echo "the changed files could not be listed; the gate runs"
-            exit 0
-          fi
-          if printf '%s\n' "$files" | grep -qxF -e 'scripts/prose_ci.py' -e '.github/workflows/gate.yml'; then
-            echo "the change is the classifier or this workflow; the gate runs"
-            exit 0
-          fi
-          if ! answer="$(printf '%s\n' "$files" | python3 scripts/prose_ci.py)"; then
-            echo "the changed files could not be classified; the gate runs"
-            exit 0
-          fi
-          case "$answer" in
-            true|false)
-              echo "changed files: $(printf '%s\n' "$files" | wc -l | tr -d ' ')"
-              echo "prose alone: $answer"
-              decide "$answer"
-              ;;
-            *)
-              echo "the classifier gave no answer ($answer); the gate runs"
-              ;;
-          esac
+          git show HEAD^1:scripts/prose_ci.py > "$RUNNER_TEMP/prose_ci.py"
+          # Unquoted: git puts a name with a letter beyond ASCII in quotes otherwise, and no rule would know it.
+          files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+          answer="$(python3 "$RUNNER_TEMP/prose_ci.py" <<<"$files")"
+          echo "prose alone: $answer"
+          echo "prose_only=$answer" >> "$GITHUB_OUTPUT"
 
   # Checks a model is not asked for (item 2100), on every pull request, prose alone included: every commit of the
   # branch was made with the repository's hooks (scripts/hook_stamps.py: a commit with no stamp skipped them, and a push
@@ -269,8 +222,8 @@ jobs:
           fi
 
   checks:
-    # A push and a release have no prose job and run everything; a pull request runs this when its change is more than
-    # prose and does not take the fast lane.
+    # A pull request runs this when its change is more than prose and does not take the fast lane; every other event does,
+    # the night too: its green answers for main's head, also after a push that was red here.
     needs: [prose, fast-lane]
     if: >-
       ${{ !cancelled() && (github.event_name != 'pull_request'
@@ -282,22 +235,22 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/prepare # zizmor: ignore[self-repository]
-      # The release is one version. This fails in seconds, on Linux, before the macOS tests.
+      # The release is one version. This fails in seconds.
       - name: Versions
         run: uv run python scripts/check_versions.py
       # The maturity scorecard's shape (item 1857): the table reads, each feature once, each with how it was proven,
-      # its date a day and never ahead. How old a proof is is checked by maturity.yml, never here.
+      # its date a day and never ahead.
       - name: Maturity
         run: uv run python scripts/check_maturity.py
       # The function size ratchet (item 3081): a function that grew past its baseline, or is over a limit and not on
       # it, fails here as it fails scripts/check.sh.
       - name: Function size
         run: uv run python scripts/check_function_size.py
-      # The complexity ratchet on main's push, against the tree's own baseline (item 3254): the pull request guard
-      # compares with the pull request's base, and merge_pr.py no longer sends a pull request back to main for a
-      # baseline main also edited, so two that merge cleanly are checked together here.
+      # The complexity ratchet over the whole tree, against its own baseline (item 3254): the pull request guard compares
+      # with the pull request's base, and merge_pr.py no longer sends a pull request back to main for a baseline main
+      # also edited, so two that merge cleanly are checked together here.
       - name: Python function complexity on main
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name != 'pull_request' }}
         run: uv --no-config run --no-project --python 3.13 --with ruff==0.17.6 python .github/check_complexity.py
       - name: Format
         run: uv run ruff format --check src tests
@@ -333,30 +286,42 @@ jobs:
       # What the phone's Swift must keep and no run of the app sees at once: the header, the glass, the pushed pages.
       - name: Phone sources
         run: node --test ios/Next/scripts/phonechrome.test.mjs ios/Next/scripts/phonerootclearance.test.mjs
-  # Which test files run, dealt to shards of the `tests` matrix (item 2740, scripts/test_impact.py). A pull request
-  # runs the test files its change can reach, read from the map main's last full run left in the Actions cache
-  # (`impact-map` below): a test file whose tests ran code of, or read, a changed file, and every test file it changes.
-  # Everything runs when there is no map, when it is old, or when the change touches what every test sees (the
-  # conftests, the lock, pyproject.toml, this workflow, the selection itself); a push to main, a release and a run by
-  # hand run everything, so main's run is the full net under a selection that missed one. Main's copy of the script
-  # decides for a pull request (the merge's first parent), so a branch cannot narrow its own selection; the pull
-  # request that adds it, which main does not hold yet, runs everything. A change no test reads (the iPhone app, the
-  # item records) selects none, and the matrix does not start. The shards are dealt by the time each file took in the
-  # map's run, each near 40 seconds of its four workers.
+  # Which test files run, dealt to shards of the `tests` matrix (item 2740, scripts/test_impact.py). A pull request, read
+  # against main as its merge has it, and a push to main, read against the commit of main's last green run here (runs that
+  # wait replace one another, so the push before may never have run), run the test files the change can reach, by the
+  # map the night's whole run left in the Actions cache (`impact-map` below). A change of comments alone reaches the
+  # tests that read the text. Everything runs when there is no map, when it is old, and when the change touches what
+  # every test sees (the conftests, the lock, pyproject.toml, this workflow, the selection itself); and at night, for a
+  # release and by hand, which are the net under a selection that missed one. Main's copy of the script decides for a
+  # pull request, so a branch cannot narrow its own selection. A change no test reads (the iPhone app, the item records)
+  # selects none, and the matrix does not start; nor does it in a night before which nothing changed
+  # (.github/actions/moved). The shards are dealt by the time each file took in the map's run, each near 40 seconds of
+  # its four workers.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The runs of this workflow are read to find main's last green one and the last green night.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.decide.outputs.matrix }}
       shards: ${{ steps.decide.outputs.shards }}
+      moved: ${{ steps.moved.outputs.moved }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The merge a pull request's run checks, and its first parent: main as the merge has it.
           fetch-depth: 2
+      - name: Whether anything changed since the last green night
+        id: moved
+        if: ${{ github.event_name == 'schedule' }}
+        uses: ./.github/actions/moved # zizmor: ignore[self-repository]
+        with:
+          workflow: gate.yml
+          token: ${{ github.token }}
       - name: The map of the tests' files
-        if: ${{ github.event_name == 'pull_request' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci/impact-map.json
@@ -368,16 +333,32 @@ jobs:
         id: decide
         env:
           EVENT: ${{ github.event_name }}
+          MOVED: ${{ steps.moved.outputs.moved }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ "$MOVED" == "false" ]]; then
+            { echo 'matrix={"include":[]}'; echo "shards=0"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           script=scripts/test_impact.py
           base=""
           if [[ "$EVENT" == "pull_request" ]]; then
-            if git cat-file -e HEAD^1:scripts/test_impact.py 2>/dev/null; then
-              script="$RUNNER_TEMP/test_impact.py"
-              git show HEAD^1:scripts/test_impact.py > "$script"
-              base="$(git rev-parse HEAD^1)"
-            else
-              echo "main has no scripts/test_impact.py yet; every test runs"
+            script="$RUNNER_TEMP/test_impact.py"
+            git show HEAD^1:scripts/test_impact.py > "$script"
+            base="$(git rev-parse HEAD^1)"
+            # GitHub looks in a pull request's own cache before main's: a map its own runs kept is not the night's.
+            own="$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=$GITHUB_REF&key=impact-map" --jq .total_count)" || own=unread
+            if [[ "$own" != 0 ]]; then
+              echo "the pull request's own cache may hold a map ($own); every test runs"
+              rm -f .ci/impact-map.json
+            fi
+          elif [[ "$EVENT" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            # A fork's pull request from a branch named main is listed here too, and says nothing of main.
+            base="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/gate.yml/runs?branch=main&status=success&per_page=30" \
+              --jq '[.workflow_runs[] | select(.event != "pull_request")][0].head_sha // ""')" || base=""
+            if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]] || ! git fetch --quiet --no-tags --depth=1 origin "$base"; then
+              echo "the commit main was last green at cannot be read; every test runs"
+              base=""
             fi
           fi
           plan="$(python3 "$script" plan --map .ci/impact-map.json --base "$base" --workers 4 --max-shards 8)"
@@ -387,12 +368,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   # The unit tests on Linux (item 1270), where a cloud agent works: those that need macOS itself are left out
-  # (tests/unit/conftest.py; `gate` runs them on main), so that a module that loads AppKit, Quartz or a macOS-only flag
-  # for a name or a type fails here, not on the agent's machine. And the portable offline smoke tests (item 2703: no
-  # macOS, browser, network or model): a pull request catches integration failures before merge without holding a
-  # macOS runner, and main's push runs them all here too (item 2714), as main's macOS jobs run only the half that needs
-  # macOS (`--macos-smoke-only`). The files are `plan`'s, one shard each job; the fast lane (above) leaves the unit
-  # tests to its author's own run, as it leaves `checks`.
+  # (tests/unit/conftest.py), so that a module that loads AppKit, Quartz or a macOS-only flag for a name or a type fails
+  # here, not on the agent's machine. And the portable offline smoke tests (item 2703: no macOS, browser, network or
+  # model): a scripted model or a stand-in plays the real loop, tools, policy and store. What both leave out runs on a
+  # Mac (smoke-macos.yml), the selected files of it for a pull request and all at night. The files are `plan`'s, one
+  # shard each job; the fast lane (above) leaves the unit tests to its author's own run, as it leaves `checks`.
   tests:
     name: tests (${{ matrix.name }})
     needs: [prose, fast-lane, plan]
@@ -408,8 +388,8 @@ jobs:
       SUITE: ${{ matrix.suite }}
       FILES: ${{ matrix.files }}
       WORKERS: ${{ matrix.workers }}
-      # Main's full run records what each test file runs and reads, for the pull requests' selection (`impact-map`).
-      RECORD: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # The whole run records what each test file runs and reads, for the others' selection (`impact-map`).
+      RECORD: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
       FAST_LANE: ${{ needs.fast-lane.outputs.fast }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -483,16 +463,16 @@ jobs:
           # A shard run again replaces its own record of the first attempt.
           overwrite: true
 
-  # The map the pull requests select their tests from (item 2740): every shard's record of main's full run, folded into
-  # one and kept in the Actions cache, which a pull request's run may read from main. Only a complete, successful
-  # run publishes one (item 3076): a failed matrix's records trace only the tests that ran before it failed, and a
-  # map from them would leave the rest out of pull requests. A run with a shard whose record is missing keeps none
-  # either; the pull requests read the last whole one.
+  # The map the pull requests and main's pushes select their tests from (item 2740): every shard's record of the whole
+  # run, folded into one and kept in the Actions cache, which a pull request's run may read from main. Only a complete,
+  # successful run publishes one (item 3076): a failed matrix's records trace only the tests that ran before it failed,
+  # and a map from them would leave the rest out. A run with a shard whose record is missing keeps none either; the
+  # others read the last whole one.
   impact-map:
     needs: [plan, tests]
     if: >-
       ${{ !cancelled() && needs.tests.result == 'success'
-      && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+      && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -521,29 +501,15 @@ jobs:
           path: .ci/impact-map.json
           key: impact-map-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # What of a pull request, or of a push to main (item 1886), can affect the macOS jobs of the gate and the
-  # workflows. A pull request is read against its base (the first parent of the merge its run checks). A push
-  # to main is read against the commit of the gate's last run on main that passed: runs of main that wait replace one
-  # another (item 1011), so the push before this one may never have run, and what changed since main was last green is
-  # what this run must test.
-  # A release and a run started by hand do not ask, and run everything; so does a run whose answer cannot be read,
-  # which is the failure that still tests the change. The release calls this gate from the push of its tag, so the
-  # event alone does not tell main's push: the ref does. zizmor.yml runs on its own for a push.
+  # Which of the jobs that are not the Python tests' a pull request runs: zizmor, and the Swift packages' tests on a Mac
+  # (`engine`). A file of which only comments differ counts for none (scripts/test_impact.py `changed`, main's copy), but
+  # for zizmor, which is told in comments what to let be. When this job fails, both run.
   changes:
     needs: [prose]
-    if: >-
-      ${{ !cancelled() && (github.event_name == 'pull_request'
-      || github.event_name == 'merge_group'
-      || github.event_name == 'push' && github.ref == 'refs/heads/main')
-      && needs.prose.outputs.prose_only != 'true' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.prose.outputs.prose_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # The runs of this workflow are read to find main's last green one.
-    permissions:
-      contents: read
-      actions: read
     outputs:
-      python: ${{ steps.decide.outputs.python }}
       workflows: ${{ steps.decide.outputs.workflows }}
       engine: ${{ steps.decide.outputs.engine }}
       look: ${{ steps.decide.outputs.look }}
@@ -554,254 +520,33 @@ jobs:
           persist-credentials: false
           # The merge a pull request's run checks, and its first parent: main as the merge has it.
           fetch-depth: 2
-      - name: Which files run the gate's macOS jobs and zizmor
+      # The engine's tests read ios/DotEngine/, the sync contract and the shared fixture, and scripts/settled_times.py
+      # gives their sources the times a kept build is judged by. DotLook's and Dot Pair's read their own folder alone
+      # (items 4110 and 4239).
+      - name: Which packages and workflows the change reaches
         id: decide
-        env:
-          EVENT: ${{ github.event_name }}
-          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
         run: |
-          decide() {
-            {
-              echo "workflows=$1"
-              echo "python=$2"
-              echo "engine=$3"
-              echo "look=$4"
-              echo "pair=$5"
-            } >> "$GITHUB_OUTPUT"
-          }
-          # A pull request is read against the first parent of the merge its run checks: the event's base sha stays
-          # where main stood when the branch was last pushed, so a main that moved since lent the diff its own files
-          # (151 files on this rule's own pull request, #1838, that changed 18).
-          BASE=""
-          if [[ "$EVENT" == "pull_request" ]]; then
-            if ! BASE="$(git rev-parse HEAD^1)"; then
-              BASE=""
-            fi
-            echo "the merge's first parent: ${BASE:-none found}"
-          fi
-          if [[ "$EVENT" == "merge_group" ]]; then
-            BASE="$MERGE_BASE"
-            echo "the merge group's base: ${BASE:-none found}"
-          fi
-          if [[ "$EVENT" == "push" ]]; then
-            if ! BASE="$(gh api "repos/$REPO/actions/workflows/gate.yml/runs?branch=main&status=success&per_page=1" \
-              --jq '.workflow_runs[0].head_sha // ""')"; then
-              BASE=""
-            fi
-            echo "main's last green gate ran on: ${BASE:-none found}"
-          fi
-          if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "the base is not a sha; everything runs"
-            decide true true true true true
-            exit 0
-          fi
-          if ! git fetch --no-tags --depth=1 origin "$BASE"; then
-            echo "the base could not be fetched; everything runs"
-            decide true true true true true
-            exit 0
-          fi
-          if ! files="$(git diff --name-only --no-renames "$BASE" HEAD)"; then
-            echo "the changed files could not be listed; everything runs"
-            decide true true true true true
-            exit 0
-          fi
-          # zizmor reads all of .github/.
-          workflows=false
-          if printf '%s\n' "$files" | grep -q '^\.github/'; then
-            workflows=true
-          fi
-          # The iPhone engine's tests (`engine` below) read ios/DotEngine/, the sync contract and the shared fixture, and
-          # scripts/settled_times.py gives their sources the times a kept build is judged by.
-          engine=false
-          if printf '%s\n' "$files" | grep -qE \
-            '^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|scripts/settled_times\.py$|\.github/workflows/gate\.yml$)'; then
-            engine=true
-          fi
-          # DotLook's steps of that job read ios/DotLook/ alone, and the engine reads nothing of it: of 65 merged pull
-          # requests that ran the job in three days, two had changed it, and each waited two minutes for it (item 4239).
-          look=false
-          if printf '%s\n' "$files" | grep -qE \
-            '^(ios/DotLook/|\.github/workflows/gate\.yml$)'; then
-            look=true
-          fi
-          # Dot Pair's tests (`engine` below) read pair/ alone; this file, which holds their job, selects them too
-          # (item 4110: they ran in no workflow before).
-          pair=false
-          if printf '%s\n' "$files" | grep -qE \
-            '^(pair/|\.github/workflows/gate\.yml$)'; then
-            pair=true
-          fi
-          echo "workflows: $workflows, engine: $engine, look: $look, pair: $pair"
-          # The gate's macOS jobs (scripts/python_ci.py): skipped only when every file is one nothing of them reads.
-          if ! python="$(printf '%s\n' "$files" | python3 scripts/python_ci.py)"; then
-            echo "the gate's macOS jobs: their check failed, so they run"
-            python=true
-          elif [[ "$python" != "true" && "$python" != "false" ]]; then
-            echo "the gate's macOS jobs: their check gave no answer ($python), so they run"
-            python=true
-          else
-            echo "the gate's macOS jobs: $python"
-          fi
-          decide "$workflows" "$python" "$engine" "$look" "$pair"
-
-  gate:
-    # Not on a pull request (item 1886): it runs on the push to main that merges one. A push whose files nothing of
-    # this job reads skips it (scripts/python_ci.py); a decision that failed or was not made (a release, a run by hand)
-    # runs it.
-    needs: [prose, changes]
-    if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request'
-      && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
-    # Main's runs ask for Dot's own Mac under a label of their own (item 3838): on 2026-12-22 GitHub gave this job no
-    # macOS runner in two attempts, and every merge waited. The dispatcher makes a runner with this label only for a run
-    # of the gate on main and serves it before the pull requests' jobs. A release and a branch's run by hand keep
-    # GitHub's runner. Part 2 stays there too: `dotx eval check` fails on Dot's Mac (item 3410).
-    # Main's runs ask for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise: an
-    # Intel one, as GitHub ends a job no Apple silicon Mac took in 15 minutes and every merge then waits (item 4070). The
-    # night runs what these two jobs run on Apple silicon, the owner's kind of Mac (smoke-macos.yml).
-    runs-on: >-
-      ${{ vars.DOT_MACS == 'true' && github.ref == 'refs/heads/main'
-      && fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-26-intel' }}
-    timeout-minutes: 30
-    env:
-      DOT_HOME: ${{ github.workspace }}/.ci/home
-      DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
-      DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
-      # Where Playwright keeps the browsers the prepare step cached, so the tests find the same ones the locked
-      # Playwright names (item 3060, as smoke-macos.yml and browser.yml do).
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
-      # The runner's /etc/localtime is not a link into the zone database, so the zone is named here.
-      TZ: UTC
-      # On main's push the smoke tests that run on Linux in a pull request (item 2703) are not run again here: only the
-      # ones tests/smoke/linux_macos_only.tsv names or whose file Linux cannot import (`tests` runs the rest, on this
-      # push too). A run by hand and the night's (smoke-macos.yml) run all of them.
-      SMOKE_SCOPE: >-
-        ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
-        && '--macos-smoke-only' || '' }}
-      # The unit tests Linux runs with a stand-in for macOS's kernel (tests/unit/conftest.py, item 4239) run on a Mac
-      # before a release and by hand here, and each night (smoke-macos.yml); on main's push the ones Linux leaves out.
-      UNIT_SCOPE: >-
-        ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
-        && '--macos-only' || '--macos-only --kernel-paths' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
-      # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
-      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060). Main's push runs none of
-      # them, and their cache took a minute of each job (item 4239).
-      - uses: ./.github/actions/prepare # zizmor: ignore[self-repository]
-        # It takes a minute or two; one that hung held main for 34 (item 4239).
-        timeout-minutes: 10
-        with:
-          ripgrep: true
-          browsers: ${{ env.SMOKE_SCOPE == '' }}
-      - name: Throw-away home
-        run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-      # On main's push only the unit tests Linux leaves out (tests/unit/conftest.py: its list and the tests marked macos),
-      # as `tests` runs every other one; UNIT_SCOPE adds the kernel's to a release and a run by hand.
-      - name: Unit tests that need macOS
-        run: |
-          uv run pytest tests/unit -q -n auto -p no:cacheprovider $UNIT_SCOPE \
-            -m "not live and not internet and not hosted"
-      # The smoke tests' files are dealt to three parts in turn (tests/smoke/conftest.py). One is run here, beside the
-      # unit tests, and the other two in `smoke`: in halves, this job went on for minutes after the other (item 4239).
-      - name: Offline smoke tests, part 1
-        # One retry of the tests that failed, as part 2 has: in thirty days this part was red ten times on main for a
-        # commit that passed when it was run again (item 4239). A second failure fails this job, and ci with it.
-        run: |
-          run_part() {
-            uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --part 2/3 --durations=10 $SMOKE_SCOPE \
-              -m "not live and not browser and not internet and not desktop and not hosted" "$@"
-          }
-          if run_part; then
-            exit 0
-          fi
-          echo "smoke part 1 failed once; running its failed tests once more. A second failure fails this job and ci."
-          # Named on the run's page: a test that fails once and then passes is a fault too.
-          failed="$RUNNER_TEMP/pytest-cache/v/cache/lastfailed"
-          [[ ! -f "$failed" ]] || jq -r 'keys[] | "::warning title=Failed once::" + .' "$failed"
-          rm -rf "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-          mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-          run_part --last-failed --last-failed-no-failures all
-
-  smoke:
-    name: gate (part 2)
-    # Not on a pull request (item 1886): it runs on the push to main that merges one. A push whose files nothing of
-    # this job reads skips it (scripts/python_ci.py); a decision that failed or was not made (a release, a run by hand)
-    # runs it.
-    needs: [prose, changes]
-    if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request'
-      && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
-    # Item 3410 moved main's runs to Dot's own Mac (label `dot-mac-main`); its first run there failed `dotx eval check`
-    # (three browser form tasks whose site took no request) that passes on GitHub's runner, so the job is back there
-    # until that difference is understood. The dispatcher still serves the label first. An Intel Mac, as above.
-    runs-on: macos-26-intel
-    # Room for one retry of the failed smoke tests below; a second failure ends the job. On main's push
-    # a green run takes 3 to 8 minutes; one that stood still held every merge for 47 (item 4403). A release and a run by
-    # hand play the eval references too.
-    timeout-minutes: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 15 || 50 }}
-    env:
-      DOT_HOME: ${{ github.workspace }}/.ci/home
-      DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
-      DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
-      # Where Playwright keeps the browsers the prepare step cached, so the tests find the same ones the locked
-      # Playwright names (item 3060, as smoke-macos.yml and browser.yml do).
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
-      TZ: UTC
-      SMOKE_SCOPE: >-
-        ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
-        && '--macos-smoke-only' || '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
-      # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
-      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060). Not on main's push, as above.
-      - uses: ./.github/actions/prepare # zizmor: ignore[self-repository]
-        timeout-minutes: 10
-        with:
-          ripgrep: true
-          browsers: ${{ env.SMOKE_SCOPE == '' }}
-      - name: Throw-away home
-        run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-      # Not on main's push (item 4239): the night runs it (smoke-macos.yml), and so do a release and a run by hand here.
-      # A change that breaks a reference is seen the next morning.
-      - name: Eval references
-        if: ${{ env.SMOKE_SCOPE == '' }}
-        run: uv run dotx eval check
-      - name: Offline smoke tests, part 2
-        # One retry of the tests that failed (pytest's --last-failed, its cache under the runner's temp): the second
-        # result is the job's, and a failure that is still there fails this job, and ci with it. Not continue-on-error.
-        # A first run that recorded no failure (it broke before) runs every test again.
-        run: |
-          run_part() {
-            uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --part 1,3/3 --durations=10 $SMOKE_SCOPE \
-              -m "not live and not browser and not internet and not desktop and not hosted" "$@"
-          }
-          if run_part; then
-            exit 0
-          fi
-          echo "smoke part 2 failed once; running its failed tests once more. A second failure fails this job and ci."
-          # Named on the run's page: a test that fails once and then passes is a fault too.
-          failed="$RUNNER_TEMP/pytest-cache/v/cache/lastfailed"
-          [[ ! -f "$failed" ]] || jq -r 'keys[] | "::warning title=Failed once::" + .' "$failed"
-          rm -rf "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-          mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-          run_part --last-failed --last-failed-no-failures all
+          git show HEAD^1:scripts/test_impact.py > "$RUNNER_TEMP/test_impact.py"
+          all="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+          # A comparison that fails leaves the whole list: then every changed file counts.
+          files="$(python3 "$RUNNER_TEMP/test_impact.py" changed --base "$(git rev-parse HEAD^1)")" || files="$all"
+          has() { if grep -qE "$1" <<<"$2"; then echo true; else echo false; fi; }
+          {
+            echo "workflows=$(has '^\.github/' "$all")"
+            echo "engine=$(has '^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|scripts/settled_times\.py$|\.github/workflows/gate\.yml$)' "$files")"
+            echo "look=$(has '^(ios/DotLook/|\.github/workflows/gate\.yml$)' "$files")"
+            echo "pair=$(has '^(pair/|\.github/workflows/gate\.yml$)' "$files")"
+          } | tee -a "$GITHUB_OUTPUT"
 
   # After every other job of a run on main (item 1899): the issue "main is red on macOS" is opened, or told again, when
   # this run failed, and closed when it passed (scripts/main_macos_green.py reads this run from its other jobs). Only
-  # the gate's red holds merges (the owner's decision of 2026-12-06); the night's workflows keep fix items of their
-  # own. Not for a pull request, which runs no macOS job, nor for a release.
+  # the gate's red holds merges (the owner's decision of 2026-12-06); the other nights keep fix items of their own. Not
+  # for a pull request nor for a release, nor for a night that ran no test and found nothing wrong.
   main-health:
-    needs: [prose, checks, plan, tests, impact-map, changes, gate, smoke, zizmor, ci]
-    if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    needs: [plan, impact-map, ci]
+    if: >-
+      ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && (needs.plan.outputs.moved != 'false' || needs.ci.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -938,31 +683,19 @@ jobs:
   # passed or did not run, and fails when one failed: a skipped audit is not a failure, and a red one
   # is. A pull request that changes prose alone reaches it with every heavy job skipped, and passes.
   ci:
-    needs: [prose, guards, fast-lane, checks, plan, tests, gate, smoke, engine, zizmor]
+    needs: [prose, guards, fast-lane, checks, plan, tests, engine, zizmor]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every part passed, or did not run
         env:
-          PROSE: ${{ needs.prose.result }}
-          GUARDS: ${{ needs.guards.result }}
-          FAST_LANE: ${{ needs.fast-lane.result }}
-          CHECKS: ${{ needs.checks.result }}
-          GATE: ${{ needs.gate.result }}
-          SMOKE: ${{ needs.smoke.result }}
-          PLAN: ${{ needs.plan.result }}
-          TESTS: ${{ needs.tests.result }}
-          ENGINE: ${{ needs.engine.result }}
-          ZIZMOR: ${{ needs.zizmor.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          fail=0
-          for name in PROSE GUARDS FAST_LANE CHECKS PLAN TESTS GATE SMOKE ENGINE ZIZMOR; do
-            result="${!name}"
-            echo "$name $result"
-            case "$result" in
-              success|skipped) ;;
-              *) fail=1 ;;
-            esac
-          done
-          exit "$fail"
+          # A green run against another branch would stand for main when the pull request is turned to it, unread.
+          if [[ -n "$GITHUB_BASE_REF" && "$GITHUB_BASE_REF" != main ]]; then
+            echo "::error::this pull request is against $GITHUB_BASE_REF: turn it to main and push again"
+            exit 1
+          fi
+          jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" > /dev/null

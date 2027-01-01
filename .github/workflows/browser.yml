@@ -1,5 +1,6 @@
 # Every browser test (item 486): the smoke tests marked browser, against local pages and a local daemon, in Google
-# Chrome (on the runner's image), Playwright's headless shell and WebKit (the phone's engine). They run every night and
+# Chrome (on the runner's image), Playwright's headless shell and WebKit (the phone's engine). They run every night after
+# something they read changed (.github/actions/moved, item 4489) and
 # on demand (`gh workflow run browser.yml --ref <branch>` runs them on a branch), and nowhere else: a pull request, a
 # push to main and a release run no browser test (the owner's decision of 2026-12-06, evening, item 2723: every day's
 # merges are checked by the fast Linux checks, plus, for a pull request that touches ios/, one iPhone compile on one
@@ -12,8 +13,9 @@
 name: browser
 
 on:
+  # In the evening, as the gate's night (gate.yml says why).
   schedule:
-    - cron: "43 1 * * *"
+    - cron: "43 18 * * *"
   workflow_dispatch:
 
 # The jobs only read the code: the token GitHub hands them can do nothing more.
@@ -29,6 +31,28 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  moved:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The workflow's own runs are read to find the last green night.
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      moved: ${{ steps.moved.outputs.moved || 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Whether anything these tests read changed since the last green night
+        id: moved
+        if: ${{ github.event_name == 'schedule' }}
+        uses: ./.github/actions/moved # zizmor: ignore[self-repository]
+        with:
+          workflow: browser.yml
+          token: ${{ github.token }}
+          unread: ios pair roadmap changes
+
   # The suite in four shards, each on a macOS runner of its own and one worker (a runner has three cores and a worker
   # drives a Chrome and a daemon of its own, and at two or three workers pages ran out of their time), at once. The
   # account's five macOS runners are shared with gate.yml and ios.yml: run 46158360944, the suite on one runner, took
@@ -38,6 +62,8 @@ jobs:
   # file keeps its shard until the times are recorded again, and a new file goes to the shard its path names.
   shard:
     name: browser (shard ${{ matrix.shard }} of 4)
+    needs: [moved]
+    if: ${{ needs.moved.outputs.moved == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -94,10 +120,11 @@ jobs:
           if-no-files-found: ignore
 
   # The run's one verdict, under the name the suite's single job had (`browser`): it names each failed test of every
-  # shard and fails when a shard did not pass. Not when the run was cancelled, which says nothing.
+  # shard and fails when a shard did not pass. Not when the run was cancelled, which says nothing, nor in a night before
+  # which nothing changed: that run is green, as the one it stands on was.
   browser:
-    needs: [shard]
-    if: ${{ !cancelled() }}
+    needs: [moved, shard]
+    if: ${{ !cancelled() && needs.moved.outputs.moved != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -136,8 +163,8 @@ jobs:
   # (scripts/main_macos_green.py, item 1936). It holds no merge: only the gate does; the owner's deploy waits for the
   # night's run to pass (scripts/main_macos_green.py check).
   main-health:
-    needs: [shard, browser]
-    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    needs: [moved, shard, browser]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.moved.outputs.moved != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

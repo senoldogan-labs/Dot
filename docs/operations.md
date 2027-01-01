@@ -43,12 +43,12 @@ git push origin v0.1.0
 ```
 
 The workflow publishes only what the gate passed again (item 457): a first job checks that the tagged commit is a commit
-of `main` and that the tag and the version agree, the whole gate then runs again on that commit (`gate.yml` is called,
-whatever the change; it runs no browser and no iPhone UI test, which run every night, `browser.yml` and `ios.yml`,
-item 2723), and only when both
+of `main` and that the tag and the version agree; every test that runs on Linux and every one on macOS then runs again
+on that commit (`gate.yml` and `smoke-macos.yml` are called, whatever the change; no browser and no iPhone UI test, which
+run at night, `browser.yml` and `ios.yml`, item 2723), and only when all
 passed does the build job build the source distribution and wheel with `uv build`. The separate publish job downloads
 only those distributions from that run and uploads them with `uv publish`; a failed or cancelled job before it skips
-it, and nothing reaches PyPI. A tag to publish is about eight minutes from PyPI. When the run is red, fix it on `main`
+it, and nothing reaches PyPI. A tag to publish is about a quarter of an hour from PyPI. When the run is red, fix it on `main`
 and make the release again with the next version: PyPI takes a version once, and the tag that failed published nothing,
 and no release was made on it. These checks
 stop a mistake, not someone who holds a token that can push tags (a leaked one, or an agent working under your login):

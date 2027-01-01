@@ -14,9 +14,11 @@ final class PushLinkLiveUITests: XCTestCase {
         // This fixture run resolves through the same run resolver as a notification.
         app.open(try XCTUnwrap(URL(string: "dotnext://run/run_lead")))
         XCTAssertTrue(app.buttons["botChat.pill"].waitForExistence(timeout: 10), "the linked chat opened")
-        let edge: XCUICoordinate = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-        edge.withOffset(CGVector(dx: 2, dy: 0)).press(
-            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
+        let edge: XCUICoordinate = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 2, dy: 0))
+        let across: XCUICoordinate = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+        edge.press(forDuration: 0.1, thenDragTo: across)
+        // iOS takes no swipe while the page still slides in, which a slow Mac shows for a while.
+        if !chats.waitForExistence(timeout: 5) { edge.press(forDuration: 0.1, thenDragTo: across) }
         XCTAssertTrue(chats.waitForExistence(timeout: 10), "Back returned to the root bar")
         XCTAssertTrue(chats.isSelected, "Back returns to Chats")
     }

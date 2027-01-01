@@ -1,56 +1,62 @@
-# The offline smoke tests, all of them, on a macOS runner every night and when asked (item 2714). A pull request runs
-# the ones that can run on Linux (gate.yml `tests`, item 2703) and main's push runs the macOS-only ones
-# (tests/smoke/linux_macos_only.tsv, `--macos-smoke-only`), so the portable ones are checked on macOS here: a break that
-# only macOS shows is seen the next morning. A pull request also runs here, on one macOS runner, the macOS-only tests
-# (`--macos-smoke-only`) of the smoke test files the gate's selection chose for it (scripts/test_impact.py `plan`, from
-# the map main's full run left in the Actions cache; every one when the selection is everything), when its files can
-# affect them at all (scripts/ui_ci.py, scripts/python_ci.py): the owner's decision of 2026-12-09, item 3039, split as
-# main's push splits them since item 3199, so a selection with no macOS-only test spends no macOS runner. The `select`
-# job decides, with main's copy
-# of the scripts (the merge's first parent); a pull request that touches nothing they read, a draft and a fork's pull
-# request run no macOS job, and scripts/merge_pr.py waits for this run and refuses a merge while it is red or going.
-# A red night opens, or tells again, the fix item "smoke-macos is red on main" (label flaky-or-red-suite) and a green
-# night closes it; a night holds no merge, and the owner's deploy waits for the night's run to pass
-# (scripts/main_macos_green.py check). The night also runs the unit tests that need macOS, which main's gate runs on an
-# Intel Mac (item 4070), so that Apple silicon, the owner's kind of Mac, sees them each day; the unit tests Linux runs
-# with stand-ins for macOS's kernel (`--kernel-paths`, item 4239); and `dotx eval check`, which no push to main runs.
+# The tests on macOS (items 2714 and 3039). A pull request runs here, on one Intel Mac, the tests only macOS runs of the
+# test files the gate's selection chose for it (scripts/test_impact.py `plan`), when its files can affect them at all
+# (scripts/ui_ci.py): the unit tests that drive macOS itself (`--macos-only`) and the smoke tests Linux has no stand-in
+# for (`--macos-smoke-only`). The `select` job decides, with main's copy of the scripts; a change of comments alone, a
+# draft and a fork's pull request run no Mac. scripts/merge_pr.py waits for this run and refuses a merge while it is red
+# or going. A push to main runs nothing here.
+#
+# The night, a release (release.yml calls this) and a run by hand run every offline smoke test, the unit tests that need
+# macOS with those Linux runs with a stand-in for its kernel (`--kernel-paths`, item 4239), and `dotx eval check`, on
+# Apple silicon, the owner's kind of Mac; the night only when something they read changed since a night last passed. A
+# red night opens, or tells again, the fix item "smoke-macos is red on main" (label flaky-or-red-suite) and a green one
+# closes it; it holds no merge, and the owner's deploy waits for the night to pass (scripts/main_macos_green.py check).
 name: smoke-macos
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
+  # In the evening, as the gate's night (gate.yml says why).
   schedule:
-    - cron: "37 1 * * *"
+    - cron: "37 18 * * *"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new run of a pull request or a branch stops the one still going; the night's run of main is never stopped.
+# A new run of a pull request or a branch stops the one still going; main's and a release's are never stopped.
 concurrency:
   group: smoke-macos-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   select:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The workflow's own runs are read to find the last green night.
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      run: ${{ steps.whole.outputs.run || steps.pick.outputs.run }}
+      run: ${{ steps.pick.outputs.run || steps.moved.outputs.moved || 'true' }}
       files: ${{ steps.pick.outputs.files }}
+      units: ${{ steps.pick.outputs.units }}
     steps:
-      - name: Every smoke test, whole
-        id: whole
-        if: ${{ github.event_name != 'pull_request' }}
-        run: echo "run=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'pull_request' }}
         with:
           persist-credentials: false
           # The merge a pull request's run checks, and its first parent: main as the merge has it.
           fetch-depth: 2
-      # The map the gate's selection reads (gate.yml `plan`), which main's full run keeps in the Actions cache.
+      - name: Whether anything these tests read changed since the last green night
+        id: moved
+        if: ${{ github.event_name == 'schedule' }}
+        uses: ./.github/actions/moved # zizmor: ignore[self-repository]
+        with:
+          workflow: smoke-macos.yml
+          token: ${{ github.token }}
+          unread: ios pair roadmap changes
+      # The map the gate's selection reads (gate.yml `plan`), which the night's whole run keeps in the Actions cache.
       - name: The map of the tests' files
         if: ${{ github.event_name == 'pull_request' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -60,32 +66,37 @@ jobs:
           key: impact-map-v2-restore
           restore-keys: |
             impact-map-v2-
-      - name: The smoke test files the change reaches
+      - name: The test files the change reaches
         id: pick
         if: ${{ github.event_name == 'pull_request' }}
         env:
           # A draft or a fork's pull request spends no Mac runner; marking a draft ready starts the run again.
           SKIP: ${{ github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$SKIP" == "true" ]]; then
-            echo "a draft or a fork's pull request runs no smoke test on macOS"
+            echo "a draft or a fork's pull request runs no test on macOS"
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           base="$(git rev-parse HEAD^1)"
-          scripts=scripts
-          if git cat-file -e "HEAD^1:scripts/ui_ci.py" 2>/dev/null; then
-            mkdir -p "$RUNNER_TEMP/main"
-            git archive HEAD^1 scripts | tar -x -C "$RUNNER_TEMP/main"
-            scripts="$RUNNER_TEMP/main/scripts"
-          else
-            echo "main has no scripts/ui_ci.py yet; this branch's decides"
-          fi
-          changed="$(git diff --name-only --no-renames "$base" HEAD)"
+          mkdir -p "$RUNNER_TEMP/main"
+          git archive HEAD^1 scripts | tar -x -C "$RUNNER_TEMP/main"
+          scripts="$RUNNER_TEMP/main/scripts"
+          # A comparison that fails leaves the whole list: then every changed file counts.
+          changed="$(python3 "$scripts/test_impact.py" changed --base "$base")" \
+            || changed="$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)"
           if [[ "$(python3 "$scripts/ui_ci.py" smoke-affected <<<"$changed")" != "true" ]]; then
-            echo "no changed file can affect the smoke tests on macOS"
+            # scripts/merge_pr.py reads this line.
+            echo "smoke on macOS: 0 files"
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          # As the gate's `plan`: a map the pull request's own runs kept is not the night's.
+          own="$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=$GITHUB_REF&key=impact-map" --jq .total_count)" || own=unread
+          if [[ "$own" != 0 ]]; then
+            echo "the pull request's own cache may hold a map ($own); every test that needs macOS runs"
+            rm -f .ci/impact-map.json
           fi
           python3 "$scripts/test_impact.py" plan --map .ci/impact-map.json --base "$base" --workers 4 --max-shards 8 \
             | python3 "$scripts/ui_ci.py" smoke-plan >> "$GITHUB_OUTPUT"
@@ -93,8 +104,8 @@ jobs:
   smoke:
     needs: [select]
     if: >-
-      ${{ github.event_name != 'pull_request' || (needs.select.outputs.run == 'true'
-      && github.event.pull_request.head.repo.full_name == github.repository) }}
+      ${{ needs.select.outputs.run == 'true' && (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository) }}
     # Dot's own Mac (item 3214): a cloud Mac mini that runs one job at a time on a fresh, single-use runner as a user that
     # holds no credentials, then resets and reboots, so the account's five GitHub macOS runners are left to ios.yml. The
     # runner exists only while a job from this repository waits and no fork's job asks for it (roadmap/3214.md); the
@@ -105,12 +116,13 @@ jobs:
     runs-on: >-
       ${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]')
       || github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}
-    # A pull request's longest green run took 15 minutes, and two that hung held its merge for 47 and 49 (items 4034
-    # and 4169).
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 60 }}
+    # A pull request's longest green run took 15 minutes before it ran the unit tests too, 4 minutes when it runs them
+    # all; two that hung held its merge for 47 and 49 (items 4034 and 4169).
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 25 || 60 }}
     env:
-      # The files a pull request runs the macOS-only tests of, separated by spaces; empty for every smoke test.
+      # The files a pull request runs the macOS-only tests of, separated by spaces.
       FILES: ${{ needs.select.outputs.files }}
+      UNITS: ${{ needs.select.outputs.units }}
       DOT_HOME: ${{ github.workspace }}/.ci/home
       DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
       DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
@@ -128,9 +140,17 @@ jobs:
           browsers: ${{ github.event_name != 'pull_request' }}
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
+      # The whole of them runs in `gate-parts`.
+      - name: Unit tests that need macOS
+        if: ${{ needs.select.outputs.units != '' }}
+        run: |
+          tr ' ' '\n' <<< "$UNITS" > "$RUNNER_TEMP/units.txt"
+          uv run pytest tests/unit -q -n auto -p no:cacheprovider -o faulthandler_timeout=300 --macos-only \
+            --files-from "$RUNNER_TEMP/units.txt" -m "not live and not internet and not hosted"
       - name: Offline smoke tests
-        # One retry of the tests that failed, as the gate's part 2 has: the second result is the job's. A test that
-        # goes on for five minutes prints where every thread stands, so that a hang names itself.
+        # One retry of the tests that failed: the second result is the job's. A test that goes on for five minutes prints
+        # where every thread stands, so that a hang names itself.
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.select.outputs.files != '') }}
         run: |
           selected=()
           if [[ -n "$FILES" ]]; then
@@ -154,12 +174,12 @@ jobs:
           mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
           run_all --last-failed --last-failed-no-failures all
 
-  # What else main's gate runs on macOS, on an Intel Mac (item 4070): the night runs it on Apple silicon, the owner's
-  # kind, with what the gate leaves to Linux's stand-ins and to the night (the header). GitHub's whatever DOT_MACS says,
-  # as `dotx eval check` fails on Dot's own Mac (item 3410). Each step has a limit of its own (both take a few minutes):
-  # GitHub ends a job at its limit as cancelled, and a hang is a failure.
+  # The unit tests that need macOS, and the evaluations' references. GitHub's Mac whatever DOT_MACS says, as `dotx eval
+  # check` fails on Dot's own (item 3410). Each step has a limit of its own (both take a few minutes): GitHub ends a job
+  # at its limit as cancelled, and a hang is a failure.
   gate-parts:
-    if: ${{ github.event_name != 'pull_request' }}
+    needs: [select]
+    if: ${{ github.event_name != 'pull_request' && needs.select.outputs.run == 'true' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -193,7 +213,7 @@ jobs:
   # does not silence the other's failure (item 4070). The label flaky-or-red-suite is made when missing (the other fix
   # items of main_macos_green.py use it too).
   report:
-    needs: [smoke, gate-parts]
+    needs: [select, smoke, gate-parts]
     if: >-
       ${{ always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure')
       || needs.smoke.result == 'success' && needs.gate-parts.result == 'success') }}

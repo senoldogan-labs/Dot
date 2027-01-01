@@ -14,8 +14,8 @@ to it is not prose alone:
 
 Only Markdown is prose: a page's folder holds more than pages, and a schema under `docs/schemas/` that a test reads is
 not (a change to it runs the gate). A new page a test or a script reads is added to `READ_BY_THE_GATE` here and to the
-push filter of the workflow; tests/unit/test_prose_ci.py holds the two equal. The `prose` job runs this script only when
-the change touches neither it nor `gate.yml`, so a branch cannot answer for the gate that reads it.
+push filter of the workflow; tests/unit/test_prose_ci.py holds the two equal. The `prose` job runs main's copy of this
+script, so a branch cannot answer for the gate that reads it.
 
 Reads the changed paths on stdin, one per line, and prints ``true`` or ``false``: whether every one is prose. A file
 that is not one of those Markdown forms is not prose, so the gate runs. Stdlib only, so the job that asks it needs no

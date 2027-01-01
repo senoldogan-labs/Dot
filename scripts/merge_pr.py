@@ -8,10 +8,9 @@ moved since the pull request's checks began under none of its files, or in one o
 again on what the merge would make. A pull request's checks
 are the gate, the selected iPhone compile and the selected macOS smoke tests (item 3485).
 What a break across files that neither shares, or that only a whole suite shows, leaves to the merge shows after it, in
-`main`'s own runs of the gate (Linux smoke, the unit tests and the macOS jobs the push's files can affect; item 2714)
-and of ios.yml (`engine` and `build`, each unless the pull request's run passed it over the very same files, item
-4173), and in the night's whole runs of the three workflows (item 2723). The issue "main
-is red on macOS" says so (item 1899).
+`main`'s own runs of the gate (the tests what changed since it was last green can reach) and of ios.yml (`engine` and
+`build`, each unless the pull request's run passed it over the very same files, item 4173), and in the night's whole
+runs (item 2723). The issue "main is red on macOS" says so (item 1899).
 
 The two UI workflows on GitHub hold a merge as the gate does (the owner's decision of 2026-12-09, replacing the
 night-only rule of 2026-12-06): the latest run of each of ios.yml and smoke-macos.yml for the pull request's head
@@ -133,6 +132,7 @@ def _sibling(name: str) -> ModuleType:
 
 
 main_macos_green: ModuleType = _sibling("main_macos_green")
+test_impact: ModuleType = _sibling("test_impact")
 fast_lane: ModuleType = _sibling("fast_lane")
 prose_ci: ModuleType = _sibling("prose_ci")
 ui_ci: ModuleType = _sibling("ui_ci")
@@ -335,27 +335,17 @@ def _zero_smoke_selection(log: str) -> bool:
 
 
 _IOS_SELECTION_LINE: re.Pattern[str] = re.compile(
-    r"(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z +)?\d+ files change; compile (True|False), parts (\[[^\]]*\])"
+    r"(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z +)?\d+ files change; compile (True|False)"
 )
 
 
 def _ios_delta_jobs(log: str) -> tuple[str, ...] | None:
     """Required jobs printed by main's ``ui_ci.py ios`` in the ``select`` log (item 3456), or ``None`` if absent or
     invalid (fail closed to the whole diff)."""
-    matches: list[re.Match[str]] = [
-        match for line in log.splitlines() if (match := _IOS_SELECTION_LINE.fullmatch(line.strip()))
-    ]
-    if len(matches) != 1:
+    said: list[str] = [match[1] for line in log.splitlines() if (match := _IOS_SELECTION_LINE.fullmatch(line.strip()))]
+    if len(said) != 1:
         return None
-    compile_flag, raw_parts = matches[0].groups()
-    try:
-        parsed: object = json.loads(raw_parts.replace("'", '"'))
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(parsed, list) or not all(isinstance(part, str) and part in ui_ci.IOS_PARTS for part in parsed):
-        return None
-    # Item 3485: pull requests run `build` only (UI test parts moved to night and manual runs).
-    return ("build",) if compile_flag == "True" else ()
+    return ("build",) if said == ["True"] else ()
 
 
 def missing_native_jobs(
@@ -752,6 +742,14 @@ def _changed_files(number: int) -> list[str]:
     ]
 
 
+def _without_comments(changed: list[str], head: str) -> list[str]:
+    """``changed`` without the files of which only comments differ at ``head``, as the gate's `changes` job reads it
+    (scripts/test_impact.py)."""
+    base: str = _run(["git", "merge-base", "origin/main", head]).strip()
+    same: frozenset[str] = test_impact.in_comments(base, head, changed)
+    return [path for path in changed if path not in same]
+
+
 def merge(number: int, method: str) -> int:
     """Merge the pull request ``number`` by ``method``, or bring it up to main; the script's exit code.
 
@@ -785,13 +783,16 @@ def merge(number: int, method: str) -> int:
             f"the gate's run {run.run_id} for {head} is {run.status}/{run.conclusion or 'none'}: merge once it passed"
         )
     gate_jobs: list[NativeJob] = _run_jobs(run.run_id)
+    _run(["git", "fetch", "--quiet", "origin", "main", head])
     missing: tuple[str, ...] = missing_native_jobs("gate.yml", changed, gate_jobs, "")
+    if missing:
+        # A file of which only comments differ starts no Mac (item 4489).
+        missing = missing_native_jobs("gate.yml", _without_comments(changed, head), gate_jobs, "")
     if missing:
         raise MergeRefused(_native_refusal("gate.yml", run.run_id, missing))
     held: list[str] = _ui_refusals(head, changed)
     if held:
         raise MergeRefused("; ".join(held))
-    _run(["git", "fetch", "--quiet", "origin", "main", head])
     # Prose alone, or a fast-lane fix of a red main, skips the gate's `checks`: either must still hold.
     if _checks_skipped(run.run_id, gate_jobs) and not prose_ci.prose_only(changed):
         lane: str | None = _lane_refusal(number)

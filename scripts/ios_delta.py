@@ -2,8 +2,8 @@
 (item 3456).
 
 ios.yml's `select` job pipes the pull request's whole diff (the merge it checks against main, first parent) through
-this script and the result into scripts/ui_ci.py `ios`, which maps files to the compile and the test parts. There are
-two paths, and the job's log names the one it took:
+this script and the result into scripts/ui_ci.py `ios`, which says whether the files compile the app. There are two
+paths, and the job's log names the one it took:
 
 - Since the verified head. The newest earlier run of ios.yml for the same branch that succeeded and whose `build` job
   passed names a head whose iPhone parts passed (:func:`verified_base`; a draft's or a fork's run builds nothing and is
@@ -69,8 +69,10 @@ def descends(compare: dict[str, object]) -> bool:
 
 
 def choose(whole: list[str], delta: list[str] | None) -> list[str]:
-    """The files the selection reads: those of the delta the whole diff holds too, or the whole diff without a delta."""
-    if delta is None:
+    """The files the selection reads: those of the delta the whole diff holds too, or the whole diff without a delta.
+    A delta that changes what the checks are (a workflow, a script of theirs) says that the verified head passed other
+    ones, and is none."""
+    if delta is None or any(path.startswith((".github/", "scripts/")) for path in delta):
         return whole
     held: frozenset[str] = frozenset(whole)
     return [path for path in delta if path in held]
@@ -128,9 +130,10 @@ def _git(arguments: list[str]) -> str:
 
 
 def _changed_since(base: str, head: str) -> list[str]:
-    """`git diff --name-only --no-renames base head`, after fetching the two commits: a name diff reads their trees."""
+    """`git diff --name-only --no-renames base head`, after fetching the two commits: a name diff reads their trees.
+    With ``-z``, as git puts a name with a letter beyond ASCII in quotes otherwise."""
     _git(["fetch", "--quiet", "--no-tags", "--depth=1", "origin", base, head])
-    return [line for line in _git(["diff", "--name-only", "--no-renames", base, head]).splitlines() if line]
+    return [name for name in _git(["diff", "--name-only", "--no-renames", "-z", base, head]).split("\0") if name]
 
 
 def main() -> None:
