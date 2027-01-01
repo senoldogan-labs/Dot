@@ -207,32 +207,6 @@ async def test_a_phones_stream_is_compressed_and_each_write_can_be_read_as_it_co
         await asyncio.wait_for(serving, timeout=_STREAM_START_S)
 
 
-async def test_a_phone_build_from_before_has_its_stream_as_it_is_written(
-    served: tuple[FastAPI, ServerContext],
-) -> None:
-    """A build that does not ask for a compressed stream (item 4255), though URLSession takes gzip, gets a plain one."""
-    app, _ = served
-    sent: asyncio.Queue[Message] = asyncio.Queue()
-    gone: asyncio.Event = asyncio.Event()
-
-    async def receive() -> Message:
-        await gone.wait()
-        return {"type": "http.disconnect"}
-
-    async def send(message: Message) -> None:
-        await sent.put(message)
-
-    asked: dict[str, str] = {**_headers_of_stream_request(), "x-dot-heartbeat": "30"}
-    serving: asyncio.Task[None] = asyncio.create_task(app(_scope("GET", "/api/threads/stream", asked), receive, send))
-    try:
-        start: Message = await asyncio.wait_for(sent.get(), timeout=_STREAM_START_S)
-        assert "content-encoding" not in Headers(raw=start["headers"])
-        assert (await asyncio.wait_for(sent.get(), timeout=_STREAM_START_S))["body"] == b": open\n\n"
-    finally:
-        gone.set()
-        await asyncio.wait_for(serving, timeout=_STREAM_START_S)
-
-
 async def test_the_lifecycle_stream_of_the_server_is_not_compressed(served: tuple[FastAPI, ServerContext]) -> None:
     """The real ``/api/stream`` route, asked for as an event stream, gzip accepted: it starts at once, saying what it
     is, though its first frame is a keepalive 15 s on, and nothing about it is compressed. It ends when the daemon

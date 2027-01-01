@@ -3,6 +3,7 @@
 import asyncio
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -257,3 +258,17 @@ async def test_a_dropped_failed_finish_never_ends_done_on_the_plans_run_either()
     assert ended == RunOutcome(
         status="failed", result="I could not log in.\n\nThe token is missing.", needs="the API token"
     )
+
+
+async def test_what_the_model_writes_after_its_finish_stays_off_the_page() -> None:
+    """The owner's screenshot of 2026-11-11: an older program's closing words say the finish's answer again in other
+    words, and the chat showed both."""
+    follow: _Follow = _follow()
+    told: AsyncMock = AsyncMock()
+    follow.runtime.bus.emit = told  # type: ignore[method-assign]
+    follow.quiet.finished = FinishArgs(answer="At six.", success=True)
+    words: str = "The tide turns at six."
+    await follow.step_ended(
+        _Step(started=0.0, asked=0.0, input_tokens=10, cached_tokens=0, kinds={0: "text"}, texts={0: words})
+    )
+    assert [call.args[2]["text"] for call in told.await_args_list if call.args[1] == "assistant"] == [""]

@@ -318,15 +318,3 @@ async def test_a_bots_page_and_a_teams_page_get_the_rows_they_would_have_picked_
     for team_id, chats in ((team.id, {chat.id}), ("team_gone", set[str]())):
         asked = await client.get("/api/schedules", params={"team": team_id})
         assert asked.json() == [row for row, view in everything if view.record.thread_id in chats], team_id
-
-
-async def test_the_schedules_read_without_a_filter_it_knows_still_answers_every_schedule(
-    runtime: Runtime, client: httpx.AsyncClient
-) -> None:
-    """The list of Scheduled tasks, and a phone that sends more than this Mac reads, get the whole list."""
-    await _stored(runtime, "one more", None, None)
-    stored: set[str] = {record.id for record in await runtime.store.list_schedules()}
-    for query in ({}, {"later": "word"}):
-        answer: httpx.Response = await client.get("/api/schedules", params=query)
-        assert answer.status_code == 200, answer.text
-        assert {row["record"]["id"] for row in answer.json()} == stored

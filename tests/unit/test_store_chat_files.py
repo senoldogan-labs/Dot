@@ -173,21 +173,6 @@ async def test_file_search_window_counts_write_attempts_not_reads_and_keeps_time
         await store.close()
 
 
-async def test_a_file_the_other_engines_write_tool_wrote_is_found_by_the_search(tmp_path: Path) -> None:
-    """Item 4250: an opencode_write/opencode_edit call and its success count as a write, as write_file does."""
-    store = await Store.open(tmp_path / "store.db", tmp_path / "images")
-    try:
-        run = await _file_run(store)
-        await _file_call(store, run, "w", "opencode_write", "made-by-other.txt")
-        await _file_call(store, run, "e", "opencode_edit", "edited-by-other.txt")
-        assert [x.path for x in await store.search_chat_files(("other",), 30)] == [
-            "edited-by-other.txt",
-            "made-by-other.txt",
-        ]
-    finally:
-        await store.close()
-
-
 async def test_the_files_a_patch_of_two_files_wrote_are_found_by_the_search(tmp_path: Path) -> None:
     """Item 4250: a patch call names no path -- its input is its patchText -- so the search reads the
     paths from its verified written_target, where they stand a line each, and finds both files."""

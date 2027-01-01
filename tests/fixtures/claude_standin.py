@@ -28,8 +28,7 @@ first message on its input, and answers as the message says:
   comes on its input, taken in first (item 1076: a run the owner holds waits for their next message);
 - ``write at length``: a reply that writes a word each tenth of a second for 12 s, unless the program is asked to end it
   (``interrupt``, item 4313), which it does as 2.1.358 did; each message after it that says ``write at length`` too is
-  answered in the same way, any other with its own words; the messages it took in are kept in ``taken.json``. An
-  ``older program`` does not say that it can be asked, and a message then waits for the 12 s;
+  answered in the same way, any other with its own words; the messages it took in are kept in ``taken.json``;
 - ``make a short plan``: a call of ``finish`` that succeeded with a numbered plan as text and showed no page, then the
   same finish again when Dot's note says to call it again (item 2581: the run ends partly done);
 - ``needs a code``: an init line, then a call of ``finish`` that did not succeed and needs a code from the owner, and
@@ -802,7 +801,7 @@ def main() -> None:
     said: str = re.sub(r"\[system note\] How this run was started.*?(?:\\n\\n|$)", "", json.dumps(message["content"]))
     resumed: str | None = _flag(args, "--resume") if "--resume" in args else None
     global SIZE, REWORD, DROP_LINE, TWO_TONGUES
-    if ("write at length" in said or "finish and linger" in said) and "older program" not in said:
+    if "write at length" in said or "finish and linger" in said:
         CAPABILITIES.append("interrupt_receipt_v1")
     TWO_TONGUES = "bir not yaz" in said
     REWORD = "finish in other words" in said
