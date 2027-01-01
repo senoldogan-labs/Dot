@@ -23,10 +23,11 @@ def test_nothing_is_published_unless_the_tag_and_the_gate_passed() -> None:
     assert release["permissions"] == {"contents": "read"}
     assert release[True]["push"] == {"tags": ["v*"]}
     jobs = release["jobs"]
-    assert jobs["gate"] == {"needs": "tag", "uses": "./.github/workflows/gate.yml"}
+    assert jobs["gate"]["uses"] == "./.github/workflows/gate.yml"
+    assert jobs["macos"]["uses"] == "./.github/workflows/smoke-macos.yml"
     publish, build = jobs["publish"], jobs["build"]
-    assert set(publish["needs"]) == {"tag", "gate", "build"} and publish["environment"] == "pypi"
-    assert set(build["needs"]) == {"tag", "gate"} and "permissions" not in build
+    assert set(publish["needs"]) == {"tag", "gate", "macos", "build"} and publish["environment"] == "pypi"
+    assert set(build["needs"]) == {"tag", "gate", "macos"} and "permissions" not in build
     assert [step["run"].strip() for step in build["steps"] if "run" in step] == ["uv build"]
     assert [step["run"] for step in publish["steps"] if "run" in step] == ["uv publish --trusted-publishing always"]
     # A job's permissions are a list of what it may do, never all of it ("write-all").
@@ -42,6 +43,8 @@ def test_the_required_check_waits_for_every_job_of_the_gate() -> None:
     # `changes` only chooses, and what it would have chosen runs when it fails; the map and the issue come after.
     assert set(jobs["ci"]["needs"]) == set(jobs) - {"ci", "changes", "impact-map", "main-health"}
     assert jobs["ci"]["if"] == "always()"
+    # A map from a run with a failed shard left tests out of every pull request (item 3076).
+    assert "needs.tests.result == 'success'" in jobs["impact-map"]["if"]
 
 
 def test_only_dependabots_patch_and_minor_pull_requests_merge_by_themselves() -> None:

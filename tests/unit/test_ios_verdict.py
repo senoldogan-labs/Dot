@@ -26,3 +26,14 @@ def test_batch_and_night_require_their_own_jobs() -> None:
         for job in required:
             missing = subprocess.run(["/bin/bash", "-ec", verdict], env={**env, job: "skipped"}, check=False)
             assert missing.returncode != 0, (event, job)
+    # A night before which nothing changed runs nothing, and only then is that green.
+    rested = {
+        **dict.fromkeys(names, "skipped"),
+        "SPLIT": "false",
+        "EVENT": "schedule",
+        "FULL": "true",
+        "MOVED": "false",
+    }
+    subprocess.run(["/bin/bash", "-ec", verdict], env=rested, check=True)
+    for changed in ({"MOVED": "true"}, {"MOVED": ""}, {"BUILD": "failure"}):
+        assert subprocess.run(["/bin/bash", "-ec", verdict], env={**rested, **changed}, check=False).returncode != 0

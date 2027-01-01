@@ -25,11 +25,12 @@ stop conflicting with each other here (item 3470).
 Proven but with gaps a row names: the watchers' GitHub kind and
 run action, the iPhone's location.
 
-**The limit is 30 days** (`.github/workflows/maturity.yml`, daily, never in the gate). A row that lapses is proven again
-(a real run, its date and how) or turned to **unproven** with the date it was last proven: never moved forward without
-a new proof. `scripts/maturity_proof.py` prints, for each row lapsing within a week, the aggregate counts and newest
-dates since the day after it was last proven, read from the owner's store read-only and with no content read
-(item 3976); the rows are then written from those counts, or turned unproven where a count is none.
+**A proof is worth 30 days of work on Dot.** One that is older is proven again (a real run, its date and how) or turned
+to **unproven** with the date it was last proven: never moved forward without a new proof. Nothing turns red for it: a
+daily check did until item 4489, and it spoke of the calendar, not of a change. `scripts/maturity_proof.py` prints, for
+each row lapsing within a week, the aggregate counts and newest dates since the day after it was last proven, read from
+the owner's store read-only and with no content read (item 3976); the rows are then written from those counts, or turned
+unproven where a count is none.
 
 How the rows below were seeded (2026-11-25): from the owner's Dot store, read only, since its fresh start on
 2026-10-30: the runs by source and by model and how they ended, the tools' successful calls on real runs, the

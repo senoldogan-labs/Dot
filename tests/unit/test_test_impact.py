@@ -124,7 +124,9 @@ def test_a_change_of_comments_alone_runs_only_the_tests_that_read_the_text() -> 
     assert not same("a.py", 'def f():\n    "Old."\n', 'def f():\n    "New."\n')
     assert not same("a.py", "x = 1\n", "x = (\n")
     assert same("a.toml", "a = 1 # one\n", "# why\na = 1\n") and not same("a.toml", "a = 1\n", "a = 2\n")
-    assert same("a.yml", "a: 1\n", "# why\na: 1\n") and not same("a.yml", "a: 1\n", "a: 1 # why\n")
+    gate: str = ".github/workflows/gate.yml"
+    assert same(gate, "a: 1\n", "# why\na: 1\n") and not same(gate, "a: 1\n", "a: 1 # why\n")
+    assert not same("evals/words.yml", "a: |\n  b\n", "a: |\n  # a heading\n  b\n")
     assert same("a.swift", "let a = 1\n", "// why\nlet a = 1\n")
     assert not same("a.swift", 'let a = """\n"""\n', 'let a = """\n// b\n"""\n')
     assert not same("a.json", "{}\n", "{}\n\n")
@@ -144,13 +146,18 @@ def test_a_change_of_comments_alone_runs_only_the_tests_that_read_the_text() -> 
 def test_a_started_python_may_run_dot_unless_its_whole_program_says_otherwise(tmp_path: Path) -> None:
     """A program that was not seen for Dot's own would leave its test out of a change that breaks it."""
     may_run_dot = _load(_SCRIPT.parents[1] / "tests" / "impact_plugin.py").may_run_dot
-    ours, other = tmp_path / "ours.py", tmp_path / "other.py"
-    ours.write_text("from dotagent.cli import main\n", encoding="utf-8")
-    other.write_text("print('hello')\n", encoding="utf-8")
-    for program in (["-m", "dotagent"], ["-m", "pytest"], [str(ours)], [str(tmp_path / "gone.py")], ["-"]):
-        assert may_run_dot(["python", *program]), program
-    assert may_run_dot(["python", "-c", "import subprocess"])
-    assert not may_run_dot(["python3", "-I", str(other)]) and not may_run_dot(["python", "-c", "print(1)"])
+    for name, text in {
+        "ours": "from dotagent.cli import main\n",
+        "through": "import ours\n",
+        "other": "import json\nprint(json.dumps(1))\n",
+    }.items():
+        (tmp_path / f"{name}.py").write_text(text, encoding="utf-8")
+    here: str = str(tmp_path)
+    for program in (["-m", "dotagent"], ["-m", "pytest"], ["ours.py"], ["through.py"], ["gone.py"], ["-"]):
+        assert may_run_dot(["python", *program], here), program
+    assert may_run_dot(["python", "-c", "import subprocess"], "/")
+    assert not may_run_dot(["python3", "-I", "other.py"], here)
+    assert not may_run_dot(["python", "-c", "print(1)"], here)
 
 
 def test_a_stand_in_a_fixture_and_a_record_run_the_tests_that_name_or_read_them() -> None:

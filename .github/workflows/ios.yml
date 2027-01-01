@@ -12,7 +12,8 @@
 # Native pull requests compile only. A push checks the engine and build, but not again what the pull request it merged
 # already passed over exactly the same files (scripts/built_tree.py, item 4173). After ten merges a repository
 # dispatch runs chat1 (including ChatSettingsUITests) and settings with two focused navigation checks. Only scheduled
-# and manual runs cover all eight parts and e2e. Those use two hosted slots plus a separate Settings matrix when enabled on main, on
+# and manual runs cover all eight parts and e2e, and a scheduled one runs them only when something changed since a night
+# last passed (.github/actions/moved, item 4489). Those use two hosted slots plus a separate Settings matrix when enabled on main, on
 # Dot's Macs while DOT_MACS is `true`. The runner hook accepts scheduled and manual events, never repository dispatch.
 # A pull request starts this workflow whatever it changes (the selector reads the files). A
 # push starts it for the paths below: ios/, this file, the daemon's sync contract the engine's tests read
@@ -91,11 +92,11 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
-      matrix: ${{ steps.whole.outputs.matrix || steps.pick.outputs.matrix }}
-      parts: ${{ steps.whole.outputs.parts || steps.pick.outputs.parts }}
+      matrix: ${{ steps.whole.outputs.matrix }}
       walks: ${{ steps.whole.outputs.walks }}
-      build: ${{ steps.covered.outputs.build || steps.whole.outputs.build || steps.pick.outputs.build }}
-      engine: ${{ steps.covered.outputs.engine }}
+      moved: ${{ steps.moved.outputs.moved }}
+      build: ${{ steps.covered.outputs.build || steps.moved.outputs.moved || steps.whole.outputs.build || steps.pick.outputs.build }}
+      engine: ${{ steps.covered.outputs.engine || steps.moved.outputs.moved }}
     steps:
       - name: Every part, whole
         id: whole
@@ -118,14 +119,20 @@ jobs:
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "walks=$SPLIT" >> "$GITHUB_OUTPUT"
-          echo "parts=$(jq '.include | length' <<< "$matrix")" >> "$GITHUB_OUTPUT"
           echo "build=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'schedule' }}
         with:
           persist-credentials: false
           # The merge a pull request's run checks, and its first parent: main as the merge has it.
           fetch-depth: 2
+      - name: Whether anything changed since the last green night
+        id: moved
+        if: ${{ github.event_name == 'schedule' }}
+        uses: ./.github/actions/moved # zizmor: ignore[self-repository]
+        with:
+          workflow: ios.yml
+          token: ${{ github.token }}
       - name: What the pull request's run already passed over these files
         id: covered
         if: ${{ github.event_name == 'push' }}
@@ -136,7 +143,7 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: python3 scripts/built_tree.py >> "$GITHUB_OUTPUT"
-      - name: The compile and the parts the change reaches
+      - name: Whether the change compiles the app
         id: pick
         if: ${{ github.event_name == 'pull_request' }}
         env:
@@ -150,31 +157,19 @@ jobs:
         run: |
           if [[ "$SKIP" == "true" ]]; then
             echo "a draft or a fork's pull request runs no iPhone job"
-            {
-              echo 'matrix={"include":[]}'
-              echo "parts=0"
-              echo "build=false"
-            } >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           base="$(git rev-parse HEAD^1)"
-          script=scripts/ui_ci.py
-          delta=scripts/ios_delta.py
           mkdir -p "$RUNNER_TEMP/main"
           git archive HEAD^1 scripts | tar -x -C "$RUNNER_TEMP/main"
-          if git cat-file -e "HEAD^1:scripts/ui_ci.py" 2>/dev/null; then
-            script="$RUNNER_TEMP/main/scripts/ui_ci.py"
-          else
-            echo "main has no scripts/ui_ci.py yet; this branch's decides"
-          fi
-          if git cat-file -e "HEAD^1:scripts/ios_delta.py" 2>/dev/null; then
-            delta="$RUNNER_TEMP/main/scripts/ios_delta.py"
-          else
-            echo "main has no scripts/ios_delta.py yet; this branch's decides"
-          fi
+          scripts="$RUNNER_TEMP/main/scripts"
+          # A file of which only comments differ compiles nothing new. A comparison that fails leaves the whole list.
+          changed="$(python3 "$scripts/test_impact.py" changed --base "$base")" \
+            || changed="$(git diff --name-only --no-renames "$base" HEAD)"
           # pipefail: a failed read of the earlier runs fails the job, never an empty list that selects nothing.
           set -o pipefail
-          git diff --name-only --no-renames "$base" HEAD | python3 "$delta" | python3 "$script" ios >> "$GITHUB_OUTPUT"
+          python3 "$scripts/ios_delta.py" <<<"$changed" | python3 "$scripts/ui_ci.py" ios >> "$GITHUB_OUTPUT"
 
   engine:
     needs: [select]
@@ -378,7 +373,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 65
     # Queue the slower parts first, using their median runner times in three whole runs (see the roadmap): `select`
-    # names them in that order (scripts/ui_ci.py IOS_PARTS). With two slots this leaves shorter parts to fill the gaps
+    # names them in that order. With two slots this leaves shorter parts to fill the gaps
     # at the end. Runner start order is not guaranteed.
     strategy:
       fail-fast: false
@@ -637,13 +632,19 @@ jobs:
           ENGINE_ASKED: ${{ needs.select.outputs.engine }}
           BUILD_ASKED: ${{ needs.select.outputs.build }}
           TESTS: ${{ needs.tests.result }}
+          MOVED: ${{ needs.select.outputs.moved }}
           SPLIT: ${{ needs.select.outputs.walks }}
           WALKS: ${{ needs.walks.result }}
           BATCH: ${{ needs.batch.result }}
           E2E: ${{ needs.e2e.result }}
           EVENT: ${{ github.event_name }}
         run: |
-          echo "engine=$ENGINE build=$BUILD tests=$TESTS walks=$WALKS batch=$BATCH e2e=$E2E full=$FULL event=$EVENT"
+          echo "engine=$ENGINE build=$BUILD tests=$TESTS walks=$WALKS batch=$BATCH e2e=$E2E full=$FULL event=$EVENT moved=$MOVED"
+          # A night before which nothing changed stands on the green one it was compared with.
+          if [ "$EVENT" = schedule ] && [ "$MOVED" = false ]; then
+            [ "$ENGINE $BUILD $TESTS $WALKS $E2E" = "skipped skipped skipped skipped skipped" ]
+            exit
+          fi
           # Skipped passes only on a push whose pull request already passed it over the same files (item 4173).
           passed() { [ "$1" = success ] || { [ "$EVENT" = push ] && [ "$1" = skipped ] && [ "$2" = false ]; }; }
           passed "$BUILD" "$BUILD_ASKED" || exit 1
@@ -666,8 +667,10 @@ jobs:
   # when it passed (scripts/main_macos_green.py). It holds no merge: only the gate does; the owner's deploy waits for the
   # night's run to pass (scripts/main_macos_green.py check).
   main-health:
-    needs: [ios]
-    if: ${{ always() && github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' && github.ref == 'refs/heads/main' }}
+    needs: [select, ios]
+    if: >-
+      ${{ always() && github.event_name != 'pull_request' && github.event_name != 'repository_dispatch'
+      && github.ref == 'refs/heads/main' && needs.select.outputs.moved != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

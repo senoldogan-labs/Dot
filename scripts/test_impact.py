@@ -382,8 +382,10 @@ def inside_functions(source: str, lines: frozenset[int]) -> bool:
     return all(any(first <= line <= last for first, last in bodies) for line in lines)
 
 
-# How a whole line of a file that no parser of the standard library reads is a comment.
-_COMMENT_LINE: dict[str, str] = {".swift": "//", ".yml": "#", ".yaml": "#"}
+# How a whole line of a file that no parser of the standard library reads is a comment. Of YAML only GitHub's own, whose
+# long texts are shell, where such a line is a comment too; another's may be words somebody is shown.
+_COMMENT_LINE: dict[str, str] = {".swift": "//", ".yml": "#"}
+_GITHUBS: str = ".github/"
 
 
 def same_but_comments(path: str, before: str, after: str) -> bool:
@@ -401,7 +403,7 @@ def same_but_comments(path: str, before: str, after: str) -> bool:
         except tomllib.TOMLDecodeError:
             return False
     mark: str | None = _COMMENT_LINE.get(Path(path).suffix)
-    if mark is None or (mark == "//" and '"""' in before + after):
+    if mark is None or (mark == "//" and '"""' in before + after) or (mark == "#" and not path.startswith(_GITHUBS)):
         return False
 
     def told(text: str) -> list[str]:
@@ -517,13 +519,12 @@ def select_tests(
     head_tree: frozenset[str],
     sources: dict[str, str],
     in_functions: frozenset[str],
-    in_comments: frozenset[str],
+    same: frozenset[str],
 ) -> Selection:
     """The test files a change of ``changed`` (paths, against its base) runs, by the rules of this module's docstring.
     ``head_tree`` is every file at the change's head, ``sources`` the text of its Python files under ``src/``,
     ``tests/`` and ``scripts/``, ``in_functions`` the changed modules whose every change lies in a function's body
-    (:func:`inside_functions`), ``in_comments`` the changed files that do the same as before
-    (:func:`same_but_comments`)."""
+    (:func:`inside_functions`), ``same`` the changed files that do the same as before (:func:`same_but_comments`)."""
     if impact is None:
         return Selection(full=True, reason="no map of the tests' files was found", files=frozenset())
     if now - impact.made_at > MAX_AGE:
@@ -574,7 +575,7 @@ def select_tests(
 
     chosen: set[str] = set()
     for path in sorted(set(changed)):
-        if path in in_comments:
+        if path in same:
             chosen |= {test for test, record in impact.tests.items() if path in record.reads}
             continue
         name: str = path.rsplit("/", 1)[-1]
@@ -680,17 +681,18 @@ def _changed(base: str) -> list[str]:
     return [line for line in _git(["diff", "--name-only", "--no-renames", base, "HEAD"]).splitlines() if line]
 
 
-def _in_comments(base: str, changed: list[str]) -> frozenset[str]:
-    """Those of ``changed`` that do the same as at ``base`` (:func:`same_but_comments`); one added or gone does not."""
+def in_comments(base: str, head: str, changed: list[str]) -> frozenset[str]:
+    """Those of ``changed`` that do the same at ``head`` as at ``base`` (:func:`same_but_comments`); one added or gone
+    does not."""
     added_or_gone: set[str] = set(
-        _git(["diff", "--name-only", "--no-renames", "--diff-filter=AD", base, "HEAD"]).splitlines()
+        _git(["diff", "--name-only", "--no-renames", "--diff-filter=AD", base, head]).splitlines()
     )
     return frozenset(
         path
         for path in changed
         if path.endswith((".py", ".toml", *_COMMENT_LINE))
         and path not in added_or_gone
-        and same_but_comments(path, _git(["show", f"{base}:{path}"]), _git(["show", f"HEAD:{path}"]))
+        and same_but_comments(path, _git(["show", f"{base}:{path}"]), _git(["show", f"{head}:{path}"]))
     )
 
 
@@ -759,10 +761,10 @@ def _plan(arguments: argparse.Namespace) -> None:
                 changed_lines(_git(["diff", "-U0", "--no-renames", arguments.base, "HEAD", "--", path])),
             )
         )
-        in_comments: frozenset[str] = _in_comments(arguments.base, changed)
-        for path in sorted(in_comments):
+        same: frozenset[str] = in_comments(arguments.base, "HEAD", changed)
+        for path in sorted(same):
             print(f"only comments differ: {path}", file=sys.stderr)
-        selection = select_tests(impact, datetime.now(UTC), changed, tree, sources, in_functions, in_comments)
+        selection = select_tests(impact, datetime.now(UTC), changed, tree, sources, in_functions, same)
     else:
         selection = Selection(full=True, reason="no base to compare with: every test runs", files=frozenset())
     files: frozenset[str] = every_test_file(tree) if selection.full else selection.files
@@ -816,7 +818,7 @@ def main(argv: list[str]) -> None:
         _merge(arguments)
     elif arguments.command == "changed":
         files: list[str] = _changed(arguments.base)
-        same: frozenset[str] = _in_comments(arguments.base, files)
+        same: frozenset[str] = in_comments(arguments.base, "HEAD", files)
         print("\n".join(path for path in files if path not in same))
     else:
         _plan(arguments)

@@ -2,8 +2,8 @@
 (item 3456).
 
 ios.yml's `select` job pipes the pull request's whole diff (the merge it checks against main, first parent) through
-this script and the result into scripts/ui_ci.py `ios`, which maps files to the compile and the test parts. There are
-two paths, and the job's log names the one it took:
+this script and the result into scripts/ui_ci.py `ios`, which says whether the files compile the app. There are two
+paths, and the job's log names the one it took:
 
 - Since the verified head. The newest earlier run of ios.yml for the same branch that succeeded and whose `build` job
   passed names a head whose iPhone parts passed (:func:`verified_base`; a draft's or a fork's run builds nothing and is

@@ -28,6 +28,7 @@ merge``). A run without the plugin records nothing and is not slowed.
 
 import json
 import os
+import re
 import sys
 import sysconfig
 import time
@@ -60,31 +61,39 @@ def _reads_source_to_run(frame: FrameType | None) -> bool:
 
 
 # What a program says that runs Dot, or starts another that may.
-_RUNS_DOT: tuple[str, ...] = ("dotagent", "dotx", "subprocess", "Popen", "os.exec", "os.spawn", "os.system")
+_RUNS_DOT: tuple[str, ...] = ("dotagent", "dotx", "subprocess", "Popen", "os.exec", "spawn", "os.system")
+# The modules a program takes, each by its first name.
+_TAKES: re.Pattern[str] = re.compile(r"^\s*(?:from|import)\s+(\w+)", re.MULTILINE)
 # Python's switches that take no value and may stand before the program.
 _SWITCHES: frozenset[str] = frozenset({"-I", "-u", "-B", "-S", "-s", "-E"})
 
 
-def may_run_dot(words: list[str]) -> bool:
-    """Whether the Python a test started with ``words`` may run Dot's code. Not when the whole program is at hand, as
-    the text after ``-c`` or as a script's file, and nothing in it names Dot or starts a process: a stand-in of
-    another program, a command for the shell tool. What cannot be read may."""
+def may_run_dot(words: list[str], folder: str) -> bool:
+    """Whether the Python a test started with ``words`` in ``folder`` may run Dot's code. Not when the whole program is
+    at hand, as the text after ``-c`` or as a script's file, and nothing in it names Dot, starts a process or takes a
+    module that stands beside it: a stand-in of another program, a command for the shell tool. What cannot be read
+    may."""
     if any("dotagent" in word or "dotx" in word for word in words):
         return True
     rest: list[str] = words[1:]
     while rest and rest[0] in _SWITCHES:
         rest = rest[1:]
     program: str
+    beside: Path = Path(folder)
     if len(rest) > 1 and rest[0] == "-c":
         program = rest[1]
     elif rest and rest[0].endswith(".py"):
+        script: Path = beside / rest[0]
+        beside = script.parent
         try:
-            program = Path(rest[0]).read_text(encoding="utf-8")
+            program = script.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             return True
     else:
         return True
-    return any(mark in program for mark in _RUNS_DOT)
+    return any(mark in program for mark in _RUNS_DOT) or any(
+        (beside / f"{name}.py").exists() or (beside / name).is_dir() for name in _TAKES.findall(program)
+    )
 
 
 @dataclass
@@ -235,7 +244,7 @@ class ImpactRecorder:
             or os.path.realpath(program) == sys.executable
             or (words and os.path.basename(words[0]).startswith("python"))
         ):
-            record.python_child = record.python_child or may_run_dot(words)
+            record.python_child = record.python_child or may_run_dot(words, self._text_path(cwd) or os.getcwd())
         if program == "git" or (words and os.path.basename(words[0]) == "git"):
             directory: str = self._text_path(cwd) or os.getcwd()
             if os.path.abspath(directory) == self._root or self._repo_path(directory) is not None:

@@ -3,15 +3,16 @@
 
 Merges and the deploy are held by different things (the owner's decisions of 2026-12-06):
 
-- Only the gate holds a merge. The gate's run of main (gate.yml's ``ci``: the Linux checks, the Linux smoke tests, and
-  the macOS unit and smoke tests the push's files can affect) holds merges while it is red (:func:`red_now`, read by
-  scripts/merge_pr.py) and keeps the issue "main is red on macOS". A night's red holds no merge: the long browser and
-  iPhone UI suites and the macOS smoke tests run their whole every night (browser.yml, ios.yml, smoke-macos.yml,
-  :data:`NIGHT_WORKFLOWS`; a pull request's own selected runs of ios.yml and smoke-macos.yml hold its merge, items
-  3039 and 3040), because over 2026-12-01..06 ios.yml passed 19 of 52 finished runs on main and browser.yml 8 of 36,
-  nearly all reds flaky UI tests that held every merge for hours.
+- Only the gate holds a merge. The gate's run of main (gate.yml's ``ci``: the Linux checks and the tests the push can
+  reach, and every test on Linux at night) holds merges while it is red (:func:`red_now`, read by scripts/merge_pr.py)
+  and keeps the issue "main is red on macOS". A red night of the browser's, the iPhone's and macOS's own suites
+  (browser.yml, ios.yml, smoke-macos.yml) holds no merge; a pull request's own selected runs of ios.yml and
+  smoke-macos.yml hold its merge (items 3039 and 3040), because over 2026-12-01..06 ios.yml passed 19 of 52 finished
+  runs on main and browser.yml 8 of 36, nearly all reds flaky UI tests that held every merge for hours.
 - The deploy needs the gate green and a green night (:func:`deploy_verdict`): the newest completed scheduled or manual
-  run on main of each night workflow must have passed (:func:`night_run`, :func:`night_problem`).
+  run on main of each night workflow, the gate's own among them (:data:`NIGHT_WORKFLOWS`), must have passed
+  (:func:`night_run`, :func:`night_problem`). A night before which nothing changed ran nothing and is green, as the
+  green one it stands on was (.github/actions/moved, item 4489).
 - A red run of ios.yml or browser.yml on main opens, or tells again, one fix item of its own, the issue "<workflow> is
   red on main" labelled :data:`SUITE_LABEL`, naming each failing test and the run, and closes it when a later run of
   that suite on main passes (:func:`_report_suite`); smoke-macos.yml keeps its own in its own `report` job. A flaky
@@ -60,9 +61,9 @@ GATE: str = "gate.yml"
 IOS: str = "ios.yml"
 BROWSER: str = "browser.yml"
 SMOKE_MACOS: str = "smoke-macos.yml"
-# The workflows that run at night and when asked, beside the gate: a merge waits for none of them, the owner's deploy
-# for all of them (:func:`night_problem`).
-NIGHT_WORKFLOWS: tuple[str, ...] = (BROWSER, IOS, SMOKE_MACOS)
+# The workflows that run whole at night and when asked: the owner's deploy waits for all of them (:func:`night_problem`).
+# The gate's runs every test on Linux then, where a push to main runs those it can reach.
+NIGHT_WORKFLOWS: tuple[str, ...] = (GATE, BROWSER, IOS, SMOKE_MACOS)
 # The events of a night's run: its schedule, and a run asked for by hand (``gh workflow run``).
 NIGHT_EVENTS: frozenset[str] = frozenset({"schedule", "workflow_dispatch"})
 # How many of a night workflow's newest completed runs of each event are read; cancelled ones are skipped among them.

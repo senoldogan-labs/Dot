@@ -24,9 +24,9 @@ def _pytest(listed: list[str], tmp_path: Path) -> subprocess.CompletedProcess[st
 
 
 def test_a_listed_file_runs_alone_and_a_list_of_nothing_runs_nothing_by_mistake(tmp_path: Path) -> None:
-    alone = _pytest(["tests/unit/test_python_ci.py"], tmp_path)
+    alone = _pytest(["tests/unit/test_prose_ci.py"], tmp_path)
     assert alone.returncode == 0, alone.stdout + alone.stderr
-    assert "passed" in alone.stdout and "test_prose_ci" not in alone.stdout
+    assert "passed" in alone.stdout and "test_ui_ci" not in alone.stdout
     # An empty list, a misspelt path, and a file under a folder not given each stop the run (4, a usage error).
     for listed in ([], ["tests/unit/test_no_such_file.py"], ["tests/smoke/test_access.py"]):
         stopped = _pytest(listed, tmp_path)

@@ -1,5 +1,5 @@
 """The two halves of the offline smoke tests are complements (item 2714): what a pull request's Linux shards leave
-out is exactly what main's push runs on macOS, so no test falls between them."""
+out is exactly what its Mac runs (smoke-macos.yml), so no test falls between them."""
 
 from __future__ import annotations
 

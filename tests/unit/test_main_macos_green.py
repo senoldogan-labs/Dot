@@ -95,12 +95,6 @@ def _night(run_id: int, created: str, event: str, status: str, conclusion: str |
     }
 
 
-def test_the_nights_are_the_three_workflows_that_run_by_schedule() -> None:
-    """The owner's decision of 2026-12-06 (evening): the long UI suites run at night only, and the deploy reads them."""
-    assert green.NIGHT_WORKFLOWS == ("browser.yml", "ios.yml", "smoke-macos.yml")
-    assert frozenset({"schedule", "workflow_dispatch"}) == green.NIGHT_EVENTS
-
-
 def test_a_night_speaks_by_its_newest_completed_scheduled_or_manual_run_that_was_not_cancelled() -> None:
     runs = [
         _night(6, "2026-12-07T01:44:00Z", "schedule", "in_progress", None),
@@ -180,10 +174,11 @@ def test_check_says_which_night_is_red_with_its_run_and_exits_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     recorded = _recorded_nights()
-    recorded["smoke-macos.yml"] = {
-        "schedule": [_night(9, "2026-12-06T01:37:00Z", "schedule", "completed", "success")],
-        "workflow_dispatch": [],
-    }
+    for workflow in ("smoke-macos.yml", "gate.yml"):
+        recorded[workflow] = {
+            "schedule": [_night(9, "2026-12-06T01:37:00Z", "schedule", "completed", "success")],
+            "workflow_dispatch": [],
+        }
     _night_github(monkeypatch, recorded)
     monkeypatch.setattr(green, "_runs", lambda sha: [_run("gate.yml", "completed", "success")])
     assert green.main(["check", "--sha", "abc"]) == 1

@@ -1,9 +1,9 @@
 #!/bin/sh
 # The gate's checks that run on this machine, in the gate's order and with its marks (.github/workflows/gate.yml): the
 # `checks` job's steps, then the test files this branch changes. The gate picks the others the change can reach and runs
-# them on GitHub (scripts/test_impact.py). `whole` runs every test here instead: the unit tests, then on a Mac
-# `dotx eval check` and the offline smoke tests. It stops at the first that fails. Every Dot folder it uses is a
-# throwaway one it makes and removes.
+# them on GitHub (scripts/test_impact.py). `whole` runs every offline test here instead: the unit tests, then on a Mac
+# `dotx eval check` and the smoke tests. It stops at the first that fails. Every Dot folder it uses is a throwaway one it
+# makes and removes.
 #
 # Usage: scripts/check.sh [whole]        DOT_CHECK_WORKERS sets pytest's -n (auto by default; 2-4 on a small Mac).
 set -eu
@@ -32,15 +32,19 @@ step uv run mypy
 
 marks="not live and not browser and not internet and not desktop and not hosted"
 if [ "${1:-}" != whole ]; then
-    set -- 'tests/unit/test_*.py'
-    [ "$(uname)" != "Darwin" ] || set -- "$@" 'tests/smoke/test_*.py'
-    changed="$(git diff --name-only --diff-filter=d origin/main -- "$@")"
-    if [ -z "$changed" ]; then
-        echo "this branch changes no test file; the gate runs the tests its change can reach"
-        exit 0
-    fi
-    # shellcheck disable=SC2086
-    step uv run pytest $changed -q -n "$workers" -m "$marks"
+    for suite in unit smoke; do
+        if [ "$suite" = smoke ] && [ "$(uname)" != "Darwin" ]; then
+            continue
+        fi
+        {
+            git diff --name-only --diff-filter=d origin/main -- "tests/$suite/test_*.py"
+            git ls-files --others --exclude-standard -- "tests/$suite/test_*.py"
+        } | sort -u > "$scratch/$suite.txt"
+        if [ -s "$scratch/$suite.txt" ]; then
+            step uv run pytest "tests/$suite" --files-from "$scratch/$suite.txt" -q -n "$workers" -m "$marks"
+        fi
+    done
+    echo "the gate runs the other tests the change can reach"
     exit 0
 fi
 

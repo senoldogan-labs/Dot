@@ -1,0 +1,48 @@
+# A night's suite runs only when something it reads changed since it last passed on main (item 4490). Read from the
+# workflow's own newest green night: what changed since then is what this night has to test, so a red night is run again
+# the next one. Sunday's runs whatever changed, as the runners' own image does; a run by hand does not ask.
+name: Whether main moved
+description: Whether anything a night's suite reads changed since the workflow's last green night on main
+
+inputs:
+  workflow:
+    description: The workflow's file name
+    required: true
+  token:
+    description: A token that may read the repository's runs
+    required: true
+  unread:
+    description: Folders of the repository the suite reads nothing of, beside the prose and the records; spaces between
+    default: ""
+
+outputs:
+  moved:
+    description: false when nothing it reads changed, true otherwise and when it cannot be told
+    value: ${{ steps.ask.outputs.moved }}
+
+runs:
+  using: composite
+  steps:
+    - id: ask
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        WORKFLOW: ${{ inputs.workflow }}
+        UNREAD: ${{ inputs.unread }}
+      run: |
+        moved=true
+        last="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs?branch=main&event=schedule&status=success&per_page=1" \
+          --jq '.workflow_runs[0].head_sha // ""')" || last=""
+        but=(":!docs" ":!roadmap" ":!changes" ":(exclude,glob)*.md")
+        for folder in $UNREAD; do but+=(":!$folder"); done
+        if [[ "$(date -u +%u)" == 7 ]]; then
+          echo "Sunday's night runs whatever changed"
+        elif [[ ! "$last" =~ ^[0-9a-f]{40}$ ]] || ! git fetch --quiet --no-tags --depth=1 origin "$last"; then
+          echo "no green night to compare with"
+        elif git diff --quiet "$last" HEAD -- . "${but[@]}"; then
+          moved=false
+          echo "::notice::nothing this suite reads changed since $last, where it passed"
+        else
+          git diff --stat "$last" HEAD -- . "${but[@]}" | tail -12
+        fi
+        echo "moved=$moved" >> "$GITHUB_OUTPUT"

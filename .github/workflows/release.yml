@@ -1,9 +1,9 @@
 # Publishes Dot to PyPI as dotagent-macos (item 348): a tag v<version> builds the source distribution and the wheel and
 # uploads them through PyPI's trusted publishing, which needs no token. The project's publisher on pypi.org names this
 # repository, this workflow (release.yml) and the environment "pypi"; the tag must say the version pyproject.toml has.
-# Before anything is published (item 457), the tagged commit must be a commit of main and the whole gate must pass on
-# it again (it runs no browser and no iPhone UI test: the full native suites run at night, browser.yml and ios.yml,
-# item 2723): a version is accepted by PyPI once, so
+# Before anything is published (item 457), the tagged commit must be a commit of main, and every test of the gate (on
+# Linux) and every test on macOS must pass on it again (no browser and no iPhone test: those suites run at night,
+# browser.yml and ios.yml, item 2723): a version is accepted by PyPI once, so
 # the publish is the one step that cannot be taken back. These checks stop a mistake (a tag on a branch, a wrong
 # version), not someone who can push tags: the workflow that runs is the tagged commit's own. What stops that is a
 # setting of the repository, docs/operations.md (Releasing) says which.
@@ -40,11 +40,25 @@ jobs:
         run: |
           test "${GITHUB_REF_NAME#v}" = "$(uv version --short)"
           grep -qx "__version__ = \"${GITHUB_REF_NAME#v}\"" src/dotagent/__init__.py
+  # A called workflow's jobs may ask for no more than the call gives them: both read the repository's runs, and each has a
+  # job that keeps an issue of main's, which a tag's run never starts.
   gate:
     needs: tag
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: read
     uses: ./.github/workflows/gate.yml
+  macos:
+    needs: tag
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    uses: ./.github/workflows/smoke-macos.yml
   build:
-    needs: [tag, gate]
+    needs: [tag, gate, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Keep dependency installation and building out of the job with the signing identity.
@@ -63,7 +77,7 @@ jobs:
           path: dist/
           if-no-files-found: error
   publish:
-    needs: [tag, gate, build]
+    needs: [tag, gate, macos, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: pypi

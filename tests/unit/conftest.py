@@ -1,8 +1,8 @@
 """The unit tests that drive macOS itself (AppKit, Quartz, the accessibility API, ScreenCaptureKit, VideoToolbox) are
 left out where those frameworks are not, as on the Linux a cloud agent works on (item 1270); every other unit test runs
 there. A module is listed here only when what it tests is the desktop's own: one that reaches the frameworks through
-code that only names a type or a constant is fixed in that code instead. The gate's Linux job runs every other unit
-test, and its macOS job runs these alone (``--macos-only``, item 1872), so each runs once; a listed file that is gone
+code that only names a type or a constant is fixed in that code instead. The gate runs every other unit test on Linux,
+and smoke-macos.yml's Mac runs these alone (``--macos-only``, item 1872), so each runs once; a listed file that is gone
 stops the collection, so the list cannot leave a test out by a name it no longer has.
 
 The files of :data:`KERNEL_PATHS` need of macOS only the way its kernel names a path, or a daemon that starts: on Linux
@@ -154,8 +154,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--macos-only",
         action="store_true",
         default=False,
-        help="run only the unit tests Linux leaves out: the files listed here and the tests marked macos (the gate's "
-        "macOS job, as its Linux job runs every other one)",
+        help="run only the unit tests Linux leaves out: the files listed here and the tests marked macos "
+        "(smoke-macos.yml, as the gate runs every other one on Linux)",
     )
     parser.addoption(
         "--kernel-paths",
@@ -175,9 +175,8 @@ def _of_macos(item: pytest.Item, kernel_paths: bool) -> bool:
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """A test marked ``macos`` (one of a module whose other tests run anywhere) is skipped where the frameworks are
-    not. With ``--macos-only`` (the gate's macOS job), only the tests Linux leaves out are kept: the gate's Linux job
-    runs every other one, so on main's push the two together run each unit test once. ``--kernel-paths`` keeps the files
-    Linux runs with stand-ins too."""
+    not. With ``--macos-only`` (smoke-macos.yml) only the tests Linux leaves out are kept, as the gate runs every other
+    one on Linux. ``--kernel-paths`` keeps the files Linux runs with stand-ins too."""
     if config.getoption("--macos-only"):
         if not _frameworks_here():
             raise pytest.UsageError("--macos-only runs the tests that need macOS, and this is not macOS")
