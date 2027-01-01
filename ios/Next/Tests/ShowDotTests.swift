@@ -119,4 +119,15 @@ final class ShowDotTests: XCTestCase {
         machine.sent()
         XCTAssertEqual(machine.phase, .closed)
     }
+
+    /// Item 4479: each chat that opened made a camera, for a call that most chats never have.
+    @MainActor
+    func testTheCameraIsMadeAsItIsFirstOpened() throws {
+        let showDot: ShowDot = ShowDot()
+        showDot.stop(.callEnded)
+        let held: Any = try XCTUnwrap(Mirror(reflecting: showDot).children.first { $0.label?.hasSuffix("camera") == true }).value
+        XCTAssertNil(held as? ShowDotCamera, "nobody has opened it yet")
+        let camera: ShowDotCamera = showDot.camera
+        XCTAssertTrue(showDot.camera === camera, "one for every time it opens")
+    }
 }
