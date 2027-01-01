@@ -1686,22 +1686,35 @@ elsewhere. A message sent from the share sheet, Siri, a notification or by voice
 report of their own with the app's, when the app leaves the screen, and reach the Mac the next time it opens; a Mac
 from before item 3890 refuses that report alone, which is then dropped.
 
+**How long the app took to start** (item 4482). When the owner opens Dot Next and iOS has to start it from nothing, the
+app measures how long it took from the start of its process until the system had loaded and called it, until its first
+picture was given to the screen, and until the first messages of the chat it opened at (the one last open, or Dot's) or
+the chat list were. iOS starts a process ahead of the tap when it expects one: the clock then begins as iOS calls the
+app, and the report says so. Not measured: an app iOS had started for a push or a live card, which the owner opened
+later; the rows of a start from a notification or a link, whose chat the Mac is asked for first (its first picture is);
+and rows that come more than half a minute after the start, when the Mac was not there and the owner has long done
+something else. The numbers go in a report of their own, as the messages' times do; a Mac from before item 4482 refuses
+that report alone.
+
 `POST` takes `{"reports": [...]}`, 1 to 50 reports, each with `source` (`metrickit` or `app`), `begins_at` and `ends_at`
 (Unix seconds), `app_version` and `os_version` (at most 40 characters each) and the measures it has, each optional and
 not below zero: `foreground_s`, `background_s`, `cpu_s`, `gpu_s`, `hang_s`, `launch_ms`, `peak_memory_mb`,
 `disk_writes_mb`, `cellular_mb`, `wifi_mb`, `scroll_hitch_ms_per_s`, `crashes`, `hang_reports`, `cpu_exceptions`,
 `disk_write_exceptions`, `open_s`, `bytes_in`, `bytes_out`, `requests`, `stream_opens`, `stream_breaks`, `redraws`,
-`answer_ms` and `early_line_ms` (at most 100 whole milliseconds each, one for each message) and `untimed_messages`. The
-daemon keeps the newest 600 reports of the last 30 days for the phone whose key sent them and answers 204. Any other key,
-a value of another type or a report too many is a 422 and nothing of the request is kept.
+`answer_ms` and `early_line_ms` (at most 100 whole milliseconds each, one for each message), `untimed_messages`, and of
+a start `launch_load_ms`, `launch_frame_ms`, `launch_chat_ms`, `launch_list_ms` (whole milliseconds) and
+`launch_prepared` (true or false). `launch_ms` is iOS's own number, the day's median to the first picture. The daemon
+keeps the newest 600 reports of the last 30 days for the phone whose key sent them and answers 204. Any other key, a
+value of another type or a report too many is a 422 and nothing of the request is kept.
 
 `GET` answers the last seven days summed: `days`, `reports`, `last_at`, `app_version` (the newest report's), from
 MetricKit's `foreground_min`, `cpu_s`, `hang_s`, `launch_ms` (the newest), `peak_memory_mb` (the highest),
-`disk_writes_mb`, `cellular_mb`, `wifi_mb`, `crashes`, `hang_reports`, `cpu_exceptions`, `disk_write_exceptions`, and from
-the app's own `open_min`, `dot_in_mb`, `dot_out_mb`, `requests`, `reconnects` (the streams that broke) and
-`redraws_per_min`, and `messages_timed`, `messages_untimed`, `answer_p50_ms`, `answer_p95_ms`, `early_line_p50_ms`
-and `early_line_p95_ms` (the median and the 95th percentile by nearest rank, over every time of the seven days; `null`
-with none). Before the first report `reports` is 0.
+`disk_writes_mb`, `cellular_mb`, `wifi_mb`, `crashes`, `hang_reports`, `cpu_exceptions`, `disk_write_exceptions`, and
+from the app's own `open_min`, `dot_in_mb`, `dot_out_mb`, `requests`, `reconnects` (the streams that broke) and
+`redraws_per_min`, and `messages_timed`, `messages_untimed`, `answer_p50_ms`, `answer_p95_ms`, `early_line_p50_ms` and
+`early_line_p95_ms` (the median and the 95th percentile by nearest rank, over every time of the seven days; `null` with
+none), and of its starts `launches`, `launches_prepared` and the same two numbers of `launch_load`, `launch_frame`,
+`launch_chat` and `launch_list` (`launch_chat_p50_ms`). Before the first report `reports` is 0.
 
 Errors: 403 for the Mac's token (a record is a phone's own; one phone never reads another's); 404 for a phone removed
 while its `POST` was on its way. Removing a phone drops its record.

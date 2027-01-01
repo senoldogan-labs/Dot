@@ -361,12 +361,21 @@ struct HomeShell: View {
             if saved != nil { LastChatStore.clear() }
             let dotChat: String? = model.agentsProblem != nil && model.agents.isEmpty ? nil : model.bots.first { $0.id == dotAgentId }?.opens?.summary.id
             switch startScreen(choice: choice, pendingLink: false, restoringLastChat: false, dotChatExists: dotChat != nil) {
-            case .chats: tab = .chats
-            case .dotChat: if let dotChat { tab = .chats; selection = BotRoute(bot: dotAgentId, thread: dotChat, find: nil) }
+            case .chats:
+                tab = .chats
+                model.perf.launchOpens(.list)
+                model.perf.drawsRows(of: .list)
+            case .dotChat:
+                if let dotChat {
+                    tab = .chats
+                    model.perf.launchOpens(.chat(dotChat))
+                    selection = BotRoute(bot: dotAgentId, thread: dotChat, find: nil)
+                }
             }
             return
         }
         tab = .chats
+        model.perf.launchOpens(.chat(saved.thread))
         selection = BotRoute(restoring: saved, confirmedOwner: model.lastChatOwner(savedBot: saved.bot, thread: saved.thread))
     }
 

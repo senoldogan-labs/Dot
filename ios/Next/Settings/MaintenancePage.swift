@@ -47,6 +47,7 @@ func performanceRows(_ summary: PhoneMetricsSummary) -> [PerformanceRow] {
             id: "launch", symbol: "bolt", title: String(localized: "Launch", comment: "Maintenance › Performance: time to the first frame"),
             detail: String(localized: "\(short(launch)) ms", comment: "Maintenance › Performance: milliseconds")))
     }
+    rows += launchRows(summary)
     if let memory = summary.peakMemoryMb {
         rows.append(PerformanceRow(
             id: "memory", symbol: "memorychip", title: String(localized: "Memory at most", comment: "Maintenance › Performance: peak memory row"),
@@ -68,6 +69,24 @@ func performanceRows(_ summary: PhoneMetricsSummary) -> [PerformanceRow] {
 
 /// Seconds of a time in milliseconds, with at most one decimal.
 private func seconds(_ ms: Double) -> String { short(ms / 1000) }
+
+/// How long the app's starts from nothing took, as the app timed them (item 4482). Pure.
+private func launchRows(_ summary: PhoneMetricsSummary) -> [PerformanceRow] {
+    func row(_ id: String, _ symbol: String, _ title: String, _ median: Double?, _ slow: Double?) -> PerformanceRow? {
+        guard let median, let slow else { return nil }
+        return PerformanceRow(
+            id: id, symbol: symbol, title: title,
+            detail: String(localized: "\(seconds(median)) s · 95% \(seconds(slow)) s", comment: "Maintenance › Performance: the median and the 95th percentile, in seconds"))
+    }
+    return [
+        row("launchFrame", "iphone", String(localized: "Launch to first frame", comment: "Maintenance › Performance: from the start of the app until it draws something"),
+            summary.launchFrameP50Ms, summary.launchFrameP95Ms),
+        row("launchChat", "text.bubble", String(localized: "Launch to chat", comment: "Maintenance › Performance: from the start of the app until the messages of the last chat stand"),
+            summary.launchChatP50Ms, summary.launchChatP95Ms),
+        row("launchList", "bubble.left.and.bubble.right", String(localized: "Launch to chat list", comment: "Maintenance › Performance: from the start of the app until the chat list stands"),
+            summary.launchListP50Ms, summary.launchListP95Ms),
+    ].compactMap(\.self)
+}
 
 /// How long the owner's messages waited for their answers (item 3890). Pure.
 private func messageRows(_ summary: PhoneMetricsSummary) -> [PerformanceRow] {

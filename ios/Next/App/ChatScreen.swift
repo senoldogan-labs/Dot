@@ -1231,7 +1231,10 @@ struct ChatScreen: View {
         // Places the home search's find once its chat's blocks and the find are both there; a later load retries it.
         .onChange(of: findAt) { _, _ in placeFind(items, drawn.blocks) }
         .onChange(of: items.count, initial: true) { _, _ in placeFind(items, drawn.blocks) }
-        .onChange(of: drawn.blocks.map(\.id), initial: true) { _, ids in arrivals.open(with: ids) }
+        .onChange(of: drawn.blocks.map(\.id), initial: true) { _, ids in
+            arrivals.open(with: ids)
+            if !ids.isEmpty { model.perf.drawsRows(of: .chat(thread)) }
+        }
         .onChange(of: items.compactMap(waitingWords), initial: true) { _, words in arrivals.wait(for: words) }
     }
 
