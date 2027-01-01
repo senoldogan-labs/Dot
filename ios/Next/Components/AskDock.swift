@@ -117,7 +117,7 @@ struct AskDock: View {
                                 .accessibilityHidden(!shown)
                             }
                         }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { askHeight = $0 }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { askHeight = settledHeight($0, was: askHeight ?? 0) }
                     }
                     .scrollPosition($scroll)
                     .scrollBounceBehavior(.basedOnSize)

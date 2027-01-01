@@ -169,7 +169,7 @@ struct MessageFocusView<Preview: View>: View {
         return VStack(alignment: alignment, spacing: Self.gap) {
             if let reactions {
                 bar(reactions)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = settledHeight($0, was: barHeight) }
                     .scaleEffect(shown || reduceMotion ? 1 : 0.9, anchor: mine ? .bottomTrailing : .bottomLeading)
                     .opacity(shown ? 1 : 0)
             }
@@ -179,7 +179,7 @@ struct MessageFocusView<Preview: View>: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             menu
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuHeight = settledHeight($0, was: menuHeight) }
                 .scaleEffect(shown || reduceMotion ? 1 : 0.9, anchor: mine ? .topTrailing : .topLeading)
                 .opacity(shown ? 1 : 0)
         }

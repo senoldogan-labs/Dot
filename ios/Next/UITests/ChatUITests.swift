@@ -133,6 +133,23 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(more.waitForExistence(timeout: 2))
     }
 
+    /// Item 4484: the second of these answers stands where the height of its reactions put them where they measured a pixel more, and
+    /// that height where they measured a pixel less: the app hung with the hold and answered nothing any more.
+    @MainActor
+    func testAnAnswerHeldWhereItsReactionsMeasureAnotherPixelOpensItsMenu() {
+        continueAfterFailure = false
+        let app: XCUIApplication = launch("n2-devflow-done", defaults: [])
+        for words in ["CI pins Node 18", "CI uses Node 22 now", "The changelog has the fix"] {
+            let answer: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
+            XCTAssertTrue(answer.waitForExistence(timeout: 10), words)
+            answer.press(forDuration: 1.0)
+            let copy: XCUIElement = app.buttons["Copy the text"]
+            XCTAssertTrue(copy.waitForExistence(timeout: 10), words)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+            XCTAssertTrue(copy.waitForNonExistence(timeout: 5), words)
+        }
+    }
+
     /// The round "↓" beside the bottom capsule (item 1991): it is absent while the chat stands at its end, comes once the owner
     /// scrolls up, and a tap on it scrolls to the end, follows again and hides it. So does their own scroll back to the end,
     /// which on iOS 27 left it there and the chat unfollowed (item 4466).

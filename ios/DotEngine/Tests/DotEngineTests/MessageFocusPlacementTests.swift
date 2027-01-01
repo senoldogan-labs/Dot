@@ -25,4 +25,23 @@ final class MessageFocusPlacementTests: XCTestCase {
     func testYourMessageHasNoRoomKeptForReactions() {
         XCTAssertEqual(place(top: 300, height: 60, bar: 0, menu: 150), FocusPlacement(top: 300, messageHeight: 60))
     }
+
+    /// Item 4484: a held message at one place in some eleven took the app with it, as the height of its reactions put them where they
+    /// measured a pixel more, and that height where they measured a pixel less.
+    func testTheGroupComesToRestWhereverTheMessageStands() {
+        // As SwiftUI rounds a height to the pixels of the screen, three to a point.
+        func measured(_ height: Double, at top: Double) -> Double { (((top + height) * 3).rounded() - (top * 3).rounded()) / 3 }
+        func rests(messageAt top: Double, taking: (Double, Double) -> Double) -> Bool {
+            var bar: Double = 0
+            for _ in 0..<5 {
+                let now: Double = taking(measured(51, at: place(top: top, height: 60, bar: bar, menu: 237).top), bar)
+                if now == bar { return true }
+                bar = now
+            }
+            return false
+        }
+        let places: [Double] = (0..<600).map { 120 + Double($0) / 6 }
+        XCTAssertFalse(places.allSatisfy { rests(messageAt: $0) { now, _ in now } }, "the screen of this test has the fault")
+        XCTAssertEqual(places.filter { !rests(messageAt: $0, taking: { settledHeight($0, was: $1) }) }, [])
+    }
 }
