@@ -122,6 +122,10 @@ struct BotRoute: Hashable, Sendable, Identifiable {
     }
 }
 
+/// The bot whose head a chat wears: its route's. Until the Mac has said whose chat a restored one is (`cachedRestoreThread`), it is
+/// the phone's own copy that draws the head (item 4485), and there is none where the phone kept none. Pure.
+func headBot(of route: BotRoute, in bots: [Bot]) -> Bot? { bots.first { $0.id == route.bot } }
+
 /// A find of the home search a chat opens at: a message's find (item 3577) opens Find in chat on the search's
 /// `query`, scrolls to the message `snippet` came from and rings it for a moment; a file's find (`file` set) scrolls
 /// to the message that carries the file and rings it, with no Find in chat.
@@ -254,7 +258,7 @@ private struct BotChatContent: View {
     /// of the bot (a code review Dot starts, a chat begun on the Mac) never takes its place by itself (item 1923).
     @State private var held: String?
 
-    private var bot: Bot? { route.cachedRestoreThread == nil ? model.bots.first { $0.id == route.bot } : nil }
+    private var bot: Bot? { headBot(of: route, in: model.bots) }
 
     /// The group chat the route is of (item 2277): the team it names, or the team that leads the chat it names (a chat
     /// found by the search, a notified run), whatever bot the route carries.
@@ -263,7 +267,7 @@ private struct BotChatContent: View {
     var body: some View {
         let bot = self.bot
         Group {
-            if route.cachedRestoreThread == nil, let group {
+            if let group {
                 GroupChatScreen(group: group, route: route, back: back, noteShown: noteShown)
             } else if bot != nil || route.cachedRestoreThread != nil {
                 content(bot)
@@ -724,7 +728,7 @@ private struct HeaderControls<Lines: View>: View {
                     .accessibilityLabel(callLabel)
                     .accessibilityIdentifier("botChat.call")
             }
-            Menu(content: lines) {
+            Menu { MenuLines(lines: lines) } label: {
                 glyph("ellipsis").overlay(alignment: .topTrailing) {
                     // Clear of the three dots, whose fourth it looked like.
                     if marked {
@@ -746,6 +750,14 @@ private struct HeaderControls<Lines: View>: View {
             .frame(width: Metric.hit, height: Metric.hit)
             .contentShape(Rectangle())
     }
+}
+
+/// What a menu holds, as a view of its own: SwiftUI works it out as the menu opens (item 4480), not with each drawing of the
+/// header.
+private struct MenuLines<Lines: View>: View {
+    let lines: () -> Lines
+
+    var body: some View { lines() }
 }
 
 /// The first lines of a chat's "⋯" menu: what can be done with the task at work.

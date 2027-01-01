@@ -38,6 +38,23 @@ public enum CacheRules {
     }
 }
 
+/// The owner's bots and groups as a start draws them before the Mac has answered (item 4485): their faces alone.
+public struct KeptBots: Codable, Sendable, Equatable {
+    public static let none: KeptBots = KeptBots(agents: [], teams: [])
+    public let agents: [AgentSummary]
+    public let teams: [TeamSummary]
+
+    public init(agents: [AgentSummary], teams: [TeamSummary]) {
+        self.agents = agents.map(\.face)
+        self.teams = teams.map(\.face)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container: KeyedDecodingContainer<CodingKeys> = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(agents: try container.decode([AgentSummary].self, forKey: .agents), teams: try container.decode([TeamSummary].self, forKey: .teams))
+    }
+}
+
 /// The cache on disk, under the engine's own `v2/` folder of DotNext's app group. One file per chat and one for the list, each written atomically.
 public struct SyncCache: Sendable {
     public let folder: URL
@@ -51,6 +68,7 @@ public struct SyncCache: Sendable {
 
     private var chats: URL { folder.appending(path: "chats", directoryHint: .isDirectory) }
     private var list: URL { folder.appending(path: "list.json") }
+    private var bots: URL { folder.appending(path: "bots.json") }
 
     /// A chat's file name: its id when it is one of the daemon's (`thr_...`), never a path.
     private func chatFile(_ thread: String) -> URL? {
@@ -96,11 +114,17 @@ public struct SyncCache: Sendable {
 
     public func loadList(now: Double) -> CacheEnvelope<ListProjection>? { read(list, now: now) }
 
-    /// Forgets every copy of the chats and the list (the daemon's version changed, or it was reset); the daemon's
+    public func saveBots(_ kept: KeptBots, version: String, now: Double) {
+        guard kept != .none else { return }
+        write(CacheEnvelope(schema: CacheRules.schema, daemonVersion: version, savedAt: now, workingAt: nil, content: kept), to: bots)
+    }
+
+    public func loadBots(now: Double) -> CacheEnvelope<KeptBots>? { read(bots, now: now) }
+
+    /// Forgets every copy of the chats, the list and the bots (the daemon's version changed, or it was reset); the daemon's
     /// identity and an untold reset stay.
     public func dropPictures() {
-        try? FileManager.default.removeItem(at: chats)
-        try? FileManager.default.removeItem(at: list)
+        for copy in [chats, list, bots] { try? FileManager.default.removeItem(at: copy) }
     }
 
     /// Forgets everything (the phone's key was forgotten).

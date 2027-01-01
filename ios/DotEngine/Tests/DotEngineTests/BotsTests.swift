@@ -226,15 +226,15 @@ final class BotsTests: XCTestCase {
         let saved: AgentRecord = AgentRecord(
             id: "a1", name: "Old", role: "R", instructions: "I", effort: "high", approvals: "ask", tools: ["web_fetch"], createdAt: 1,
             updatedAt: 1, look: AgentLook(shape: "pebble", expression: "happy", colour: "teal"), pausedAt: nil, refuses: "Never pays")
-        let renamed: AgentRequest = AgentRequest.renamed(saved, to: " New ")
+        let renamed: AgentRequest = try XCTUnwrap(AgentRequest.renamed(saved, to: " New "))
         XCTAssertEqual(renamed.name, "New")
         XCTAssertEqual(renamed.tools, ["web_fetch"])
         XCTAssertEqual(renamed.look, saved.look)
         XCTAssertEqual(renamed.refuses, "Never pays")
         // The edit page (item 3515): role and instructions as written, the rest carried as saved.
-        let edited: AgentRequest = AgentRequest.edited(
+        let edited: AgentRequest = try XCTUnwrap(AgentRequest.edited(
             saved, name: " Scout ", role: " Watch the market ", instructions: "\nWatch it.\nTell me.\n",
-            refuses: " Never pays\nNever posts\n", look: AgentLook(shape: "cloud", expression: "happy", colour: "teal"))
+            refuses: " Never pays\nNever posts\n", look: AgentLook(shape: "cloud", expression: "happy", colour: "teal")))
         XCTAssertEqual(edited.name, "Scout")
         XCTAssertEqual(edited.role, "Watch the market")
         XCTAssertEqual(edited.instructions, "Watch it.\nTell me.")
@@ -242,14 +242,51 @@ final class BotsTests: XCTestCase {
         XCTAssertEqual(edited.approvals, "ask")
         XCTAssertEqual(edited.tools, ["web_fetch"])
         XCTAssertEqual(edited.refuses, "Never pays\nNever posts", "a line each (item 3857)")
-        let long: AgentRequest = AgentRequest.edited(
+        let long: AgentRequest = try XCTUnwrap(AgentRequest.edited(
             saved, name: "Scout", role: String(repeating: "r", count: 200),
-            instructions: String(repeating: "i", count: 60_000), refuses: String(repeating: "n", count: 3_000), look: saved.look)
+            instructions: String(repeating: "i", count: 60_000), refuses: String(repeating: "n", count: 3_000), look: saved.look))
         XCTAssertEqual(long.role.count, AgentRequest.roleLimit)
         XCTAssertEqual(long.instructions.count, AgentRequest.instructionsLimit)
         XCTAssertEqual(long.refuses?.count, AgentRequest.refusesLimit)
-        let emptied: AgentRequest = AgentRequest.edited(saved, name: "Scout", role: "R", instructions: "I", refuses: " ", look: saved.look)
+        let emptied: AgentRequest = try XCTUnwrap(AgentRequest.edited(saved, name: "Scout", role: "R", instructions: "I", refuses: " ", look: saved.look))
         XCTAssertEqual(emptied.refuses, "", "sent empty: left out, the Mac would keep the saved lines")
+        // Item 4485: the phone's own copy has no instructions, so nothing is written back from it.
+        XCTAssertNil(AgentRequest.renamed(saved.face, to: "New"))
+        XCTAssertNil(AgentRequest.edited(saved.face, name: "Scout", role: "R", instructions: "", refuses: "", look: saved.look))
+    }
+
+    /// Item 4485: what the phone keeps of a bot and a group for its next start is what their rows and a chat's head draw, and they
+    /// stand in the same order with it.
+    func testTheFacesAPhoneKeepsHoldNothingOfWhatABotIsToldAndStandInTheSameOrder() throws {
+        var told: AgentRecord = AgentRecord(
+            id: "a1", name: "Scout", role: "Watches", instructions: "SECRET ORDERS", effort: "high", approvals: "ask", tools: ["SECRET TOOL"], createdAt: 10,
+            updatedAt: 20, look: AgentLook(shape: "pebble", expression: "happy", colour: "teal"), pausedAt: 30, refuses: "SECRET EDGE")
+        told.hiddenAt = 40
+        let load: BotLoad = BotLoad(openOrders: 1, activeRoutines: 2, objectives: 3, runs: 4, doneShare: nil, steps: nil, reasons: [])
+        let rows: [ThreadRow] = [
+            row("thr_a1", actor: "a1", updated: 50, unread: false, asks: 0, title: "One", last: "Done"),
+            row("thr_2", actor: "a2", updated: 60, unread: true, asks: 0, title: "Two", last: "Hello"),
+        ]
+        var main: ThreadSummary = rows[0].summary
+        main.mainOf = "a1"
+        let agents: [AgentSummary] = self.agents + [
+            AgentSummary(record: told, home: main, load: load), AgentSummary(record: record("a9", "Alone", role: "", created: 5), home: nil, load: nil, teamOnly: true),
+        ]
+        let team: TeamSummary = TeamSummary(
+            record: NamedRecord(id: "team_1", name: "Garden", role: nil, purpose: "SECRET PLAN", createdAt: 7), members: [TeamMember(id: "a1", name: "Scout", look: told.look)],
+            home: nil, main: .none)
+        let words: Data = try JSONEncoder().encode(KeptBots(agents: agents, teams: [team]))
+        XCTAssertFalse(String(decoding: words, as: UTF8.self).contains("SECRET"))
+        let kept: KeptBots = try JSONDecoder().decode(KeptBots.self, from: words)
+
+        XCTAssertTrue(kept.agents.allSatisfy(\.record.isFace))
+        XCTAssertEqual(kept.agents.map(\.mainChat), agents.map(\.mainChat))
+        XCTAssertEqual(kept.teams.map(\.main), [.none])
+        func drawn(_ agents: [AgentSummary]) -> [[String]] {
+            bots(agents: agents, rows: rows, pinned: [], fallbackDot: agents[0].record, gone: [], teams: [])
+                .map { [$0.id, $0.record.name, $0.record.role, $0.record.look?.shape ?? "-", $0.opens?.summary.id ?? "-", "\($0.record.hiddenAt ?? 0)", "\($0.teamOnly)"] }
+        }
+        XCTAssertEqual(drawn(kept.agents), drawn(agents))
     }
 
     func testChangingApprovalsLeavesEveryOtherFieldByteIdentical() throws {

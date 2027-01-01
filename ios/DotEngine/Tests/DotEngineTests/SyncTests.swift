@@ -883,6 +883,55 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(daemon.count("GET", "/api/threads/thr_1/stream"), 0, "no chat asks with a refused key")
     }
 
+    /// Item 4483: a launch's first screen is drawn from what the phone holds, before a reader of `updates()` has had a turn.
+    func testAStoreBeginsWithTheListAndTheChatALaunchOpensAt() async throws {
+        _ = try await openLive()
+        await rig.supervisor.enterBackground()
+        let next: SyncStore = SyncStore(
+            cache: SyncCache(folder: folder.appending(path: "cache"), beforeWrite: nil), clock: rig.clock, opening: "thr_1")
+        let beginning: EngineSnapshot = try XCTUnwrap(next.takeBeginning()).picture
+        XCTAssertFalse(beginning.list.rows.isEmpty)
+        XCTAssertEqual(beginning.chats["thr_1"]?.freshness, .cached)
+        let told: EngineSnapshot = await next.snapshot
+        XCTAssertEqual(told, beginning, "what the store tells next takes nothing of it back")
+        XCTAssertNil(next.takeBeginning(), "nothing holds the old picture on")
+    }
+
+    /// Item 4485: a start has its bots and groups with the list they go with, and lets go of them with it.
+    func testAStoreBeginsWithTheBotsAndTheGroupsTheMacLastToldOf() async throws {
+        _ = try await openLive()
+        let cache: SyncCache = SyncCache(folder: folder.appending(path: "cache"), beforeWrite: nil)
+        func beginning() throws -> KeptBots { try XCTUnwrap(SyncStore(cache: cache, clock: rig.clock).takeBeginning()).bots }
+        let bot: AgentSummary = AgentSummary(
+            record: AgentRecord(
+                id: "agt_1", name: "Kaya", role: "", instructions: "Orders", effort: nil, approvals: nil, tools: [], createdAt: 1, updatedAt: 1, look: nil,
+                pausedAt: nil, refuses: nil),
+            home: nil, load: nil)
+        let group: TeamSummary = TeamSummary(record: NamedRecord(id: "team_1", name: "Garden", role: nil, purpose: nil), members: [], home: nil, main: .none)
+        await rig.store.keep(agents: [bot])
+        await rig.store.keep(teams: [group])
+        XCTAssertEqual(try beginning(), .none, "nothing is written before the list is")
+        await rig.supervisor.enterBackground()
+        XCTAssertEqual(try beginning(), KeptBots(agents: [bot], teams: [group]))
+
+        // They are written anew with the list, whether the Mac told of them in this life of the app or not.
+        rig.clock.advance(11 * 3600)
+        await rig.supervisor.enterForeground()
+        await rig.supervisor.enterBackground()
+        rig.clock.advance(2 * 3600)
+        XCTAssertEqual(try beginning().agents.map(\.record.name), ["Kaya"])
+        XCTAssertNotNil(cache.loadBots(now: rig.clock.now()))
+        // An updated Mac's answer may have come before its version is heard, which drops the copies on the disk.
+        let known: DaemonIdentity = try XCTUnwrap(cache.loadDaemon())
+        await rig.store.daemon(DaemonIdentity(version: "9.0", store: known.store))
+        XCTAssertNil(cache.loadBots(now: rig.clock.now()))
+        await rig.store.persistAll()
+        XCTAssertEqual(cache.loadBots(now: rig.clock.now())?.content.agents.map(\.record.name), ["Kaya"])
+        await rig.store.daemon(DaemonIdentity(version: "9.0", store: "another"))
+        await rig.store.persistAll()
+        XCTAssertNil(cache.loadBots(now: rig.clock.now()), "another database's bots are not this one's")
+    }
+
     // MARK: The outbox in the picture
 
     func testAnUnreachableMacKeepsItsLastContactAndReceivesTheWaitingMessageOnce() async throws {

@@ -368,7 +368,8 @@ struct BotEditPage: View {
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
 
-    private var bot: Bot? { model.bots.first { $0.id == botId } }
+    /// `nil` until the Mac has told of it too: the phone's own copy of a bot lacks what this page writes back (item 4485).
+    private var bot: Bot? { model.bots.first { $0.id == botId && !$0.record.isFace } }
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -429,6 +430,10 @@ struct BotEditPage: View {
                     }
                     .accessibilityIdentifier("botEdit.avatar")
                 }
+            } else if let failure = model.agentsProblem {
+                FailureBanner(failure: failure, retry: { Task { await model.loadAgents() } })
+            } else if model.agentsReadForStart == .waiting {
+                LoadingState(message: String(localized: "Reaching your Mac…", comment: "Chat list while the first list read is under way"))
             }
         }
         .toolbar {
@@ -444,7 +449,8 @@ struct BotEditPage: View {
             if written.count > AgentRequest.instructionsLimit { instructions = String(written.prefix(AgentRequest.instructionsLimit)) }
         }
         .onChange(of: refuses) { _, written in if written.count > AgentRequest.refusesLimit { refuses = String(written.prefix(AgentRequest.refusesLimit)) } }
-        .onAppear {
+        .task { if bot == nil { await model.loadAgents() } }
+        .onChange(of: bot != nil, initial: true) {
             guard !seeded, let bot else { return }
             seeded = true
             name = bot.record.name
@@ -456,10 +462,10 @@ struct BotEditPage: View {
     }
 
     private func save() async {
-        guard let bot, !trimmed.isEmpty else { return }
+        guard let record: AgentRecord = bot?.record, !trimmed.isEmpty,
+            let request: AgentRequest = AgentRequest.edited(record, name: name, role: role, instructions: instructions, refuses: refuses, look: look)
+        else { return }
         saving = true
-        let record: AgentRecord = bot.record
-        let request: AgentRequest = AgentRequest.edited(record, name: name, role: role, instructions: instructions, refuses: refuses, look: look)
         switch await model.write({ api throws(DaemonRequestError) in try await api.updateAgent(record.id, request) }) {
         case .success:
             await model.loadAgents()

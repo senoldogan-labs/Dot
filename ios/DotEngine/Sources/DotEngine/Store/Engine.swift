@@ -9,9 +9,18 @@ public struct Engine: Sendable {
     public let supervisor: Supervisor
     public let link: LinkWatcher
 
-    /// `folder` is the engine's `v2/` folder (the app group's in the app, a scratch folder in the tests).
     public init(api: DaemonAPI, folder: URL, link: LinkWatcher, clock: any EngineClock, jitter: @escaping @Sendable () -> Double, phoneAsks: PhoneAskLoop? = nil) {
-        let store: SyncStore = SyncStore(cache: SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil), clock: clock)
+        self.init(api: api, folder: folder, link: link, clock: clock, jitter: jitter, phoneAsks: phoneAsks, opening: nil)
+    }
+
+    /// `folder` is the engine's `v2/` folder (the app group's in the app, a scratch folder in the tests); `opening` the chat
+    /// the launch opens at (`SyncStore`).
+    public init(
+        api: DaemonAPI, folder: URL, link: LinkWatcher, clock: any EngineClock, jitter: @escaping @Sendable () -> Double,
+        phoneAsks: PhoneAskLoop?, opening: String?
+    ) {
+        let store: SyncStore = SyncStore(
+            cache: SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil), clock: clock, opening: opening)
         let outbox: Outbox = Outbox(
             directory: folder.appending(path: "outbox", directoryHint: .isDirectory), api: api, link: link, clock: clock,
             policy: .delivery, jitter: jitter, maySend: { action in await store.maySend(action) })

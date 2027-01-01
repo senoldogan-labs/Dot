@@ -62,14 +62,16 @@ struct HomeShell: View {
     @AppStorage(PrefKey.welcomeStreamed) private var welcomeStreamed: Bool = false
     /// The cold launch's one restore (item 3444) has been settled: opened, refused, or overtaken by the owner's own
     /// tap or a push. Until then the empty selection is the launch's, not the owner leaving to Home.
-    @State private var lastChatGate = LastChatGate()
+    @State private var lastChatGate: LastChatGate
+    /// The launch opened at a chat: the home under it is made once the chat is on the screen (item 4483).
+    @State private var homeWaits: Bool
     /// The start screen choice (item 3619): with nothing to restore it picks the root this launch stands on
     /// (item 3615's tab), or pushes Dot's chat.
     @AppStorage(PrefKey.startScreen) private var startScreenRaw: String = StartScreenChoice.chats.rawValue
 
     init(
         opensFirstChat: Bool, restoresLastChat: Bool, settings: SettingsStart?, startsSearch: String? = nil,
-        initialTab: HomeTab, initialSettings: SettingsStart?
+        initialTab: HomeTab, initialSettings: SettingsStart?, opensAt: BotRoute?
     ) {
         self.opensFirstChat = opensFirstChat
         self.restoresLastChat = restoresLastChat
@@ -77,6 +79,12 @@ struct HomeShell: View {
         self.startsSearch = startsSearch
         self.initialTab = initialTab
         self.initialSettings = initialSettings
+        _selection = State(initialValue: opensAt)
+        var gate: LastChatGate = LastChatGate()
+        // The launch opened the last chat already: nothing is left to restore.
+        if opensAt != nil { _ = gate.take(.leaveAlone) }
+        _lastChatGate = State(initialValue: gate)
+        _homeWaits = State(initialValue: opensAt != nil)
         _tab = State(initialValue: initialTab)
         _settingsStart = State(
             initialValue: initialSettings ?? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed))
@@ -99,6 +107,8 @@ struct HomeShell: View {
             settingsStart = settingsStartAfterSwitch(from: old, to: new, start: settingsStart)
         }
         .onChange(of: settingsEpoch) { settingsChatPush.reset() }
+        .onAppear { model.shellStands() }
+        .task { homeWaits = false }
         .onChange(of: selection) { old, new in
             if new == nil, let old, old == openedOverSettings { tab = .settings }
             if new != openedOverSettings { openedOverSettings = nil }
@@ -269,15 +279,7 @@ struct HomeShell: View {
 
     private var chatsRoot: some View {
         AdaptiveSplit(selection: $selection) {
-            HomeList(
-                selection: $selection, searchFocusRequest: searchFocusRequest, ownerNavigated: { lastChatGate.ownerNavigated() },
-                slashFocusesSearch: tab != .settings && selection == nil && !sheetOpen,
-                openSettings: openSettings, settingsReturns: settingsReturns, sheetsClosed: sheetsClosed,
-                startsSearch: startsSearch)
-                .textArea(.list)
-                .floatingHomeBar(visible: homeTabBarShows(chatPushed: sizeClass != .regular && selection != nil, keyboardUp: keyboardUp)) {
-                    HomeTabBar(tab: $tab, watchMac: { watchesMac = true }) { writeButton }
-                }
+            if homeWaits, sizeClass != .regular { Tone.ground } else { homeRoot }
         } detail: { route in
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
             // bot on the iPad's detail column (item 1923's review).
@@ -296,6 +298,18 @@ struct HomeShell: View {
             )
             .background(Tone.ground)
         }
+    }
+
+    private var homeRoot: some View {
+        HomeList(
+            selection: $selection, searchFocusRequest: searchFocusRequest, ownerNavigated: { lastChatGate.ownerNavigated() },
+            slashFocusesSearch: tab != .settings && selection == nil && !sheetOpen,
+            openSettings: openSettings, settingsReturns: settingsReturns, sheetsClosed: sheetsClosed,
+            startsSearch: startsSearch)
+            .textArea(.list)
+            .floatingHomeBar(visible: homeTabBarShows(chatPushed: sizeClass != .regular && selection != nil, keyboardUp: keyboardUp)) {
+                HomeTabBar(tab: $tab, watchMac: { watchesMac = true }) { writeButton }
+            }
     }
 
     /// The round write button beside the bar (items 3573 and 3615), on every root.
@@ -343,7 +357,7 @@ struct HomeShell: View {
             tab: tab, sheetOpen: sheetOpen,
             otherDestination: selection != nil || model.requestedRun != nil || model.pairingStartWaiting != nil || model.anotherMacLink != nil
                 || model.requestedPlace != nil,
-            listRead: model.list.revision != nil, choice: StartScreenChoice.chosen(startScreenRaw),
+            listRead: model.list.revision != nil && !model.tapIsComing, choice: StartScreenChoice.chosen(startScreenRaw),
             botsRead: model.botsReadyForStart)
     }
 
@@ -351,14 +365,8 @@ struct HomeShell: View {
     /// link wins, and with nothing to restore the owner's choice decides.
     private func restoreLastChat() {
         let choice: StartScreenChoice = StartScreenChoice.chosen(startScreenRaw)
-        let saved: LastChat? = LastChatStore.load()
-        let row: ThreadRow? = saved.flatMap { last in model.list.rows.first { $0.summary.id == last.thread } }
-        let seen: LastChatSeen = lastChatSeen(
-            inList: row != nil, hidden: row?.summary.hiddenAt != nil,
-            deleted: saved.map { model.goneChats.contains($0.thread) } ?? false, mayHaveMore: model.mayHaveMoreChats)
-        let restores: Bool = saved.map { lastChatOpens(saved: $0, mac: model.host?.name, launch: .ordinary, seen: seen) } ?? false
-        guard restores, let saved else {
-            if saved != nil { LastChatStore.clear() }
+        guard let route: BotRoute = model.lastChatRoute() else {
+            LastChatStore.clear()
             let dotChat: String? = model.agentsProblem != nil && model.agents.isEmpty ? nil : model.bots.first { $0.id == dotAgentId }?.opens?.summary.id
             switch startScreen(choice: choice, pendingLink: false, restoringLastChat: false, dotChatExists: dotChat != nil) {
             case .chats:
@@ -375,8 +383,8 @@ struct HomeShell: View {
             return
         }
         tab = .chats
-        model.perf.launchOpens(.chat(saved.thread))
-        selection = BotRoute(restoring: saved, confirmedOwner: model.lastChatOwner(savedBot: saved.bot, thread: saved.thread))
+        if let thread: String = route.thread { model.perf.launchOpens(.chat(thread)) }
+        selection = route
     }
 
     // MARK: The hardware keyboard (item 3556)

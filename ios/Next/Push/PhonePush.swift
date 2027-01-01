@@ -16,6 +16,7 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         UNUserNotificationCenter.current().delegate = self
         PhonePush.registerApprovalCategory()
         model.perf.called(at: called)
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneConnects), name: UIScene.willConnectNotification, object: nil)
         // ActivityKit can launch the app in the background to deliver an update token without drawing a window.
         if !LaunchOptions.read(UserDefaults.standard).drawsFixture {
             model.bind(push: push)
@@ -24,6 +25,17 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         }
         return true
     }
+
+    /// What brings the app to the screen is known before its first picture (item 4483): a tap on a notification or a link opens
+    /// what it names, and the chat last open is not drawn before it.
+    func application(
+        _ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        if options.notificationResponse != nil || !options.urlContexts.isEmpty { model.tapComes() }
+        return UISceneConfiguration(name: nil, sessionRole: session.role)
+    }
+
+    @objc private func sceneConnects() { model.screenConnects() }
 
     /// The phone was unlocked: a key the Keychain would not give before it is read again (item 3658).
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
@@ -66,6 +78,7 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
             ? PhonePush.approvalReply(action, on: content, enrollment: PreviewKeyStore.read)
             : .anotherMac(notice: response.notification.request.identifier)
         Task { @MainActor in
+            defer { model.tapIsTold() }
             if PhonePush.approvalAction(action) != nil {
                 // An answer from the notification itself (item 3603): the chat does not open, and the completion
                 // handler waits for the decision and its outcome notice, so iOS keeps the app alive for both.
