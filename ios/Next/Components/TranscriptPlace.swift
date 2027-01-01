@@ -37,7 +37,9 @@ final class TranscriptPlace {
     /// What was read as the content's size began to change: the topmost row under the head, and how far down it the page stood.
     private var read: Reading?
     /// What was read as the page took another width, while the passes of that turn come (item 4476).
-    private var turned: (reading: Reading, until: CFTimeInterval, seeks: Int)?
+    private var turned: (reading: Reading, seeks: Int)?
+    /// Until when they come.
+    private var turning: CFTimeInterval = 0
     private var width: CGFloat = 0
     fileprivate weak var probe: UIView?
 
@@ -70,10 +72,13 @@ final class TranscriptPlace {
     func pageWent(_ way: CGFloat) { ways = stands.isEmpty ? [way] : ways + [way] }
 
     /// Whether the passes of a turn still come: the page may stand at the end of rows that are not measured yet.
-    var isTurned: Bool { turned.map { CACurrentMediaTime() < $0.until } ?? false }
+    var isTurned: Bool { CACurrentMediaTime() < turning }
+
+    /// The rows take another width, as the phone is turned. The scroll says so before they are laid out.
+    func turnBegins() { turning = CACurrentMediaTime() + 0.6 }
 
     /// The owner's finger moves the page, or a scroll of the scroll view's own: a turn has nothing to put back any more.
-    fileprivate func goesOn() { turned = nil }
+    fileprivate func goesOn() { (turned, turning) = (nil, 0) }
 
     func goes(_ id: String) {
         gone.insert(id)
@@ -81,9 +86,10 @@ final class TranscriptPlace {
     }
 
     /// The content's size is about to change, and every row still stands where it was read.
-    fileprivate func changes(in scroll: UIScrollView, endIsHeld: Bool) {
+    fileprivate func changes(in scroll: UIScrollView) {
         let top: CGFloat = scroll.contentOffset.y + scroll.adjustedContentInset.top
-        read = endIsHeld ? nil : stood.filter { $0.value.maxY > top }.min { $0.value.minY < $1.value.minY }.map {
+        let left: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y
+        read = isAtEnd(distanceFromEnd: left) ? nil : stood.filter { $0.value.maxY > top }.min { $0.value.minY < $1.value.minY }.map {
             Reading(row: $0.key, part: max(0, top - $0.value.minY) / max($0.value.height, 1))
         }
     }
@@ -93,14 +99,15 @@ final class TranscriptPlace {
     fileprivate func turns(to now: CGFloat) {
         defer { width = now }
         guard width > 0, now != width, let read else { return }
-        (turned, stood) = ((read, CACurrentMediaTime() + 0.6, 0), [:])
+        (turned, stood) = ((read, 0), [:])
+        turnBegins()
     }
 
     /// Puts what was read before a turn back under the head. `seek` takes the page to a row that the lazy stack did not make where the
     /// page stands now.
     fileprivate func putsBack(in scroll: UIScrollView, endIsHeld: Bool, seek: (String) -> Void) {
-        guard let (reading, until, seeks) = turned else { return }
-        guard CACurrentMediaTime() < until, !endIsHeld else { return turned = nil }
+        guard let (reading, seeks) = turned else { return }
+        guard isTurned, !endIsHeld else { return turned = nil }
         if let row = stood[reading.row] {
             let (from, start): (CGFloat, CGFloat) = (scroll.contentOffset.y, -scroll.adjustedContentInset.top)
             scroll.contentOffset.y = max(start, min(row.minY + reading.part * row.height + start, end))
@@ -215,7 +222,7 @@ struct HoldsTranscriptPlace: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     guard change.isPrior, let self, self.offset == nil else { return }
                     self.offset = scroll.contentOffset.y
-                    self.place.changes(in: scroll, endIsHeld: self.endIsHeld())
+                    self.place.changes(in: scroll)
                     self.setNeedsLayout()
                 }
             }
