@@ -103,6 +103,8 @@ extension AppModel {
         switch read {
         case .loaded(let records):
             agents = records
+            // The next start draws them before the Mac has answered (item 4485).
+            if let store: SyncStore = engine?.store { Task { await store.keep(agents: records) } }
             if fixtureMac == nil { DotLookStore.write(lookOf(dotAgentId, in: records), .standard) }
             agentsProblem = nil
             agentsReadForStart = .loaded
@@ -198,6 +200,8 @@ extension AppModel {
         switch read {
         case .loaded(let records):
             teams = records
+            teamsAreKept = false
+            if let store: SyncStore = engine?.store { Task { await store.keep(teams: records) } }
             teamsReadForStart = .loaded
         case .failed(let failure):
             agentsProblem = failure
@@ -221,7 +225,12 @@ extension AppModel {
     }
 
     func renameBot(_ record: AgentRecord, to name: String) async -> SettingsFailure? {
-        switch await write({ api throws(DaemonRequestError) in try await api.updateAgent(record.id, AgentRequest.renamed(record, to: name)) }) {
+        // A rename sends the whole record back, and the phone's own copy, which stands until the Mac has answered, is not whole.
+        if record.isFace { await loadAgents() }
+        guard let whole: AgentRecord = record.isFace ? agents.first(where: { $0.record.id == record.id })?.record : record,
+            let request: AgentRequest = AgentRequest.renamed(whole, to: name)
+        else { return agentsProblem ?? .unreachable }
+        switch await write({ api throws(DaemonRequestError) in try await api.updateAgent(record.id, request) }) {
         case .success:
             await loadAgents()
             return nil

@@ -238,6 +238,54 @@ final class PairedStateTests: XCTestCase {
         }
     }
 
+    /// Item 4485: the chat last open was another bot's. Its bot is known from the phone's own copy, so the first picture has its head.
+    func testALaunchNamesTheBotOfTheLastChatBeforeTheMacHasAnswered() async throws {
+        let cache: SyncCache = SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil)
+        var kept: ListProjection = ListProjection.drawn(rows: [
+            ThreadRow(
+                summary: ThreadSummary(
+                    id: "thr_kaya", title: "Garden", source: "ui", createdAt: 1, updatedAt: 1, pinnedAt: nil, runCount: 1, latestRunId: "r",
+                    latestStatus: "done", latestCreatedAt: 1, unread: false, actorId: "agt_1", lastMessage: "", lastRole: "user"),
+                revision: 1, asks: 0, helpers: 0, background: [])
+        ])
+        kept.revision = 1
+        let now: Double = Date().timeIntervalSince1970
+        cache.saveList(kept, version: "1", now: now)
+        let bot: AgentRecord = AgentRecord(
+            id: "agt_1", name: "Kaya", role: "", instructions: "Orders", effort: nil, approvals: nil, tools: [], createdAt: 1, updatedAt: 1, look: nil,
+            pausedAt: nil, refuses: nil)
+        cache.saveBots(KeptBots(agents: [AgentSummary(record: bot, home: nil, load: nil)], teams: []), version: "1", now: now)
+        LastChatStore.save(LastChat(mac: "other.tail0a1b2.ts.net", bot: "agt_1", thread: "thr_kaya"))
+        defer { LastChatStore.clear() }
+        let model: AppModel = AppModel()
+        model.load(read: paired())
+        while model.phase == .loading { model.screenConnects() }
+
+        XCTAssertEqual(model.bots.map(\.record.name), ["Dot", "Kaya"])
+        let route: BotRoute = try XCTUnwrap(model.opensAt)
+        XCTAssertEqual(headBot(of: route, in: model.bots)?.record.name, "Kaya")
+        XCTAssertEqual(route.cachedRestoreThread, "thr_kaya", "whose chat it is, the Mac alone says")
+        XCTAssertEqual(model.agentsReadForStart, .waiting, "the Mac is asked all the same")
+        let refused: SettingsFailure? = await model.renameBot(try XCTUnwrap(model.bots.last).record, to: "Kaya the gardener")
+        XCTAssertNotNil(refused, "the copy lacks the bot's instructions, and a rename sends the whole record back")
+
+        let dot: AgentSummary = AgentSummary(record: AppModel.fallbackDot, home: nil, load: nil)
+        model.keepAgentsRead(.loaded([dot, AgentSummary(record: bot, home: nil, load: nil)]))
+        XCTAssertEqual(model.lastChatOwner(savedBot: "agt_1", thread: "thr_kaya"), "agt_1")
+        // It was deleted meanwhile: the chat stays on the screen, and goes to Dot once no group has it either (item 3670).
+        model.keepAgentsRead(.loaded([dot]))
+        XCTAssertNil(model.lastChatOwner(savedBot: "agt_1", thread: "thr_kaya"))
+        model.keepTeamsRead(.loaded([]))
+        XCTAssertEqual(model.lastChatOwner(savedBot: "agt_1", thread: "thr_kaya"), dotAgentId)
+
+        // A group's chat is as much the Mac's to say.
+        model.teams = [TeamSummary(record: NamedRecord(id: "agt_1", name: "Garden", role: nil, purpose: nil), members: [], home: nil, main: .none)]
+        XCTAssertEqual(model.lastChatOwner(savedBot: "agt_1", thread: "thr_kaya"), "agt_1")
+        model.teamsAreKept = true
+        XCTAssertNotEqual(model.lastChatOwner(savedBot: "agt_1", thread: "thr_kaya"), "agt_1", "the phone's own copy of a group settles nothing")
+        await model.forget()
+    }
+
     /// Item 3741: Control Center over the app is no return to it.
     func testAChatFilterStaysOverAnInactiveMomentAndGoesOnAReturn() async throws {
         let model: AppModel = AppModel()

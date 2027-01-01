@@ -1173,6 +1173,13 @@ public struct TeamSummary: Codable, Sendable, Hashable {
         // A Mac that said nothing of the main chat is kept saying nothing; one that said none, none.
         if main != .unread { try container.encode(home, forKey: .home) }
     }
+
+    /// The group as the phone keeps it for its next start (item 4485): its name, its bots' faces and its chats.
+    public var face: TeamSummary {
+        var name: NamedRecord = NamedRecord(id: record.id, name: record.name, role: nil, purpose: nil)
+        (name.createdAt, name.hiddenAt) = (record.createdAt, record.hiddenAt)
+        return TeamSummary(record: name, members: members, home: home, main: main, latest: latest)
+    }
 }
 
 /// An agent of a team as the team's row draws it: its id, name and face.

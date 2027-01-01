@@ -122,6 +122,13 @@ public struct PendingMessage: Sendable, Equatable, Identifiable {
     public var id: String { key }
 }
 
+/// What the phone holds as a launch begins (items 4483 and 4485).
+public struct Beginning: Sendable, Equatable {
+    public let picture: EngineSnapshot
+    /// None without a chats list they go with.
+    public let bots: KeptBots
+}
+
 /// The store of one daemon (plan §5): the list's and the open chats' projections, the outbox's items and what the
 /// daemon took, the link's health. It applies the reducers and returns their effects to the supervisor, which owns
 /// the network; every change is published as one snapshot.
@@ -151,7 +158,9 @@ public actor SyncStore {
     /// How long a kept copy may stand unwritten though nothing changed: a quarter of the age at which a copy is no longer
     /// shown, so that a chat the owner opens now and then keeps one.
     private static let keptFor: Double = CacheRules.maxAge / 4
-    private nonisolated let beginning: Mutex<EngineSnapshot?>
+    private nonisolated let beginning: Mutex<Beginning?>
+    /// The bots and the groups as last read, saved with the list.
+    private var bots: KeptBots = .none
 
     public init(cache: SyncCache, clock: any EngineClock) { self.init(cache: cache, clock: clock, opening: nil) }
 
@@ -174,16 +183,26 @@ public actor SyncStore {
             keptChats[opening] = (copy.content, copy.daemonVersion, copy.savedAt)
         }
         self.state = first
-        self.beginning = Mutex(first)
+        if first.list.revision != nil, let copy: CacheEnvelope<KeptBots> = cache.loadBots(now: clock.now()) { bots = copy.content }
+        self.beginning = Mutex(Beginning(picture: first, bots: bots))
     }
 
     /// What the phone held as the store began, given once and at once: the first of `updates()` comes only after turns of its
     /// reader, and a launch's first screen is made before it has them (item 4483).
-    public nonisolated func takeBeginning() -> EngineSnapshot? {
+    public nonisolated func takeBeginning() -> Beginning? {
         beginning.withLock { held in
             defer { held = nil }
             return held
         }
+    }
+
+    /// The Mac told of its bots or its groups: their faces are kept for the next launch.
+    public func keep(agents: [AgentSummary]) { bots = KeptBots(agents: agents, teams: bots.teams) }
+    public func keep(teams: [TeamSummary]) { bots = KeptBots(agents: bots.agents, teams: teams) }
+
+    private func saveHome(_ list: ListProjection, version: String) {
+        cache.saveList(list, version: version, now: clock.now())
+        cache.saveBots(bots, version: version, now: clock.now())
     }
 
     public var snapshot: EngineSnapshot { state }
@@ -230,6 +249,7 @@ public actor SyncStore {
         for id in state.chats.keys { state.chats[id] = ChatProjection(threadId: id) }
         state.list = ListProjection()
         if change == .reset {
+            bots = .none
             state.accepted = [:]
             state.startedChats = [:]
             runsAtSend = [:]
@@ -340,7 +360,7 @@ public actor SyncStore {
         let (next, effects): (ListProjection, [ListEffect]) = ListReducer.loaded(state.list, view: view, connection: connection)
         state.list = next
         state.savedAt["list"] = nil
-        if let version { cache.saveList(next, version: version, now: clock.now()) }
+        if let version { saveHome(next, version: version) }
         publish()
         return effects
     }
@@ -511,7 +531,7 @@ public actor SyncStore {
 
     public func persistAll() {
         for thread in state.chats.keys { persist(thread) }
-        if let version { cache.saveList(state.list, version: version, now: clock.now()) }
+        if let version { saveHome(state.list, version: version) }
     }
 
     // MARK: The outbox
@@ -645,6 +665,7 @@ public actor SyncStore {
     public func clear() {
         cache.clear()
         keptChats = [:]
+        bots = .none
         state = .empty
         version = nil
         identity = nil

@@ -590,6 +590,8 @@ final class AppModel {
         didSet { UserDefaults.standard.set(Array(mutedBots), forKey: "mutedBots") }
     }
     var teams: [TeamSummary] = []
+    /// Whether they are the phone's own copies, which stand until the Mac has answered (item 4485); a bot's record says so itself.
+    var teamsAreKept: Bool = false
     /// How the asks this phone answered without the outbox stand (the secrets), by approval id.
     var askPhases: [String: AskPhase] = [:]
     /// The new chats this phone started in this session, by their outbox key: their first words (item 1849). Only these show
@@ -865,14 +867,17 @@ final class AppModel {
         }
         heldSince = nil
         push?.connect(to: engine.api)
-        if let held: EngineSnapshot = engine.store.takeBeginning() {
+        if let held: Beginning = engine.store.takeBeginning() {
             // Drawn with the shell's first picture: the first of the store's updates needs turns of a main thread that is
-            // busy making the shell.
-            show(held)
+            // busy making the shell. The bots and the groups come first: a chat's head and the home's rows are theirs.
+            agents = held.bots.agents
+            teams = held.bots.teams
+            teamsAreKept = true
+            show(held.picture)
             opensAt = tapIsComing || list.revision == nil || runNavigation != nil || pairingStartWaiting != nil ? nil : lastChatRoute()
             if let thread: String = opensAt?.thread {
                 perf.launchOpens(.chat(thread))
-            } else if let unopened: String = held.chats.keys.first {
+            } else if let unopened: String = held.picture.chats.keys.first {
                 Task { await engine.store.chatClosed(unopened) }
             }
         }
@@ -1097,6 +1102,7 @@ final class AppModel {
         agentsReadForStart = .waiting
         teamsReadForStart = .waiting
         teams = []
+        teamsAreKept = false
         botsMemo = nil
         agentsProblem = nil
         welcomeProblems = [:]
@@ -1785,7 +1791,7 @@ extension AppModel {
         if case .loaded(let read) = await readPaired(.palette, { api throws(DaemonRequestError) in try await api.palette() }) { palette = read }
         // Kept as the start's own reads are (item 3921): one of those that answers after this one is dropped, and the start
         // would wait for it for good.
-        if agents.isEmpty, case .loaded(let read) = await readPaired(.agents, { api throws(DaemonRequestError) in try await api.agents() }) {
+        if agentsReadForStart != .loaded, case .loaded(let read) = await readPaired(.agents, { api throws(DaemonRequestError) in try await api.agents() }) {
             keepAgentsRead(.loaded(read))
         }
         if case .loaded(let read) = await readPaired(.teams, { api throws(DaemonRequestError) in try await api.teams() }) {

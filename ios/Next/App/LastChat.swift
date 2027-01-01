@@ -138,10 +138,13 @@ extension AppModel {
         return BotRoute(restoring: saved, confirmedOwner: lastChatOwner(savedBot: saved.bot, thread: saved.thread))
     }
 
+    /// The phone's own copies of the bots and groups draw a chat's head (item 4485); whose chat it is, the Mac alone
+    /// says: one that was deleted meanwhile has none.
     func lastChatOwner(savedBot: String, thread: String) -> String? {
-        confirmedLastChatOwner(
-            savedBot: savedBot, botOwner: bot(of: thread)?.id, groupOwner: group(of: thread)?.id,
-            savedOwnerKnown: agents.contains { $0.record.id == savedBot } || teams.contains { $0.record.id == savedBot },
+        let botsTold: Bool = !agents.contains { $0.record.isFace }
+        return confirmedLastChatOwner(
+            savedBot: savedBot, botOwner: botsTold ? bot(of: thread)?.id : nil, groupOwner: teamsAreKept ? nil : group(of: thread)?.id,
+            savedOwnerKnown: (botsTold && agents.contains { $0.record.id == savedBot }) || (!teamsAreKept && teams.contains { $0.record.id == savedBot }),
             catalogsComplete: canConfirmLastChatOwner)
     }
 

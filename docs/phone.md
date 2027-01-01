@@ -461,7 +461,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default) or **Dot's chat** (Dot's main chat, or the chats list while Dot has none); a stored Tasks or Today choice, from before item 4131, opens Chats; the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619).
    The last chat can still open when the bots list is empty or the Mac cannot be reached. Where the phone holds the chats
    list, the first thing the app draws is that chat, from the phone's own copy; the home is made under it for the way back
-   (item 4483). If you have already
+   (item 4483). With the list it keeps the names and faces of the bots and groups, so that the chat's head and the home's
+   rows stand in that picture too; a bot's instructions and actions stay on the Mac (item 4485). If you have already
    switched tabs, opened a sheet or group profile, or started a search, a late answer will not take you back.
    If the bots and groups cannot be checked, the phone opens the saved thread without changing its owner (item 3670).
    The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac. A save

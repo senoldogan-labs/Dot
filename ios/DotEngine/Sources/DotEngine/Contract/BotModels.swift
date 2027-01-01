@@ -25,6 +25,9 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     /// When the owner hid the bot from the lists (item 2465, on any device); `nil` for one in sight and from an older
     /// daemon.
     public var hiddenAt: Double? = nil
+    /// Whether this is the phone's own copy of the bot (`face`), which lacks what the bot is told and may do: it is drawn until
+    /// the Mac has answered and never written back.
+    public private(set) var isFace: Bool = false
 
     enum CodingKeys: String, CodingKey {
         case id, name, role, instructions, effort, approvals, tools, look, refuses
@@ -50,6 +53,16 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
         self.look = look
         self.pausedAt = pausedAt
         self.refuses = refuses
+    }
+
+    /// What a list's row and a chat's head draw of the bot, and nothing of what it is told or may do (item 4485).
+    public var face: AgentRecord {
+        var face: AgentRecord = AgentRecord(
+            id: id, name: name, role: role, instructions: "", effort: nil, approvals: nil, tools: [], createdAt: createdAt, updatedAt: updatedAt,
+            look: look, pausedAt: pausedAt, refuses: nil)
+        face.hiddenAt = hiddenAt
+        face.isFace = true
+        return face
     }
 }
 
@@ -135,6 +148,13 @@ public struct AgentSummary: Codable, Sendable, Hashable {
         // a current Mac's fallback home (`main_of: null`) is `.marked`.
         self.mainChat = home.map { $0.mainOf == nil ? .unmarked : .marked } ?? .noChat
     }
+
+    private init(face record: AgentRecord, home: ThreadSummary?, mainChat: MacMainChat, teamOnly: Bool) {
+        (self.record, self.home, self.load, self.mainChat, self.teamOnly) = (record, home, nil, mainChat, teamOnly)
+    }
+
+    /// The bot as the phone keeps it for its next start (item 4485): its face and its chat, without what it carries.
+    public var face: AgentSummary { AgentSummary(face: record.face, home: home, mainChat: mainChat, teamOnly: teamOnly) }
 
     enum CodingKeys: String, CodingKey {
         case record, home, load
@@ -277,8 +297,9 @@ public struct AgentRequest: Codable, Sendable, Hashable {
     }
 
     /// The same agent under another name (Rename in a bot's menu): every other field as saved.
-    public static func renamed(_ record: AgentRecord, to name: String) -> AgentRequest {
-        AgentRequest(
+    /// `nil` for the phone's own copy of a bot: the whole record goes back, and what the copy lacks would be emptied.
+    public static func renamed(_ record: AgentRecord, to name: String) -> AgentRequest? {
+        record.isFace ? nil : AgentRequest(
             name: String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameLimit)), role: record.role, instructions: record.instructions,
             effort: record.effort, approvals: record.approvals, tools: record.tools, look: record.look, refuses: record.refuses,
             source: nil)
@@ -309,7 +330,8 @@ public struct AgentRequest: Codable, Sendable, Hashable {
     /// actions are picked on the bot page (item 3628).
     public static func edited(
         _ record: AgentRecord, name: String, role: String, instructions: String, refuses: String, look: AgentLook?
-    ) -> AgentRequest {
+    ) -> AgentRequest? {
+        guard !record.isFace else { return nil }
         let roleLine: String = role.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         return AgentRequest(
             name: String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameLimit)),
