@@ -21,6 +21,15 @@ inputs:
 runs:
   using: composite
   steps:
+    # GitHub's Mac has started a moment before its job, and Spotlight reads the whole disk beside it: a third to a half of
+    # one core over the browser tests' ten minutes, and a load of 12 to 24 on three cores in place of 3 to 9. Pages and new
+    # tabs then answered nothing for up to eight seconds, and the first shard was red in four runs of four, between its
+    # third and its sixth minute (the last is run 53098964728; green with this step, 53100754904). No test asks Spotlight
+    # for anything. Never on a Mac of Dot's own; a Mac that will not turn it off runs its job all the same.
+    - name: Spotlight off
+      if: runner.environment == 'github-hosted' && runner.os == 'macOS'
+      shell: bash
+      run: sudo mdutil -a -i off || echo "::warning::Spotlight stays on"
     # A pull request's run only restores caches. A cache saved there is scoped to that pull request, so no other run
     # could restore it, and saving it cost every macOS job about 47 seconds and pushed the repository past its cache
     # quota, which evicts main's caches. Runs on main (pushes, the night) save the caches every pull request restores.
