@@ -52,6 +52,7 @@ final class ConnectAppsLiveUITests: XCTestCase {
         let search: XCUIElement = app.textFields["Search apps and skills"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { search.tap() }
         search.typeText("notion")
         let notion: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Notion")).firstMatch
         XCTAssertTrue(notion.waitForExistence(timeout: 5))

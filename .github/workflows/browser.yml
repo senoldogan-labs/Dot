@@ -13,8 +13,9 @@
 name: browser
 
 on:
+  # In the evening, as the gate's night (gate.yml says why).
   schedule:
-    - cron: "43 1 * * *"
+    - cron: "43 18 * * *"
   workflow_dispatch:
 
 # The jobs only read the code: the token GitHub hands them can do nothing more.
@@ -50,7 +51,7 @@ jobs:
         with:
           workflow: browser.yml
           token: ${{ github.token }}
-          unread: ios pair
+          unread: ios pair roadmap changes
 
   # The suite in four shards, each on a macOS runner of its own and one worker (a runner has three cores and a worker
   # drives a Chrome and a daemon of its own, and at two or three workers pages ran out of their time), at once. The

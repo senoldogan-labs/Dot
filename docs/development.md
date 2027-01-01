@@ -32,14 +32,14 @@ A guard that fails says what to do; its message is the rule. What no check holds
   there is no map, when it is older than three days, or when the change touches what every test sees (a conftest, the
   lock, `pyproject.toml`, the gate). Main's copy of the scripts decides for a pull request. A draft and a fork's pull
   request start no Mac.
-- **A night runs only when something it reads changed** since it last passed (`.github/actions/moved`, item 4489), and on
-  Sundays whatever changed. By hand it always runs: `gh workflow run <workflow> --ref <branch>`, for `ios.yml` also one part
-  with `-f part=<part>`.
+- **A night runs only when something it may read changed** since it last passed (`.github/actions/moved`, item 4489); when
+  the workflow's last run on `main` is red, and on Sundays, whatever changed. By hand it always runs: `gh workflow run
+  <workflow> --ref <branch>`, for `ios.yml` also one part with `-f part=<part>`.
 - **A red night** opens the fix item "<workflow> is red on main"; the gate's opens "main is red on macOS" and holds the
-  merges. A job that got no machine says nothing, and nothing starts it again (`gh run rerun <run> --failed`). A test
-  that fails and then passes at the same commit is mended that day, or deleted; `tests/quarantine.toml`
-  (`scripts/quarantine.py add`) holds one that guards money, a secret, an approval or a lost message while its mending
-  is under way, and it leaves after 20 passes in a row.
+  merges. [Red nights](red-nights.md) says who mends it. A job that got no machine says nothing, and nothing starts it
+  again (`gh run rerun <run> --failed`). A test that fails and then passes at the same commit is mended that day, or
+  deleted; `tests/quarantine.toml` (`scripts/quarantine.py add`) holds one that guards money, a secret, an approval or a
+  lost message while its mending is under way, and it leaves after 20 passes in a row.
 - **The merge script** waits for the gate (`ci`) and for the pull request's own runs of `ios.yml` and `smoke-macos.yml`, each
   with the jobs its files select (items 3039 and 3089).
 - **Ten merges** send `ios.yml` a repository dispatch (`ios-ten-merges`, by a queue service outside this repository): `chat1`

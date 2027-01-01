@@ -59,7 +59,7 @@ nav:
       - Goals: goals.md
       - Design principles: design.md
       - Threat model: threat-model.md
-      - Nightly QA: nightly-qa.md
+      - Red nights: red-nights.md
       - Releasing and measuring the agent: operations.md
       - The daemon: daemon.md
       - Problems: repair.md

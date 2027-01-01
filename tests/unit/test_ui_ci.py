@@ -1,11 +1,12 @@
-"""scripts/ui_ci.py (item 3039): which Mac jobs a pull request runs before its merge, and that no screen test of the
-iPhone app is left that nothing runs."""
+"""scripts/ui_ci.py (item 3039): which Mac jobs a pull request runs before its merge, that no stranger's code reaches a
+Mac of Dot's, and that no screen test of the iPhone app is left that nothing runs."""
 
 import importlib.util
 import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 _ROOT: Path = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location("ui_ci", _ROOT / "scripts" / "ui_ci.py")
@@ -41,6 +42,26 @@ def test_a_plan_without_the_macs_files_is_a_fault_and_not_an_empty_selection() -
     assert ui_ci.smoke_from_plan(plan) == (["tests/smoke/a.py"], [])
     with pytest.raises(ValueError, match="names no files for macOS"):
         ui_ci.smoke_from_plan({"full": True})
+
+
+def test_no_pull_request_of_a_fork_reaches_a_mac_of_dots_or_runs_with_mains_rights() -> None:
+    """Anybody may open one on a public repository. A job that can ask for Dot's own Mac asks only while the repository
+    says it is there, and for its own pull requests or a whole run alone."""
+    asking: set[str] = set()
+    for file in sorted((_ROOT / ".github" / "workflows").glob("*.yml")):
+        workflow = yaml.safe_load(file.read_text(encoding="utf-8"))
+        assert "pull_request_target" not in workflow[True], file.name  # YAML 1.1 reads the key ``on`` as true.
+        for name, job in workflow["jobs"].items():
+            machine, when = str(job.get("runs-on")), " ".join(str(job.get("if")).split())
+            if "self-hosted" not in machine:
+                continue
+            asking.add(f"{file.name}:{name}")
+            assert "vars.DOT_MACS == 'true' &&" in machine, (file.name, name)
+            assert (
+                "github.event.pull_request.head.repo.full_name == github.repository" in machine + when
+                or "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')" in when
+            ), (file.name, name)
+    assert asking == {"gate.yml:engine", "ios.yml:build", "ios.yml:walks", "smoke-macos.yml:smoke"}
 
 
 def test_every_screen_test_class_of_the_app_is_run_by_the_night_or_by_a_script() -> None:

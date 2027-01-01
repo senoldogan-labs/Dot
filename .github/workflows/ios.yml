@@ -36,8 +36,9 @@ on:
       - "docs/schemas/thread-sync.schema.json"
       - "tests/fixtures/needs_owner.json"
       - "scripts/ios_chat_shards.py"
+  # In the evening, as the gate's night (gate.yml says why).
   schedule:
-    - cron: "17 2 * * *"
+    - cron: "17 19 * * *"
   workflow_dispatch:
     inputs:
       part:
@@ -133,6 +134,7 @@ jobs:
         with:
           workflow: ios.yml
           token: ${{ github.token }}
+          unread: roadmap changes
       - name: What the pull request's run already passed over these files
         id: covered
         if: ${{ github.event_name == 'push' }}
@@ -142,7 +144,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-        run: python3 scripts/built_tree.py >> "$GITHUB_OUTPUT"
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A push that changed only comments in what starts this workflow (the paths above) has nothing to do again.
+          if git fetch --quiet --no-tags --depth=1 origin "$BEFORE" \
+            && told="$(python3 scripts/test_impact.py changed --base "$BEFORE")" \
+            && ! grep -qE '^(ios/|\.github/workflows/ios\.yml$|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|scripts/ios_chat_shards\.py$)' <<<"$told"; then
+            printf 'build=false\nengine=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 scripts/built_tree.py >> "$GITHUB_OUTPUT"
       - name: Whether the change compiles the app
         id: pick
         if: ${{ github.event_name == 'pull_request' }}

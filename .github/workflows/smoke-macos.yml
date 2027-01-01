@@ -16,8 +16,9 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
+  # In the evening, as the gate's night (gate.yml says why).
   schedule:
-    - cron: "37 1 * * *"
+    - cron: "37 18 * * *"
   workflow_call:
   workflow_dispatch:
 
@@ -54,7 +55,7 @@ jobs:
         with:
           workflow: smoke-macos.yml
           token: ${{ github.token }}
-          unread: ios pair
+          unread: ios pair roadmap changes
       # The map the gate's selection reads (gate.yml `plan`), which the night's whole run keeps in the Actions cache.
       - name: The map of the tests' files
         if: ${{ github.event_name == 'pull_request' }}

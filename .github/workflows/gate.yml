@@ -43,14 +43,19 @@ on:
       - "**/AGENTS.md"
       - "**/CLAUDE.md"
       - "**/CONTRIBUTING.md"
+  # A batch of GitHub's Merge Queue, should it be turned on (item 3483), runs every test, as a run by hand does.
+  merge_group:
+    types: [checks_requested]
   # The release runs every test of the gate again on the tagged commit before it publishes (release.yml, item 457); a
   # call ignores the paths above.
   workflow_call:
   # dependabot-merge.yml starts main's run after a merge it made (item 1190): a merge made with a workflow's token
   # starts no push run. A run started so runs whole, as a release's does.
   workflow_dispatch:
+  # The nights are asked for in the evening: GitHub starts this repository's schedules seven to eight hours late (26
+  # December 2026 to 1 January 2027), and asked for at one they ran until noon, when a pull request wants the Macs.
   schedule:
-    - cron: "7 1 * * *"
+    - cron: "7 18 * * *"
 
 # The jobs only read the code: the token GitHub hands them can do nothing more.
 permissions:
@@ -216,11 +221,11 @@ jobs:
           fi
 
   checks:
-    # A pull request runs this when its change is more than prose and does not take the fast lane. Not at night: main's
-    # push ran it.
+    # A pull request runs this when its change is more than prose and does not take the fast lane; every other event does,
+    # the night too: its green answers for main's head, also after a push that was red here.
     needs: [prose, fast-lane]
     if: >-
-      ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request'
+      ${{ !cancelled() && (github.event_name != 'pull_request'
       || needs.prose.outputs.prose_only != 'true' && needs.fast-lane.outputs.fast != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15

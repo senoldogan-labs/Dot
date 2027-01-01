@@ -14,8 +14,9 @@ on:
       - .python-version
       - .github/actions/prepare/action.yml
       - .github/workflows/intel-cache.yml
+  # In the evening, as the gate's night (gate.yml says why).
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 17 * * *"
   workflow_dispatch:
 
 permissions:
