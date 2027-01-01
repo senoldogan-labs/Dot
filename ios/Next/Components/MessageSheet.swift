@@ -23,7 +23,8 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     @ObservationIgnored private(set) var mouth: OwnMouth?
     @ObservationIgnored private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "read-aloud")
 
-    override private init() {
+    /// The app has one, `shared`; a test makes its own.
+    override init() {
         super.init()
         synthesizer.delegate = self
         // A chat's first message makes this. The first audio engine of a launch takes the system 0.13 to 0.25 s, whoever asks for it, and

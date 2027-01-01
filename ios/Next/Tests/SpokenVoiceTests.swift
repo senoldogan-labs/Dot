@@ -53,7 +53,7 @@ final class SpokenVoiceTests: XCTestCase {
     @MainActor
     func testTheLoudspeakerIsMadeWithTheFirstWordsOfAnOwnVoiceAndNotBefore() throws {
         guard (try? AVAudioSession.sharedInstance().setActive(true)) != nil else { throw XCTSkip("no sound on this machine") }
-        let reader: ReadAloud = .shared
+        let reader: ReadAloud = ReadAloud()
         reader.stop()
         XCTAssertNil(reader.mouth, "nobody has asked for a voice of Dot's yet")
         reader.sample("Bir, iki.", voice: OwnVoice.ela.id)
