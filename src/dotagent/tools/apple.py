@@ -3,6 +3,7 @@ windows."""
 
 import asyncio
 import functools
+import platform
 import re
 import secrets
 from collections.abc import Awaitable, Mapping
@@ -11,6 +12,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from dotagent.core.errors import ToolInputError
 from dotagent.core.text import truncate_middle
 from dotagent.desktop.render import fence_screen
 from dotagent.desktop.safety import is_secrets_app
@@ -21,6 +23,7 @@ from dotagent.policy.types import ActionInfo, ActionKind, Flag, Risk
 from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_live_tool, mark_untrusted, ok
 from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.desktop_hold import planned_input
+from dotagent.tools.mail_calendar import MAC_ACCOUNT, MAIL_READ_TOOL, MAIL_SEARCH_TOOL, reads_mail_app
 from dotagent.tools.shell import refuse_long_line
 
 APPLE_SCRIPT_TOOL: str = "apple_script"
@@ -63,6 +66,20 @@ _SINGLE_ESCAPES: dict[str, str] = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "
 _NAMED_APP: re.Pattern[str] = re.compile(
     r"""\b(?:application|app|process)\s+"((?:[^"\\]|\\.)+)"|\bApplication\s*\(\s*(["'`])((?:(?!\2).)+)\2\s*\)""",
     re.IGNORECASE,
+)
+# The Mail app as a script's target, by its name or its bundle id, or as a process of System Events.
+_MAIL_TARGET: re.Pattern[str] = re.compile(
+    r"""\b(?:application|app|process)\s+(?:id\s+)?"(?:Mail|com\.apple\.mail)\""""
+    r"""|\bApplication\s*\(\s*(["'`])(?:Mail|com\.apple\.mail)\1\s*\)""",
+    re.IGNORECASE,
+)
+# The macOS that turns away every command a sandboxed process gives an application (measured, item 4462); an early 26
+# let them pass.
+_TURNS_AWAY_SINCE: tuple[int, ...] = (26, 6, 2)
+_MAIL_IS_READ: str = (
+    "not run: this run's scripts are in the sandbox, and this macOS turns away whatever one there tells the Mail app, "
+    f"also where the script catches the error. {MAIL_SEARCH_TOOL} and {MAIL_READ_TOOL} take {MAC_ACCOUNT} as account "
+    "and read the Mail app with every account in it, open or not. They change nothing there: that goes by Mail's window"
 )
 # The application scripts reach the others through; it is no application a run works in.
 _SYSTEM_EVENTS: str = "system events"
@@ -195,6 +212,17 @@ def script_timeout_s(asked: int | None, configured: float) -> float:
     return min(float(asked) if asked is not None else configured, float(MAX_SCRIPT_TIMEOUT_S))
 
 
+def _macos() -> tuple[int, ...]:
+    """This Mac's version of macOS, as numbers; empty elsewhere."""
+    return tuple(int(part) for part in platform.mac_ver()[0].split(".") if part.isdigit())
+
+
+def _reads_mail_itself(ctx: ToolContext) -> bool:
+    """Whether the run has the tool that reads the Mail app from Dot's own process (item 4462)."""
+    offered: bool = ctx.run_tools is None or MAIL_SEARCH_TOOL in ctx.run_tools
+    return offered and reads_mail_app(ctx.runtime.config)
+
+
 def _classify(args: AppleScriptArgs, ctx: ToolContext, identities: Mapping[str, frozenset[str]]) -> ActionInfo:
     # The shell guard reads the script's shell lines: outside yolo and free mode one longer than it reads in time is
     # refused unread, as a command line is (item 2648).
@@ -232,6 +260,10 @@ def build_apple_tool() -> RegisteredTool:
 
     async def run(args: AppleScriptArgs, ctx: ToolContext) -> ToolResult:
         language: ScriptLanguage = args.language
+        confinement: tuple[str, ...] = run_sandbox(ctx).commands
+        turned_away: bool = bool(confinement) and _macos() >= _TURNS_AWAY_SINCE
+        if turned_away and _MAIL_TARGET.search(args.script) is not None and _reads_mail_itself(ctx):
+            raise ToolInputError(_MAIL_IS_READ, {})
         timeout_s: float = script_timeout_s(args.timeout_s, ctx.runtime.config.desktop.osascript_timeout_s)
         # The environment a run's commands have, without the variables that look like secrets: what the script starts
         # (`do shell script`) would otherwise print the owner's exported keys (items 555 and 1293).
@@ -239,7 +271,7 @@ def build_apple_tool() -> RegisteredTool:
             language,
             args.script,
             (),
-            run_sandbox(ctx).commands,
+            confinement,
             timeout_s,
             ctx.runtime.shell_env,
             script_apps(args.script),

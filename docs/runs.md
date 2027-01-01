@@ -1719,8 +1719,9 @@ research runs have them too, and the policy sees a read through the network (`ne
 added to it, such as iCloud or a mailbox of your own domain, and with no account signed in to Dot. Dot reads it with
 fixed scripts of its own (`connectors/mac_mail.py`), whose arguments are the words of the call, so nothing a run or a
 mail says is a word of a script. They run in Dot's own process and not in the run's sandbox: macOS turns every script of
-a run nobody started away ([Safety](safety.md)), so a schedule that looked into iCloud read nothing. Mail is started
-hidden when it is closed, and stays open; it is asked for new mail before a search, once a minute at most, and waited
+a run nobody started away ([Safety](safety.md)), so a schedule that looked into iCloud read nothing. An `apple_script`
+for Mail is therefore not started on macOS 26.6.2 and later in a run that has these two and whose scripts are in the
+sandbox: its error names them. Mail is started hidden when it is closed, and stays open; it is asked for new mail before a search, once a minute at most, and waited
 for up to 10 s (25 s when it has just started), or for 5 s (10 s) where it cannot say how busy it is, as on macOS 26.
 A query takes words of the sender or the subject, `from:`, `subject:`,
 `is:unread`, `after:`, `before:`, `newer_than:`, `older_than:` and `in:` with `inbox` (as without it), `junk`, `sent`,
