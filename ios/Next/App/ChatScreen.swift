@@ -1182,7 +1182,14 @@ struct ChatScreen: View {
                 if let finding {
                     let found: [String] = findMatches(items, words: finding)
                     FindBar(
-                        words: Binding(get: { self.finding ?? "" }, set: { self.finding = $0; findIndex = 0 }), index: findIndex, count: found.count,
+                        words: Binding(
+                            get: { self.finding ?? "" },
+                            set: { words in
+                                // A closed bar's field can still write an empty text before it goes: that is no opening (item 4473).
+                                guard self.finding != nil else { return }
+                                self.finding = words
+                                findIndex = 0
+                            }), index: findIndex, count: found.count,
                         step: { delta in
                             guard !found.isEmpty else { return }
                             findIndex = (findIndex + delta + found.count) % found.count
