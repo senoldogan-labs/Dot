@@ -287,6 +287,7 @@ final class TranscriptPlaceTests: XCTestCase {
         let (scroll, place) = laidOut([("a", 3_000), ("b", 2_400), ("c", 600)], endIsHeld: false) { $0.contentSize.height - 800 }
         stand([("a", 2_900), ("b", 2_400), ("c", 300)], in: scroll, place)
         scroll.contentOffset.y = 4_800
+        place.pageWent(-400, pulled: true)
         place.laidOut(in: scroll, from: 5_200, endIsHeld: false)
         XCTAssertEqual(scroll.contentOffset.y, 4_800, accuracy: 1)
     }
@@ -373,35 +374,91 @@ final class TranscriptPlaceTests: XCTestCase {
         override var isScrollAnimating: Bool { goes }
     }
 
-    /// The status bar is tapped in the moments after a turn: the page is not taken back to what was read.
-    func testAScrollThatBeginsEndsWhatATurnPutsBack() throws {
-        let scene: UIWindowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window: UIWindow = UIWindow(windowScene: scene)
+    /// A scroll view with the view that holds the place behind rows of given heights, each pass of their layout made by hand.
+    @MainActor
+    private final class Passes {
         let scroll: Tapped = Tapped(frame: CGRect(x: 0, y: 0, width: 400, height: 860))
-        scroll.contentInsetAdjustmentBehavior = .never
         let place: TranscriptPlace = TranscriptPlace()
-        let held = UIHostingController(rootView: HoldsTranscriptPlace(place: place, endIsHeld: { false }, seek: { _ in }))
-        window.addSubview(scroll)
-        scroll.addSubview(held.view)
-        window.isHidden = false
-        defer { window.isHidden = true }
-        func laidOut(width: CGFloat, _ heights: [CGFloat]) {
-            scroll.contentSize = CGSize(width: width, height: heights.reduce(0, +))
-            held.view.frame = CGRect(origin: .zero, size: scroll.contentSize)
-            for (at, height) in heights.enumerated() {
+        private let window: UIWindow
+        private let held: UIHostingController<HoldsTranscriptPlace>
+
+        init() throws {
+            window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+            held = UIHostingController(rootView: HoldsTranscriptPlace(place: place, endIsHeld: { false }, seek: { _ in }))
+            scroll.contentInsetAdjustmentBehavior = .never
+            window.addSubview(scroll)
+            scroll.addSubview(held.view)
+            window.isHidden = false
+        }
+
+        /// One pass: the rows tell where they stand, but for the first `silent` ones, the content takes its size, with what comes after it, and
+        /// the view behind is laid out.
+        func laidOut(width: CGFloat, _ heights: [CGFloat], silent: Int = 0, behind: CGFloat? = nil, then goesOn: () -> Void = {}) {
+            for (at, height) in heights.enumerated().dropFirst(silent) {
                 place.stands(String(at), at: CGRect(x: 0, y: heights[..<at].reduce(0, +), width: width, height: height))
             }
+            scroll.contentSize = CGSize(width: width, height: heights.reduce(0, +))
+            goesOn()
+            held.view.frame = CGRect(origin: .zero, size: CGSize(width: behind ?? width, height: scroll.contentSize.height))
             window.layoutIfNeeded()
         }
-        laidOut(width: 400, [3_000, 1_000, 3_000])
-        scroll.contentOffset.y = 3_500
-        laidOut(width: 800, [1_500, 400, 1_500])
-        XCTAssertEqual(scroll.contentOffset.y, 1_700, accuracy: 1, "half-way down the second row, as before the turn")
-        scroll.goes = true
-        scroll.contentOffset.y = 900
-        scroll.goes = false
-        laidOut(width: 800, [1_510, 400, 1_500])
-        XCTAssertEqual(scroll.contentOffset.y, 900, accuracy: 1, "where the scroll went")
+
+        func ends() { window.isHidden = true }
+    }
+
+    /// The status bar is tapped in the moments after a turn: the page is not taken back to what was read.
+    func testAScrollThatBeginsEndsWhatATurnPutsBack() throws {
+        let passes: Passes = try Passes()
+        defer { passes.ends() }
+        passes.laidOut(width: 400, [3_000, 1_000, 3_000])
+        passes.scroll.contentOffset.y = 3_500
+        passes.laidOut(width: 800, [1_500, 400, 1_500])
+        XCTAssertEqual(passes.scroll.contentOffset.y, 1_700, accuracy: 1, "half-way down the second row, as before the turn")
+        passes.scroll.goes = true
+        passes.scroll.contentOffset.y = 900
+        passes.scroll.goes = false
+        passes.laidOut(width: 800, [1_510, 400, 1_500])
+        XCTAssertEqual(passes.scroll.contentOffset.y, 900, accuracy: 1, "where the scroll went")
+    }
+
+    /// A busy phone lays the chat out once more in the middle of its turn, with the page pulled back to the new end already and the view behind the
+    /// rows as wide as before: what is read was asked anew there, and the chat of page 21 showed page 6.
+    func testWhatWasReadIsAskedOnceInATurn() throws {
+        let passes: Passes = try Passes()
+        defer { passes.ends() }
+        passes.laidOut(width: 400, [3_000, 1_000, 3_000])
+        passes.scroll.contentOffset.y = 3_500
+        passes.laidOut(width: 800, [1_500, 400, 1_500], behind: 400)
+        passes.laidOut(width: 800, [1_200, 400, 1_500])
+        XCTAssertEqual(passes.scroll.contentOffset.y, 1_400, accuracy: 1, "half-way down the second row, as before the turn")
+    }
+
+    /// The lazy stack keeps rows that it does not show, and those do not tell where they went as it estimates the rows above shorter: the last rows
+    /// stand in their places then. What is read is the one that told, or a turn took the chat from page 22 to page 7.
+    func testARowThatTellsNothingGivesWayToTheOneInItsPlace() throws {
+        let passes: Passes = try Passes()
+        defer { passes.ends() }
+        passes.laidOut(width: 400, [2_000, 6_000, 1_000, 3_000])
+        passes.scroll.contentOffset.y = 8_500
+        passes.laidOut(width: 400, [500, 2_500, 1_000, 3_000], silent: 2)
+        XCTAssertEqual(passes.scroll.contentOffset.y, 3_500, accuracy: 1, "half-way down the third row")
+        passes.laidOut(width: 800, [1_000, 3_000, 400, 1_500])
+        XCTAssertEqual(passes.scroll.contentOffset.y, 4_200, accuracy: 1, "half-way down the third row, as before the turn")
+    }
+
+    /// The rows above are measured in steps after a turn, close above the end: in one pass the scroll view pulls the page back to the end of each
+    /// shorter content, and SwiftUI a little further, to an end that leaves the room under the rows out.
+    func testWhatIsReadStaysAsTheEndComesUpPastIt() throws {
+        let passes: Passes = try Passes()
+        defer { passes.ends() }
+        passes.scroll.contentInset.bottom = 130
+        passes.laidOut(width: 400, [10_000, 1_000, 1_500])
+        passes.scroll.contentOffset.y = 10_500
+        passes.laidOut(width: 400, [7_800, 1_000, 1_500]) {
+            passes.scroll.contentOffset.y -= 52
+        }
+        XCTAssertEqual(passes.scroll.contentOffset.y, 8_300, accuracy: 1, "half-way down the second row")
+        XCTAssertEqual(passes.place.takeMoved(), 8_300 - 10_500, "none of it is the owner's scroll")
     }
 
     /// Nor should it ever follow older rows that join.
