@@ -147,7 +147,10 @@ final class TranscriptPlaceTests: XCTestCase {
         let page: Page = Page([3_000, 3_000] + Array(repeating: 200, count: 12))
         let (window, scroll) = try shown(page) { rows in VStack(spacing: 0) { rows } }
         defer { window.isHidden = true }
-        scroll.contentOffset.y -= 150
+        // As much room under the rows as the message box takes: pulled back to the end, the page stays within it as the bar takes it along.
+        window.rootViewController?.additionalSafeAreaInsets.bottom = 100
+        laidOut(page, scroll)
+        scroll.contentOffset.y = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - 150
         func read() -> CGFloat { scroll.contentSize.height - scroll.contentOffset.y - scroll.adjustedContentInset.top }
         let before: CGFloat = read()
         for (height, bar): (CGFloat, CGFloat) in [(2_250, 47), (3_400, 0)] {
@@ -419,6 +422,24 @@ final class TranscriptPlaceTests: XCTestCase {
         passes.scroll.goes = false
         passes.laidOut(width: 800, [1_510, 400, 1_500])
         XCTAssertEqual(passes.scroll.contentOffset.y, 900, accuracy: 1, "where the scroll went")
+    }
+
+    /// At the chat's end with no anchor that holds it, as while a thumb rests on the chat or a step stands open: the end stays on the screen.
+    func testAPageAtTheEndStaysThereInATurn() throws {
+        let passes: Passes = try Passes()
+        defer { passes.ends() }
+        passes.laidOut(width: 800, [1_500, 400, 1_500])
+        passes.scroll.contentOffset.y = 3_400 - 860
+        passes.laidOut(width: 400, [3_000, 1_000, 3_000])
+        XCTAssertEqual(passes.scroll.contentOffset.y, 7_000 - 860, accuracy: 1, "upright")
+        passes.laidOut(width: 800, [1_500, 400, 1_500])
+        XCTAssertEqual(passes.scroll.contentOffset.y, 3_400 - 860, accuracy: 1, "on its side again")
+        // Words written at the end take the page along for the turn's second alone, and do not make it longer: one may read an opened step.
+        for written: CGFloat in [1_600, 1_700] {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
+            passes.laidOut(width: 800, [1_500, 400, written])
+        }
+        XCTAssertEqual(passes.scroll.contentOffset.y, 3_500 - 860, accuracy: 1, "the end as it was in the turn's second")
     }
 
     /// A busy phone lays the chat out once more in the middle of its turn, with the page pulled back to the new end already and the view behind the

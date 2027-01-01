@@ -36,7 +36,7 @@ final class TranscriptPlace {
     private var ways: [CGFloat] = []
     /// How much of it the scroll view pulled the page back to the end of a content that got shorter, since its size began to change.
     private var pulled: CGFloat = 0
-    /// What was read as the content's size began to change: the topmost row under the head, and how far down it the page stood.
+    /// What was read as the content's size began to change.
     private var read: Reading?
     /// How much room the bar over the page took then.
     private var bar: CGFloat = 0
@@ -46,9 +46,10 @@ final class TranscriptPlace {
     private var turning: CFTimeInterval = 0
     fileprivate weak var probe: UIView?
 
-    private struct Reading {
-        let row: String
-        let part: CGFloat
+    /// The topmost row under the head and how far down it the page stands, or the transcript's end.
+    private enum Reading {
+        case row(String, part: CGFloat)
+        case end
     }
 
     /// Older rows that join above what is on the screen: told of, and laid out with no row on the screen that says yet where it
@@ -102,8 +103,9 @@ final class TranscriptPlace {
         let top: CGFloat = scroll.contentOffset.y + bar
         // The end as it was last laid out, as the page may have its new height already, or as the room under the rows put it since.
         let last: CGFloat = max(end, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
-        read = isAtEnd(distanceFromEnd: last - scroll.contentOffset.y) ? nil : stood.filter { $0.value.maxY > top }.min { $0.value.minY < $1.value.minY }.map {
-            Reading(row: $0.key, part: max(0, top - $0.value.minY) / max($0.value.height, 1))
+        guard !isAtEnd(distanceFromEnd: last - scroll.contentOffset.y) else { return read = .end }
+        read = stood.filter { $0.value.maxY > top }.min { $0.value.minY < $1.value.minY }.map {
+            .row($0.key, part: max(0, top - $0.value.minY) / max($0.value.height, 1))
         }
     }
 
@@ -119,17 +121,22 @@ final class TranscriptPlace {
     /// page stands now.
     fileprivate func putsBack(in scroll: UIScrollView, seek: (String) -> Void) {
         guard let (reading, seeks) = turned else { return }
-        if let row = stood[reading.row] {
-            let (from, start): (CGFloat, CGFloat) = (scroll.contentOffset.y, -scroll.adjustedContentInset.top)
-            scroll.contentOffset.y = max(start, min(row.minY + reading.part * row.height + start, end))
-            moved += Int(scroll.contentOffset.y.rounded()) - Int(from.rounded())
-            if abs(scroll.contentOffset.y - from) > 0.5 { turnBegins() }
-        } else if seeks < 5 {
-            // Sought over rows that are still estimated far too short, it is beyond their end at first.
-            turned?.seeks += 1
-            turnBegins()
-            seek(reading.row)
+        let (from, start): (CGFloat, CGFloat) = (scroll.contentOffset.y, -scroll.adjustedContentInset.top)
+        var place: CGFloat = end
+        if case .row(let id, let part) = reading {
+            guard let row = stood[id] else {
+                // Sought over rows that are still estimated far too short, it is beyond their end at first.
+                guard seeks < 5 else { return }
+                turned?.seeks += 1
+                turnBegins()
+                return seek(id)
+            }
+            place = min(row.minY + part * row.height + start, end)
         }
+        scroll.contentOffset.y = max(place, start)
+        moved += Int(scroll.contentOffset.y.rounded()) - Int(from.rounded())
+        // Rows above are still measured. The end goes on by itself as well, as words are written.
+        if case .row = reading, abs(scroll.contentOffset.y - from) > 0.5 { turnBegins() }
     }
 
     /// `changed` is where the page stood as the content's size changed, `nil` when it did not. What a finger or its glide moved it
@@ -224,6 +231,8 @@ struct HoldsTranscriptPlace: UIViewRepresentable {
         fileprivate var seek: (String) -> Void = { _ in }
         private weak var scroll: UIScrollView?
         private var offset: CGFloat?
+        /// How much room the bar over the page took as the page last went anywhere.
+        private var bar: CGFloat = 0
         private var sizes: NSKeyValueObservation?
         private var ways: NSKeyValueObservation?
 
@@ -252,11 +261,13 @@ struct HoldsTranscriptPlace: UIViewRepresentable {
             ways = scroll?.observe(\.contentOffset, options: [.old, .new]) { [weak self] scroll, change in
                 MainActor.assumeIsolated {
                     if scroll.isDragging || scroll.isDecelerating || scroll.isScrollAnimating { self?.place.goesOn() }
-                    guard let from = change.oldValue, let to = change.newValue else { return }
-                    let room: CGFloat = scroll.adjustedContentInset.bottom
+                    guard let self, let from = change.oldValue?.y, let to = change.newValue?.y else { return }
+                    let (room, lift): (CGFloat, CGFloat) = (scroll.adjustedContentInset.bottom, self.bar - scroll.adjustedContentInset.top)
+                    self.bar -= lift
                     let end: CGFloat = scroll.contentSize.height + room - scroll.bounds.height
                     // SwiftUI pulls the page back as well, to an end that leaves some of the room under the rows out.
-                    self?.place.pageWent(to.y - from.y, pulled: to.y < from.y && from.y > end - 1 && (end - room - 1...end + 1).contains(to.y))
+                    let pulled: Bool = to < from && from > end - 1 && (end - room - 1...end + 1).contains(to) && abs(to - from - lift) > 0.5
+                    self.place.pageWent(to - from, pulled: pulled)
                 }
             }
         }
