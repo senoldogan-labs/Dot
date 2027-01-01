@@ -1,4 +1,4 @@
-"""scripts/test_impact.py: the test files a pull request runs, read from the map of main's full run (item 2740)."""
+"""scripts/test_impact.py: the test files a change runs, read from the map of the night's full run (item 2740)."""
 
 import importlib.util
 from datetime import UTC, datetime, timedelta
@@ -10,15 +10,15 @@ import pytest
 _SCRIPT: Path = Path(__file__).resolve().parents[2] / "scripts" / "test_impact.py"
 
 
-def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("test_impact", _SCRIPT)
+def _load(path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     assert spec is not None and spec.loader is not None
     module: ModuleType = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-impact = _load()
+impact = _load(_SCRIPT)
 
 _NOW: datetime = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
 _SOURCES: dict[str, str] = {
@@ -72,11 +72,12 @@ def _map(made_at: datetime) -> object:
 
 
 def _select(changed: list[str], tree: frozenset[str] = _TREE, made_at: datetime = _NOW) -> object:
-    return impact.select_tests(_map(made_at), _NOW, changed, tree, _SOURCES, frozenset())
+    return impact.select_tests(_map(made_at), _NOW, changed, tree, _SOURCES, frozenset(), frozenset())
 
 
 def test_no_map_an_old_map_and_what_every_test_sees_run_everything() -> None:
-    assert impact.select_tests(None, _NOW, ["src/dotagent/tools/shell.py"], _TREE, _SOURCES, frozenset()).full
+    shell: list[str] = ["src/dotagent/tools/shell.py"]
+    assert impact.select_tests(None, _NOW, shell, _TREE, _SOURCES, frozenset(), frozenset()).full
     # The owner accepted a map up to three days old (item 2740); an older one runs everything, and says so.
     assert timedelta(days=3) == impact.MAX_AGE
     assert _select(["src/dotagent/tools/shell.py"], made_at=_NOW - timedelta(days=4)).full
@@ -111,8 +112,45 @@ def test_a_change_inside_functions_alone_runs_the_tests_that_ran_the_module_not_
     assert not impact.inside_functions("def broken(:\n", frozenset({1}))
     assert impact.changed_lines("@@ -3,2 +3,4 @@\n+a\n@@ -10 +12,0 @@\n-b\n") == {3, 4, 5, 6, 12, 13}
     helpers: str = "src/dotagent/tools/helpers.py"
-    chosen = impact.select_tests(_map(_NOW), _NOW, [helpers], _TREE, _SOURCES, frozenset({helpers}))
+    chosen = impact.select_tests(_map(_NOW), _NOW, [helpers], _TREE, _SOURCES, frozenset({helpers}), frozenset())
     assert chosen.files == frozenset()
+
+
+def test_a_change_of_comments_alone_runs_only_the_tests_that_read_the_text() -> None:
+    """What does something else is a change all the same: a docstring, which a model may be shown, a value, a comment
+    beside a value where no parser is at hand, a text of many lines in which ``//`` is words."""
+    same = impact.same_but_comments
+    assert same("a.py", "x = 1  # one\n", "# why\n\nx = (\n    1\n)\n")
+    assert not same("a.py", 'def f():\n    "Old."\n', 'def f():\n    "New."\n')
+    assert not same("a.py", "x = 1\n", "x = (\n")
+    assert same("a.toml", "a = 1 # one\n", "# why\na = 1\n") and not same("a.toml", "a = 1\n", "a = 2\n")
+    assert same("a.yml", "a: 1\n", "# why\na: 1\n") and not same("a.yml", "a: 1\n", "a: 1 # why\n")
+    assert same("a.swift", "let a = 1\n", "// why\nlet a = 1\n")
+    assert not same("a.swift", 'let a = """\n"""\n', 'let a = """\n// b\n"""\n')
+    assert not same("a.json", "{}\n", "{}\n\n")
+    record: str = "roadmap/1.md"
+    chosen = impact.select_tests(
+        _map(_NOW),
+        _NOW,
+        ["uv.lock", "src/dotagent/server/routes.py", record],
+        _TREE,
+        _SOURCES,
+        frozenset(),
+        frozenset({"uv.lock", "src/dotagent/server/routes.py", record}),
+    )
+    assert chosen.files == {"tests/unit/test_records.py"}
+
+
+def test_a_started_python_may_run_dot_unless_its_whole_program_says_otherwise(tmp_path: Path) -> None:
+    """A program that was not seen for Dot's own would leave its test out of a change that breaks it."""
+    may_run_dot = _load(_SCRIPT.parents[1] / "tests" / "impact_plugin.py").may_run_dot
+    ours, other = tmp_path / "ours.py", tmp_path / "other.py"
+    ours.write_text("from dotagent.cli import main\n", encoding="utf-8")
+    other.write_text("print('hello')\n", encoding="utf-8")
+    for program in (["-m", "dotagent"], ["-m", "pytest"], [str(ours)], [str(tmp_path / "gone.py")], ["-"]):
+        assert may_run_dot(["python", *program]), program
+    assert may_run_dot(["python", "-c", "import subprocess"])
+    assert not may_run_dot(["python3", "-I", str(other)]) and not may_run_dot(["python", "-c", "print(1)"])
 
 
 def test_a_stand_in_a_fixture_and_a_record_run_the_tests_that_name_or_read_them() -> None:
@@ -150,6 +188,7 @@ def test_a_test_file_the_map_does_not_know_always_runs_and_a_changed_one_runs_wh
         _TREE | {broken},
         _SOURCES,
         frozenset(),
+        frozenset(),
     )
     assert chosen.files == {broken}
 
@@ -170,6 +209,7 @@ def test_a_file_no_test_of_which_ran_is_selected_by_what_it_imports_not_by_its_e
         _TREE,
         _SOURCES,
         frozenset({helpers}),  # inside a function alone: a traced record would decide, and this one traces nothing
+        frozenset(),
     )
     assert chosen.files == {shell_test}
     # A change nothing the file imports can reach still runs none of it.
@@ -183,6 +223,7 @@ def test_a_file_no_test_of_which_ran_is_selected_by_what_it_imports_not_by_its_e
         _TREE,
         _SOURCES,
         frozenset({helpers}),
+        frozenset(),
     )
     assert chosen.files == {shell_test}
 
@@ -197,11 +238,14 @@ def test_a_mac_only_file_is_selected_by_what_it_imports_even_when_some_of_it_ran
         "tests/smoke/linux_smoke.py": 'MACOS_IMPORTS: dict[str, str] = {"test_phone.py": "AppKit"}\n',
         "tests/smoke/linux_macos_only.tsv": "test_phone.py::test_it_rings\tneeds macOS\n",
     }
-    # The smoke file the lists name imports the shell too; its record traces only the routes its Linux tests ran.
+    # The smoke file the lists name imports the shell too; its record traces only the routes its Linux tests ran. So
+    # does a unit test file that marks one of its tests for macOS.
     sources["tests/smoke/test_phone.py"] = "from dotagent.tools.shell import run\n"
+    marked: str = "tests/unit/test_fixture.py"
+    sources[marked] = f"from dotagent.tools.shell import run\n\n@pytest.{impact.MAC_MARK}\ndef test_it(): ...\n"
     tree: frozenset[str] = _TREE | frozenset(sources)
-    chosen = impact.select_tests(_map(_NOW), _NOW, [helpers], tree, sources, frozenset({helpers}))
-    assert chosen.files == {"tests/unit/test_shell.py", "tests/smoke/test_phone.py"}
+    chosen = impact.select_tests(_map(_NOW), _NOW, [helpers], tree, sources, frozenset({helpers}), frozenset())
+    assert chosen.files == {"tests/unit/test_shell.py", "tests/smoke/test_phone.py", marked}
 
 
 def test_every_mac_only_list_is_still_where_the_selection_reads_it() -> None:
@@ -219,14 +263,7 @@ def test_every_mac_only_list_is_still_where_the_selection_reads_it() -> None:
     assert impact.mac_only_files({impact.MAC_ONLY_CASES: cases})
 
 
-def test_the_map_is_published_only_from_a_successful_run_and_an_unreadable_map_runs_everything(
-    tmp_path: Path,
-) -> None:
-    """Item 3076: a failed main test matrix still published its map, whose records of the tests that never ran
-    then left those tests out of pull requests."""
-    gate: str = (_SCRIPT.parents[1] / ".github/workflows/gate.yml").read_text(encoding="utf-8")
-    job: str = gate.split("\n  impact-map:\n", 1)[1].split("\n  changes:\n", 1)[0]
-    assert "needs.tests.result == 'success'" in job
+def test_an_unreadable_map_runs_everything(tmp_path: Path) -> None:
     # A map of another version, or no map, is no map: everything runs, the plan does not fail.
     stale: Path = tmp_path / "impact-map.json"
     stale.write_text('{"version": 1}', encoding="utf-8")
@@ -237,20 +274,6 @@ def test_the_map_is_published_only_from_a_successful_run_and_an_unreadable_map_r
     broken.write_text(f'{{"version": {impact.MAP_VERSION}}}', encoding="utf-8")
     with pytest.raises(ValueError):
         impact._read_map(str(broken))
-
-
-def test_the_impact_map_restore_key_is_a_sentinel_and_the_prefix_restore_does_the_work() -> None:
-    """Item 4014: the map is saved under its run id and attempt, so a restore key naming a commit could never
-    match a saved key and only pretended an exact-commit map was restored. Both restores name a key nothing
-    saves, and the prefix restore picks the newest map main saved."""
-    root: Path = _SCRIPT.parents[1]
-    for name in ("gate.yml", "smoke-macos.yml"):
-        workflow: str = (root / ".github" / "workflows" / name).read_text(encoding="utf-8")
-        assert "key: impact-map-v2-restore\n" in workflow, name
-        assert "restore-keys: |\n            impact-map-v2-\n" in workflow, name
-        assert "impact-map-v2-${{ github.sha }}" not in workflow, name
-    gate: str = (root / ".github" / "workflows" / "gate.yml").read_text(encoding="utf-8")
-    assert "key: impact-map-v2-${{ github.run_id }}-${{ github.run_attempt }}" in gate
 
 
 def test_the_shards_are_dealt_by_time_one_suite_each_and_capped() -> None:

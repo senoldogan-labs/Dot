@@ -3,7 +3,7 @@
 ```bash
 uv sync
 uv run playwright install chromium chromium-headless-shell webkit   # the browser tests' Chromium, `dotx doctor`, Safari's engine
-scripts/check.sh                   # the gate's checks that run on this machine
+scripts/check.sh                   # the gate's checks that run here, and the tests the branch changes; `whole` runs every test
 ```
 
 How a change gets good, before it lands: [Writing a change](writing-a-change.md).
@@ -16,7 +16,7 @@ A guard that fails says what to do; its message is the rule. What no check holds
   (the owner's decision of 2026-12-09, item 3039, which replaced the night-only rule of 2026-12-06, item 2723). No
   browser test runs before a merge (item 3190, the owner's decision of 2026-12-17: the phone is Dot's only surface, and
   the Mac's run took 27 minutes for a one-file change); the whole browser suite runs every night on GitHub
-  (`browser.yml`) and on the Mac by hand ("Browser tests on the Mac" below), and a red night opens its fix item.
+  (`browser.yml`), and a red night opens its fix item.
   `ios.yml` and `smoke-macos.yml` start for every pull request, a Linux `select` job asks
   `scripts/ui_ci.py` (main's copy) which of their parts the changed files can affect, and only those run on macOS: for the
   iPhone, the `DotNextCI` compile check (`build`, skipping `DotEngineTests` and `DotLookTests`, which the gate's
@@ -142,51 +142,17 @@ A guard that fails says what to do; its message is the rule. What no check holds
   `[memory] embed_enabled = false`, as no Ollama server runs there. One that waits on an async function of the page
   polls it with `page.evaluate`: `wait_for_function` takes the promise it returns for true at once (item 359).
 
-## Browser tests on the Mac
+## Browser tests
 
-No browser test runs before a merge (item 3190, the owner's decision of 2026-12-17); the Mac runs the whole suite by
-hand
-(`full`, below), and GitHub runs it every night. The iPhone UI tests are not part of it: they run in the full iPhone
-workflow on GitHub.
+None runs before a merge (item 3190, the owner's decision of 2026-12-17). GitHub runs the whole suite at night, and for
+a branch with `gh workflow run browser.yml --ref <branch>`. Here run the files a change touches, with the three folders
+of a test run at throwaway ones: `uv run pytest tests/smoke/<file> -n 2 --dist loadfile`. When they error at setup,
+Playwright's browsers are missing or older than `uv.lock` names: `uv run playwright install chromium
+chromium-headless-shell webkit`.
 
-Every command runs in the repository's root. The first one makes what a fresh clone lacks and every other command does
-the same first (`--no-prepare` skips it):
-
-```bash
-uv sync && uv run python scripts/browser_local.py prepare
-```
-
-`prepare` runs `playwright install chromium chromium-headless-shell webkit` (what `.github/actions/prepare` installs; a
-no-op when they are there). A bump of Playwright in `uv.lock` moves the browser revisions it looks for, and the tests
-that launch one, the headless shell among them, error at setup until it is run again. A run prints the first line of the
-message of each test that failed or errored, so it says what is missing.
-
-**Before a merge.** Nothing (item 3190). `uv run python scripts/browser_local.py plan --base origin/main` still prints
-the browser test files a branch can reach, to run them by hand when a change needs it.
-
-**What a change runs.** The selection reuses the gate's (`scripts/test_impact.py`): the test files whose tests ran code
-of, or read, a changed file, which for a server route is the files that ran its code. The map is recorded by the full
-run below (with the gate's own recorder, `tests/impact_plugin.py`) and kept in the clone's git directory (a file named
-`browser-impact-map`). With no map, or one older than three days, a guess that errs toward more: a Python module
-runs the tests that reach it through any chain of imports and the ones that start `dotx`. What nothing places, a change
-to what every test sees (a conftest, `pyproject.toml`, `uv.lock`) and a module nothing imports run the whole suite.
-
-**At night.** The nightly QA job runs
-
-```bash
-uv run python scripts/browser_local.py full            # -n 6 on ten cores; --no-record keeps no map
-```
-
-which runs every browser test, the longest files first (from the seconds of its last run, else
-`.github/browser_times.json`), so that the end of the run is made of short ones. It prints the wall time, the peak load
-average and each test that failed, exits 1 on a failure, and records the map above and the seconds of each file. Choose
-the worker count of a Mac with `uv run python scripts/browser_local.py bench --workers 6 8`: the whole suite once for
-each, with no map recorded, and a table of wall time and peak load. A part of the suite: `uv run python
-scripts/browser_local.py files tests/smoke/test_chrome_speed.py -n 2`.
-
-A test file is one worker's unit (`--dist=loadfile`). `tests/smoke/test_evals_runner.py` plays `dotx eval check` as one
-test for each task of the catalog, one for the catalog's and the rule cases', and one for the command's own assembly;
-those keep the `browser` mark, so `-m "not browser"` starts no Chrome.
+`tests/smoke/test_evals_runner.py` plays `dotx eval check` as one test for each task of the catalog, one for the
+catalog's and the rule cases', and one for the command's own assembly; those keep the `browser` mark, so `-m "not
+browser"` starts no Chrome.
 
 ## Repeatable browser timing without a model
 

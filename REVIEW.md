@@ -50,6 +50,9 @@ commit message alone:
   author's word for it), is **Important**: the fix goes in the code.
 - A test's words or numbers changed to match a change another pull request makes to the code, not this one, is
   **Important**: it breaks main when the two merge in either order.
+- A test added that nobody would miss is **Important** too: it goes, or its one assertion moves into a test that is there
+  ([Writing a change](docs/writing-a-change.md), section 2, lists them). Ask for a test only with the mistake that it
+  alone would notice, and never for a change of comments, words, layout or docs.
 
 ## Evidence and format
 

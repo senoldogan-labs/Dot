@@ -1,7 +1,8 @@
-"""The gate's test selection: which test files a pull request runs, and how they are dealt to the shards (gate.yml).
+"""The gate's test selection: which test files a change runs, and how they are dealt to the shards (gate.yml).
 
-The gate's full run on main records what each test file runs and reads (tests/impact_plugin.py) and ``merge`` folds
-the shards' records into one map, kept in the Actions cache. A pull request's ``plan`` reads the newest map and runs:
+The gate's full run of the night records what each test file runs and reads (tests/impact_plugin.py) and ``merge`` folds
+the shards' records into one map, kept in the Actions cache. The ``plan`` of a pull request, and of a push to main
+against main's last green commit, reads the newest map and runs:
 
 - every test file the pull request changes or adds, and every one the map does not know (added since it was made);
 - every test file whose tests ran code of, or read, a changed file; and, when a module changes outside its functions'
@@ -14,15 +15,19 @@ the shards' records into one map, kept in the Actions cache. A pull request's ``
   static importers' tests of a new module;
 - every test file that started a Python process or ``dotx`` when the change is under ``src/`` (the child's code is
   not seen), and every test file that ran ``git`` in the repository, for any change;
-- a test file no test of which ran in the map's run (it needs macOS, or Linux left its tests out), or one the lists
-  of macOS-only tests name, when what it imports can reach a changed file: its record traces no test body, or only
-  the bodies Linux ran, so it cannot prove the change cannot reach it (item 3076).
+- a test file no test of which ran in the map's run (it needs macOS, or Linux left its tests out), or one that holds
+  a test only macOS runs (:func:`mac_only_files`), when what it imports can reach a changed file: its record traces no
+  test body, or only the bodies Linux ran, so it cannot prove the change cannot reach it (item 3076).
+
+A file of which only the comments or the layout changed (:func:`same_but_comments`) runs none of that: only the test
+files that read its text, as one that counts a function's lines. ``changed`` prints a change's files without such ones,
+for the jobs that start a Mac.
 
 Everything runs, with the reason printed, when there is no map, when it is older than :data:`MAX_AGE`, when a changed
 file is global (:data:`GLOBAL` and the files the map saw read outside every test: what each test sees, as the conftests,
 the lock and the gate itself), when a new module has no importer, or when a new file under ``src/`` or ``tests/`` is
-in no folder a test listed. A push to main, a release and a run by hand run everything; the map says what that full
-run should cost, file by file, to deal the shards.
+in no folder a test listed. The night, a release and a run by hand run everything; the map says what that full run
+should cost, file by file, to deal the shards.
 
 Stdlib only: the gate's planning job runs it with the runner's Python, before anything is installed.
 """
@@ -34,6 +39,7 @@ import math
 import re
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -376,6 +382,34 @@ def inside_functions(source: str, lines: frozenset[int]) -> bool:
     return all(any(first <= line <= last for first, last in bodies) for line in lines)
 
 
+# How a whole line of a file that no parser of the standard library reads is a comment.
+_COMMENT_LINE: dict[str, str] = {".swift": "//", ".yml": "#", ".yaml": "#"}
+
+
+def same_but_comments(path: str, before: str, after: str) -> bool:
+    """Whether two texts of the file ``path`` do the same when it is run: only comments, blank lines or the layout
+    differ. A docstring is no comment: Dot shows some to a model. A kind of file not known here, and one that does not
+    parse, is never the same; neither is a Swift file with a text of many lines, in which ``//`` may be words."""
+    if path.endswith(".py"):
+        try:
+            return ast.dump(ast.parse(before)) == ast.dump(ast.parse(after))
+        except (SyntaxError, ValueError):
+            return False
+    if path.endswith(".toml"):
+        try:
+            return tomllib.loads(before) == tomllib.loads(after)
+        except tomllib.TOMLDecodeError:
+            return False
+    mark: str | None = _COMMENT_LINE.get(Path(path).suffix)
+    if mark is None or (mark == "//" and '"""' in before + after):
+        return False
+
+    def told(text: str) -> list[str]:
+        return [line.rstrip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith(mark)]
+
+    return told(before) == told(after)
+
+
 def referrers_of(changed: str, test_side: dict[str, str]) -> frozenset[str]:
     """The test-side files (the tests and their stand-ins) whose text names ``changed``'s file name."""
     name: str = changed.rsplit("/", 1)[-1]
@@ -419,14 +453,16 @@ MAC_ONLY_LISTS: tuple[tuple[str, str, str], ...] = (
     ("tests/smoke/linux_smoke.py", "MACOS_IMPORTS", "tests/smoke/"),
 )
 MAC_ONLY_CASES: str = "tests/smoke/linux_macos_only.tsv"
+# How a unit test file names the mark of a test that needs macOS (tests/unit/conftest.py holds each to it).
+MAC_MARK: str = "mark.macos"
 
 
 def mac_only_files(sources: dict[str, str]) -> frozenset[str]:
-    """The test files some or all of whose tests Linux leaves out, by the lists that leave them out: the unit
-    conftest's, the smoke stand-ins' and the smoke list of cases. Their records trace at most the tests Linux
+    """The test files some or all of whose tests Linux leaves out, by what leaves them out: the unit conftest's list
+    and its mark, the smoke stand-ins' list and the smoke list of cases. Their records trace at most the tests Linux
     ran, so a change only their macOS tests reach is selected by imports instead (item 3076). A list file not in
     ``sources`` names nothing; tests/unit/test_test_impact.py checks that every one is at the repository's head."""
-    found: set[str] = set()
+    found: set[str] = {path for path, text in sources.items() if suite_of(path) == "unit" and MAC_MARK in text}
     for path, variable, folder in MAC_ONLY_LISTS:
         if path in sources:
             found |= {f"{folder}{name}" for name in _listed_names(path, sources[path], variable)}
@@ -481,11 +517,13 @@ def select_tests(
     head_tree: frozenset[str],
     sources: dict[str, str],
     in_functions: frozenset[str],
+    in_comments: frozenset[str],
 ) -> Selection:
-    """The test files a pull request that changes ``changed`` (paths, against its base) runs, by the rules of this
-    module's docstring. ``head_tree`` is every file at the pull request's head, ``sources`` the text of its Python
-    files under ``src/``, ``tests/`` and ``scripts/``, ``in_functions`` the changed modules whose every change lies in
-    a function's body (:func:`inside_functions`)."""
+    """The test files a change of ``changed`` (paths, against its base) runs, by the rules of this module's docstring.
+    ``head_tree`` is every file at the change's head, ``sources`` the text of its Python files under ``src/``,
+    ``tests/`` and ``scripts/``, ``in_functions`` the changed modules whose every change lies in a function's body
+    (:func:`inside_functions`), ``in_comments`` the changed files that do the same as before
+    (:func:`same_but_comments`)."""
     if impact is None:
         return Selection(full=True, reason="no map of the tests' files was found", files=frozenset())
     if now - impact.made_at > MAX_AGE:
@@ -536,6 +574,9 @@ def select_tests(
 
     chosen: set[str] = set()
     for path in sorted(set(changed)):
+        if path in in_comments:
+            chosen |= {test for test, record in impact.tests.items() if path in record.reads}
+            continue
         name: str = path.rsplit("/", 1)[-1]
         if path in global_files or (name == "conftest.py" and path.startswith("tests/")):
             return Selection(
@@ -634,6 +675,25 @@ def _git(arguments: list[str]) -> str:
     return done.stdout
 
 
+def _changed(base: str) -> list[str]:
+    """The files that differ between the commit ``base`` and the checkout's head; a renamed one is two."""
+    return [line for line in _git(["diff", "--name-only", "--no-renames", base, "HEAD"]).splitlines() if line]
+
+
+def _in_comments(base: str, changed: list[str]) -> frozenset[str]:
+    """Those of ``changed`` that do the same as at ``base`` (:func:`same_but_comments`); one added or gone does not."""
+    added_or_gone: set[str] = set(
+        _git(["diff", "--name-only", "--no-renames", "--diff-filter=AD", base, "HEAD"]).splitlines()
+    )
+    return frozenset(
+        path
+        for path in changed
+        if path.endswith((".py", ".toml", *_COMMENT_LINE))
+        and path not in added_or_gone
+        and same_but_comments(path, _git(["show", f"{base}:{path}"]), _git(["show", f"HEAD:{path}"]))
+    )
+
+
 def _tree() -> frozenset[str]:
     return frozenset(line for line in _git(["ls-files"]).splitlines() if line)
 
@@ -685,11 +745,10 @@ def _merge(arguments: argparse.Namespace) -> None:
 def _plan(arguments: argparse.Namespace) -> None:
     impact: ImpactMap | None = _read_map(arguments.map)
     tree: frozenset[str] = _tree()
+    sources: dict[str, str] = _sources(tree)
     selection: Selection
     if arguments.base:
-        changed: list[str] = [
-            line for line in _git(["diff", "--name-only", "--no-renames", arguments.base, "HEAD"]).splitlines() if line
-        ]
+        changed: list[str] = _changed(arguments.base)
         in_functions: frozenset[str] = frozenset(
             path
             for path in changed
@@ -700,10 +759,14 @@ def _plan(arguments: argparse.Namespace) -> None:
                 changed_lines(_git(["diff", "-U0", "--no-renames", arguments.base, "HEAD", "--", path])),
             )
         )
-        selection = select_tests(impact, datetime.now(UTC), changed, tree, _sources(tree), in_functions)
+        in_comments: frozenset[str] = _in_comments(arguments.base, changed)
+        for path in sorted(in_comments):
+            print(f"only comments differ: {path}", file=sys.stderr)
+        selection = select_tests(impact, datetime.now(UTC), changed, tree, sources, in_functions, in_comments)
     else:
-        selection = Selection(full=True, reason="not a pull request: every test runs", files=frozenset())
+        selection = Selection(full=True, reason="no base to compare with: every test runs", files=frozenset())
     files: frozenset[str] = every_test_file(tree) if selection.full else selection.files
+    on_a_mac: list[str] = sorted(files & mac_only_files(sources))
     seconds: dict[str, float] = {name: record.seconds for name, record in impact.tests.items()} if impact else {}
     shards: list[Shard] = plan_shards(files, seconds, arguments.workers, arguments.max_shards)
     print(
@@ -724,6 +787,10 @@ def _plan(arguments: argparse.Namespace) -> None:
                         for s in shards
                     ]
                 },
+                # Of the same files those with a test only macOS runs, by suite: what smoke-macos.yml's Mac runs.
+                "macos": {
+                    suite: [path for path in on_a_mac if suite_of(path) == suite] for suite in TEST_FOLDERS.values()
+                },
             },
             separators=(",", ":"),
         )
@@ -739,12 +806,18 @@ def main(argv: list[str]) -> None:
     merge.add_argument("folders", nargs="+")
     plan = commands.add_parser("plan", help="the test files a change runs, dealt to shards, as JSON")
     plan.add_argument("--map", default="", help="the map's file; absent or empty runs everything")
-    plan.add_argument("--base", default="", help="the commit a pull request is read against; empty runs everything")
+    plan.add_argument("--base", default="", help="the commit the change is read against; empty runs everything")
     plan.add_argument("--workers", type=int, default=4)
     plan.add_argument("--max-shards", type=int, default=8)
+    changed = commands.add_parser("changed", help="a change's files without those of which only comments differ")
+    changed.add_argument("--base", required=True)
     arguments: argparse.Namespace = parser.parse_args(argv)
     if arguments.command == "merge":
         _merge(arguments)
+    elif arguments.command == "changed":
+        files: list[str] = _changed(arguments.base)
+        same: frozenset[str] = _in_comments(arguments.base, files)
+        print("\n".join(path for path in files if path not in same))
     else:
         _plan(arguments)
 

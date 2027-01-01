@@ -1,7 +1,7 @@
 """What each test file runs and reads, recorded for the gate's test selection (scripts/test_impact.py).
 
 Loaded with ``-p impact_plugin`` (``tests/`` on ``PYTHONPATH``) and ``DOT_IMPACT_OUT`` naming a folder: the gate's
-full run on main does so, and the pull requests' runs read the map it leaves to run only the test files a change can
+full run of the night does so, and the other runs read the map it leaves to run only the test files a change can
 reach. For each test file, from the setup of its first test to the start of the next file's, it records:
 
 - ``code``: the repository's Python files whose code started (``sys.monitoring``'s PY_START: a function, a generator,
@@ -9,8 +9,8 @@ reach. For each test file, from the setup of its first test to the start of the 
 - ``reads``: the repository's files opened (the ``open`` audit event: the web UI's files, fixtures, schemas, records);
 - ``lists``: the repository's folders listed (``os.listdir``, ``os.scandir``, ``glob.glob``), so a file added to one
   reaches the tests that read the folder;
-- ``children``: whether it started a Python process or ``dotx`` (whose code this process cannot see), and whether it
-  started ``git`` in the repository (which reads files no audit event names);
+- ``children``: whether it started a process that may run Dot's own code, which this process cannot see
+  (:func:`may_run_dot`), and whether it started ``git`` in the repository (which reads files no audit event names);
 - ``seconds``: the time its tests took, to deal the selected files to shards;
 - ``ran``: whether any test of the file reached its body. A file only collected (it needs macOS, or its tests
   were left out here) traces nothing a test does, and the selection treats it by what it imports (item 3076).
@@ -57,6 +57,34 @@ def _reads_source_to_run(frame: FrameType | None) -> bool:
     while frame is not None and (frame.f_code.co_filename.startswith((_STDLIB, "<frozen"))):
         frame = frame.f_back
     return frame is not None and f"{os.sep}site-packages{os.sep}" in frame.f_code.co_filename
+
+
+# What a program says that runs Dot, or starts another that may.
+_RUNS_DOT: tuple[str, ...] = ("dotagent", "dotx", "subprocess", "Popen", "os.exec", "os.spawn", "os.system")
+# Python's switches that take no value and may stand before the program.
+_SWITCHES: frozenset[str] = frozenset({"-I", "-u", "-B", "-S", "-s", "-E"})
+
+
+def may_run_dot(words: list[str]) -> bool:
+    """Whether the Python a test started with ``words`` may run Dot's code. Not when the whole program is at hand, as
+    the text after ``-c`` or as a script's file, and nothing in it names Dot or starts a process: a stand-in of
+    another program, a command for the shell tool. What cannot be read may."""
+    if any("dotagent" in word or "dotx" in word for word in words):
+        return True
+    rest: list[str] = words[1:]
+    while rest and rest[0] in _SWITCHES:
+        rest = rest[1:]
+    program: str
+    if len(rest) > 1 and rest[0] == "-c":
+        program = rest[1]
+    elif rest and rest[0].endswith(".py"):
+        try:
+            program = Path(rest[0]).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return True
+    else:
+        return True
+    return any(mark in program for mark in _RUNS_DOT)
 
 
 @dataclass
@@ -164,7 +192,8 @@ class ImpactRecorder:
         """Whether a shared module of the repository read the file as it was imported (its innermost module-level
         frame, of a module ``sys.modules`` keeps): every test that imports it sees what it read, and only the first
         importer would be charged, so the read is the run's. A script a test file loads by its path for itself (not
-        kept in ``sys.modules``) is that test file's own."""
+        kept in ``sys.modules``, or run by ``runpy.run_path``, which keeps it there while it runs) is that test file's
+        own."""
         while frame is not None and frame.f_code.co_name != "<module>":
             frame = frame.f_back
         if frame is None or not frame.f_code.co_filename.startswith(os.sep):
@@ -172,8 +201,9 @@ class ImpactRecorder:
         found: str | None = self._repo_path(frame.f_code.co_filename)
         if found is None or os.path.basename(found).startswith("test_"):
             return False
-        kept: ModuleType | None = sys.modules.get(str(frame.f_globals.get("__name__", "")))
-        return kept is not None and vars(kept) is frame.f_globals
+        name: str = str(frame.f_globals.get("__name__", ""))
+        kept: ModuleType | None = sys.modules.get(name)
+        return name != "<run_path>" and kept is not None and vars(kept) is frame.f_globals
 
     def _listed(self, raw: object) -> None:
         record: FileRecord | None = self._current
@@ -198,10 +228,14 @@ class ImpactRecorder:
         elif (one := self._text_path(argv)) is not None:
             words = one.split()
         program: str = os.path.basename(self._text_path(executable) or (words[0] if words else ""))
-        if program.startswith("python") or program == "dotx" or os.path.realpath(program) == sys.executable:
+        if program == "dotx":
             record.python_child = True
-        if words and os.path.basename(words[0]).startswith("python"):
-            record.python_child = True
+        elif (
+            program.startswith("python")
+            or os.path.realpath(program) == sys.executable
+            or (words and os.path.basename(words[0]).startswith("python"))
+        ):
+            record.python_child = record.python_child or may_run_dot(words)
         if program == "git" or (words and os.path.basename(words[0]) == "git"):
             directory: str = self._text_path(cwd) or os.getcwd()
             if os.path.abspath(directory) == self._root or self._repo_path(directory) is not None:

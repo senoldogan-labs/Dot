@@ -7,4 +7,6 @@
 - `PLAN.md`, `reports/` and `config.toml` are the owner's local files: never commit them.
 - Judge a change by [product](docs/product.md), [design](docs/design.md) and the [threat model](docs/threat-model.md);
   prove it works with the `verify` skill.
+- No new test but the one that shows the fault, unless you can name the mistake it alone would notice; a useless test is
+  deleted, a flaky one mended or deleted the same day.
 - An item's records: [roadmap/README.md](roadmap/README.md) and [changes/README.md](changes/README.md).
