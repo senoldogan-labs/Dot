@@ -193,7 +193,7 @@ struct RootView: View {
                             HomeShell(
                                 opensFirstChat: false, restoresLastChat: false, settings: nil,
                                 startsSearch: fixture == .searchFinds ? "afternoons" : nil,
-                                initialTab: .chats, initialSettings: nil)
+                                initialTab: .chats, initialSettings: nil, opensAt: nil)
                                 .environment(\.listDensity, fixture == .homeCompact ? .compact : .comfortable)
                         } else {
                             // `-DotNextPushed YES`: the chat is pushed over a root, as in the app, so that going back can be seen.
@@ -277,8 +277,8 @@ struct RootView: View {
                         paired(ActivityTab()).onAppear { model.showSettingsFixture(fixture) }
                     } else {
                         paired(fixture == .root || fixture == .agents
-                            ? HomeShell(opensFirstChat: false, restoresLastChat: false, settings: nil, initialTab: .settings, initialSettings: fixture.start)
-                            : HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start, initialTab: .chats, initialSettings: nil))
+                            ? HomeShell(opensFirstChat: false, restoresLastChat: false, settings: nil, initialTab: .settings, initialSettings: fixture.start, opensAt: nil)
+                            : HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start, initialTab: .chats, initialSettings: nil, opensAt: nil))
                             .onAppear { model.showSettingsFixture(fixture) }
                             .safeAreaInset(edge: .bottom) {
                                 if fixture == .memory && UserDefaults.standard.bool(forKey: "DotNextOwnerLineWriteProbe") {
@@ -309,13 +309,16 @@ struct RootView: View {
             case .home(let scene):
                 paired(HomeShell(
                     opensFirstChat: false, restoresLastChat: false, settings: nil,
-                    initialTab: scene == .settings ? .settings : .chats, initialSettings: nil))
-            case .liveChat: paired(HomeShell(opensFirstChat: true, restoresLastChat: false, settings: nil, initialTab: .chats, initialSettings: nil))
-            case nil: paired(HomeShell(opensFirstChat: false, restoresLastChat: true, settings: nil, initialTab: .chats, initialSettings: nil))
+                    initialTab: scene == .settings ? .settings : .chats, initialSettings: nil, opensAt: nil))
+            case .liveChat:
+                paired(HomeShell(opensFirstChat: true, restoresLastChat: false, settings: nil, initialTab: .chats, initialSettings: nil, opensAt: nil))
+            case nil:
+                paired(HomeShell(
+                    opensFirstChat: false, restoresLastChat: true, settings: nil, initialTab: .chats, initialSettings: nil, opensAt: model.opensAt))
             }
         }
         // The chat screen made once, unseen, after the launch's first frame (item 2637): the first chat opens as fast as the next.
-        .background { ChatWarmUp(wanted: ChatWarmUp.wanted(launch, .standard)) }
+        .background { ChatWarmUp(wanted: ChatWarmUp.wanted(launch, .standard), shellStands: model.phase == .ready) }
         .tint(Tone.text)
         .appearancePreferences()
         .modifier(ShakeToReport())

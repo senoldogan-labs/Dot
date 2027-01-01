@@ -4,6 +4,7 @@ import Foundation
 import LocalAuthentication
 import Observation
 import SwiftUI
+import Synchronization
 import UIKit
 import os
 
@@ -103,6 +104,10 @@ final class AppModel {
     }
 
     private(set) var phase: Phase = .loading
+    /// The chat last open, known before the shell is made, which begins with it on the screen (item 4483); `nil` where the
+    /// launch opens elsewhere, where the phone holds no list to say that the chat is still there (the shell then waits for
+    /// the Mac's), and once the shell stands.
+    @ObservationIgnored private(set) var opensAt: BotRoute?
     // The store's snapshot by part (item 1848): a screen is drawn again only when a part it reads changed, so a streamed word
     // redraws the open chat and not the chat list beneath it, the tab bar or Settings.
     private(set) var list: ListProjection = ListProjection()
@@ -203,7 +208,9 @@ final class AppModel {
     /// Dot's asks to this phone (item 2051): its calendars, place and contacts, taken while the app is in front.
     @ObservationIgnored private var asks: PhoneAskLoop?
     @ObservationIgnored private var push: PhonePush?
-    private(set) var runNavigation: RunNavigation?
+    private(set) var runNavigation: RunNavigation? { didSet { if runNavigation != nil { opensElsewhere() } } }
+    /// A tap on a notification or a link starts the app and has not said yet what it names: the chat last open waits for it.
+    private(set) var tapIsComing: Bool = false
     var requestedRun: RunRequest? {
         guard case .requested(let request) = runNavigation else { return nil }
         return request
@@ -712,7 +719,14 @@ final class AppModel {
         case ready(DaemonHost, Engine, PhoneAskLoop)
     }
 
-    @ObservationIgnored private var loading: (read: Task<LaunchResult, Never>, install: Task<Void, Never>)?
+    /// What the launch's read came to, once it is over: the main actor takes it at once, where a task would wait for a turn.
+    private final class LaunchRead: Sendable {
+        private let held: Mutex<LaunchResult?> = Mutex(nil)
+        func keep(_ result: LaunchResult) { held.withLock { $0 = result } }
+        var result: LaunchResult? { held.withLock { $0 } }
+    }
+
+    @ObservationIgnored private var loading: (read: Task<LaunchResult, Never>, over: LaunchRead, install: Task<Void, Never>)?
     @ObservationIgnored private var launchRead: (@Sendable () -> LaunchResult)?
     @ObservationIgnored private var inBackground: Bool = false
     @ObservationIgnored private var foregroundStarted: Bool = false
@@ -729,15 +743,29 @@ final class AppModel {
         guard phase == .loading, !forgetting else { return nil }
         launchRead = read
         if let loading { return loading.install }
-        let reading: Task<LaunchResult, Never> = Task.detached(priority: .userInitiated) { read() }
+        let over: LaunchRead = LaunchRead()
+        let reading: Task<LaunchResult, Never> = Task.detached(priority: .userInitiated) {
+            let result: LaunchResult = read()
+            over.keep(result)
+            return result
+        }
         let installing: Task<Void, Never> = Task { [weak self] in
             let prepared: LaunchResult = await reading.value
             guard !Task.isCancelled, let self, self.phase == .loading else { return }
             self.loading = nil
             self.install(prepared)
         }
-        loading = (reading, installing)
+        loading = (reading, over, installing)
         return installing
+    }
+
+    /// The app's screen is about to be made (item 4483): where the launch was read by now, its first picture is what the
+    /// phone holds and not that it is being read.
+    func screenConnects() {
+        guard phase == .loading, let prepared: LaunchResult = loading?.over.result else { return }
+        loading?.install.cancel()
+        loading = nil
+        install(prepared)
     }
 
     /// The app came to the front, or the phone was unlocked: a launch that could not read the key reads it again. A
@@ -795,7 +823,8 @@ final class AppModel {
         let asks: PhoneAskLoop = PhoneAskLoop(api: api, handler: PhoneAsks(isOnScreen: PhoneAsks.appIsOnScreen), clock: SystemClock())
         let engine: Engine = Engine(
             api: api, folder: folder, link: LinkWatcher.system(), clock: SystemClock(),
-            jitter: { Double.random(in: 0...1) }, phoneAsks: asks
+            jitter: { Double.random(in: 0...1) }, phoneAsks: asks,
+            opening: LastChatStore.load().flatMap { $0.mac == host.name ? $0.thread : nil }
         )
         return .ready(host, engine, asks)
     }
@@ -836,6 +865,17 @@ final class AppModel {
         }
         heldSince = nil
         push?.connect(to: engine.api)
+        if let held: EngineSnapshot = engine.store.takeBeginning() {
+            // Drawn with the shell's first picture: the first of the store's updates needs turns of a main thread that is
+            // busy making the shell.
+            show(held)
+            opensAt = tapIsComing || list.revision == nil || runNavigation != nil || pairingStartWaiting != nil ? nil : lastChatRoute()
+            if let thread: String = opensAt?.thread {
+                perf.launchOpens(.chat(thread))
+            } else if let unopened: String = held.chats.keys.first {
+                Task { await engine.store.chatClosed(unopened) }
+            }
+        }
         noticeWatching?.cancel()
         noticeWatching = Task { [weak self, box = engine.outbox] in
             for await notice in await box.readNotices() {
@@ -866,6 +906,17 @@ final class AppModel {
         if !inBackground { beginForeground(engine) }
     }
 
+    /// The shell stands, with the chat of `opensAt` on the screen: one made later in the app's life begins as it would.
+    func shellStands() { opensAt = nil }
+
+    /// A tap or a link named another place before the shell was made: the last chat is not drawn first.
+    private func opensElsewhere() {
+        guard let thread: String = opensAt?.thread, let engine else { return }
+        opensAt = nil
+        perf.launchOpens(nil)
+        Task { await engine.store.chatClosed(thread) }
+    }
+
     private func beginForeground(_ engine: Engine) {
         foregroundStarted = true
         refreshDraftWords()
@@ -882,7 +933,7 @@ final class AppModel {
     }
 
     /// A pairing the owner opened from a `dotnext://pair` link or a scanned code, waiting for their one tap.
-    var pairingStartWaiting: PairingStart?
+    var pairingStartWaiting: PairingStart? { didSet { if pairingStartWaiting != nil { opensElsewhere() } } }
     /// Whether `forget()` is under way: the "pair with another Mac?" alert stays down meanwhile.
     private(set) var forgetting: Bool = false
 
@@ -891,6 +942,16 @@ final class AppModel {
         forgetting = true
         Task { await forget() }
     }
+
+    /// A tap brings the app to the screen; what it names is told next (`tapIsTold`). The last chat, which an app started in the
+    /// background holds ready already, is not drawn first.
+    func tapComes() {
+        tapIsComing = true
+        opensElsewhere()
+    }
+
+    /// The tap has said what it names, if anything.
+    func tapIsTold() { tapIsComing = false }
 
     func openNotification(route: String?) {
         guard let route else { return }
@@ -951,6 +1012,7 @@ final class AppModel {
     /// `https://<Mac>/#/runs/<id>` alike. Another Mac's link lands on Home saying so; one read before a paired Mac is known waits for it. A pair link
     /// waits for the owner's tap.
     func open(url: URL) {
+        defer { tapIsTold() }
         switch PhoneRunLink.route(url: url, pairedHost: host?.name) {
         case .open(let run):
             requestRun(run, source: .link)

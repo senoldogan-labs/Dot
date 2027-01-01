@@ -25,6 +25,8 @@ final class PerfReporter: NSObject, MXMetricManagerSubscriber {
     /// The start from nothing (item 4482), from the app's coming to the screen for the first time until it leaves it.
     private var launch: LaunchTiming?
     private var called: Double?
+    /// What the start opens, where that is known before the app comes to the screen.
+    private var launchPlace: LaunchTiming.Place?
     /// What of the launch was drawn and waits to be given to the screen, and the link that tells of it: iOS calls one only while
     /// someone holds it.
     private var drawn: [(inout LaunchTiming, Double) -> Void] = []
@@ -58,13 +60,17 @@ final class PerfReporter: NSObject, MXMetricManagerSubscriber {
         let now: Double = ProcessInfo.processInfo.systemUptime
         launch = LaunchTiming(
             process: now - age, called: called, shown: now, saysPrepared: ProcessInfo.processInfo.environment["ActivePrewarm"] == "1")
+        if let launchPlace { launch?.opens(launchPlace) }
     }
 
     /// The app's first picture is being drawn.
     func drawsFrame() { onceOnScreen { $0.drewFrame(at: $1) } }
 
-    /// The start opens `place` by itself.
-    func launchOpens(_ place: LaunchTiming.Place) { launch?.opens(place) }
+    /// The start opens `place` by itself, or (`nil`) what a tap named, whose rows wait for the Mac.
+    func launchOpens(_ place: LaunchTiming.Place?) {
+        launchPlace = place
+        launch?.opens(place)
+    }
 
     /// The first rows of `place` are being drawn.
     func drawsRows(of place: LaunchTiming.Place) {

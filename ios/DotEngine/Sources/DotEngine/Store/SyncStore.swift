@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// How the link to the daemon stands, told apart from how current the data is (plan §9, R-f §3): a healthy stream
 /// never says "Reconnecting", and data that is not live says so on its own line.
@@ -150,8 +151,13 @@ public actor SyncStore {
     /// How long a kept copy may stand unwritten though nothing changed: a quarter of the age at which a copy is no longer
     /// shown, so that a chat the owner opens now and then keeps one.
     private static let keptFor: Double = CacheRules.maxAge / 4
+    private nonisolated let beginning: Mutex<EngineSnapshot?>
 
-    public init(cache: SyncCache, clock: any EngineClock) {
+    public init(cache: SyncCache, clock: any EngineClock) { self.init(cache: cache, clock: clock, opening: nil) }
+
+    /// `opening` is the chat a launch opens at: its copy is read with the list, so that the screen is drawn once, with its
+    /// rows. It counts as open from here on; where it is not shown after all, `chatClosed` lets it go.
+    public init(cache: SyncCache, clock: any EngineClock, opening: String?) {
         self.cache = cache
         self.clock = clock
         var first: EngineSnapshot = .empty
@@ -161,7 +167,23 @@ public actor SyncStore {
         }
         first.lastContact = cache.loadLastContact()
         first.reset = cache.loadReset()
+        if let opening, let copy: CacheEnvelope<ChatProjection> = cache.loadChat(opening, now: clock.now()) {
+            first.chats[opening] = ChatReducer.restored(copy.content)
+            first.savedAt[opening] = copy.savedAt
+            first.workingAt[opening] = copy.workingAt
+            keptChats[opening] = (copy.content, copy.daemonVersion, copy.savedAt)
+        }
         self.state = first
+        self.beginning = Mutex(first)
+    }
+
+    /// What the phone held as the store began, given once and at once: the first of `updates()` comes only after turns of its
+    /// reader, and a launch's first screen is made before it has them (item 4483).
+    public nonisolated func takeBeginning() -> EngineSnapshot? {
+        beginning.withLock { held in
+            defer { held = nil }
+            return held
+        }
     }
 
     public var snapshot: EngineSnapshot { state }

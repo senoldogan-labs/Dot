@@ -459,7 +459,9 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    in one request and leave every screen at once, coming back if the Mac refuses, and the list refills with older chats
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,
    item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default) or **Dot's chat** (Dot's main chat, or the chats list while Dot has none); a stored Tasks or Today choice, from before item 4131, opens Chats; the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619).
-   The last chat can still open when the bots list is empty or the Mac cannot be reached. If you have already
+   The last chat can still open when the bots list is empty or the Mac cannot be reached. Where the phone holds the chats
+   list, the first thing the app draws is that chat, from the phone's own copy; the home is made under it for the way back
+   (item 4483). If you have already
    switched tabs, opened a sheet or group profile, or started a search, a late answer will not take you back.
    If the bots and groups cannot be checked, the phone opens the saved thread without changing its owner (item 3670).
    The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac. A save

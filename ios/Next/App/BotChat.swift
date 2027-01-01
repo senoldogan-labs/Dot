@@ -724,7 +724,7 @@ private struct HeaderControls<Lines: View>: View {
                     .accessibilityLabel(callLabel)
                     .accessibilityIdentifier("botChat.call")
             }
-            Menu(content: lines) {
+            Menu { MenuLines(lines: lines) } label: {
                 glyph("ellipsis").overlay(alignment: .topTrailing) {
                     // Clear of the three dots, whose fourth it looked like.
                     if marked {
@@ -746,6 +746,14 @@ private struct HeaderControls<Lines: View>: View {
             .frame(width: Metric.hit, height: Metric.hit)
             .contentShape(Rectangle())
     }
+}
+
+/// What a menu holds, as a view of its own: SwiftUI works it out as the menu opens (item 4480), not with each drawing of the
+/// header.
+private struct MenuLines<Lines: View>: View {
+    let lines: () -> Lines
+
+    var body: some View { lines() }
 }
 
 /// The first lines of a chat's "⋯" menu: what can be done with the task at work.

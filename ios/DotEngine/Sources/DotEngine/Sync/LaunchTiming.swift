@@ -44,8 +44,9 @@ public struct LaunchTiming: Sendable, Equatable {
         if frameMs == nil { frameMs = Self.milliseconds(from: began, to: now) }
     }
 
-    /// The app opens `place` by itself: only its rows are the start's, not those of a chat the owner taps later.
-    public mutating func opens(_ place: Place) { opens = place }
+    /// The app opens `place` by itself: only its rows are the start's, not those of a chat the owner taps later; `nil` where a tap
+    /// named another place.
+    public mutating func opens(_ place: Place?) { opens = place }
 
     /// Whether the first rows of `place` are still to come.
     public func waits(for place: Place) -> Bool { opens == place && chatMs == nil && listMs == nil }

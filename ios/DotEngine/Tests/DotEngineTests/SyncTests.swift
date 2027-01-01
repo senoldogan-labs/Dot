@@ -883,6 +883,20 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(daemon.count("GET", "/api/threads/thr_1/stream"), 0, "no chat asks with a refused key")
     }
 
+    /// Item 4483: a launch's first screen is drawn from what the phone holds, before a reader of `updates()` has had a turn.
+    func testAStoreBeginsWithTheListAndTheChatALaunchOpensAt() async throws {
+        _ = try await openLive()
+        await rig.supervisor.enterBackground()
+        let next: SyncStore = SyncStore(
+            cache: SyncCache(folder: folder.appending(path: "cache"), beforeWrite: nil), clock: rig.clock, opening: "thr_1")
+        let beginning: EngineSnapshot = try XCTUnwrap(next.takeBeginning())
+        XCTAssertFalse(beginning.list.rows.isEmpty)
+        XCTAssertEqual(beginning.chats["thr_1"]?.freshness, .cached)
+        let told: EngineSnapshot = await next.snapshot
+        XCTAssertEqual(told, beginning, "what the store tells next takes nothing of it back")
+        XCTAssertNil(next.takeBeginning(), "nothing holds the old picture on")
+    }
+
     // MARK: The outbox in the picture
 
     func testAnUnreachableMacKeepsItsLastContactAndReceivesTheWaitingMessageOnce() async throws {

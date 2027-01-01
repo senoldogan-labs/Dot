@@ -128,6 +128,16 @@ enum LastChatStore {
 }
 
 extension AppModel {
+    /// The chat last open, where a cold launch opens it: what the list as the phone or the Mac has it says of it (item 3444).
+    func lastChatRoute() -> BotRoute? {
+        guard let saved: LastChat = LastChatStore.load() else { return nil }
+        let row: ThreadRow? = list.rows.first { $0.summary.id == saved.thread }
+        let seen: LastChatSeen = lastChatSeen(
+            inList: row != nil, hidden: row?.summary.hiddenAt != nil, deleted: goneChats.contains(saved.thread), mayHaveMore: mayHaveMoreChats)
+        guard lastChatOpens(saved: saved, mac: host?.name, launch: .ordinary, seen: seen) else { return nil }
+        return BotRoute(restoring: saved, confirmedOwner: lastChatOwner(savedBot: saved.bot, thread: saved.thread))
+    }
+
     func lastChatOwner(savedBot: String, thread: String) -> String? {
         confirmedLastChatOwner(
             savedBot: savedBot, botOwner: bot(of: thread)?.id, groupOwner: group(of: thread)?.id,

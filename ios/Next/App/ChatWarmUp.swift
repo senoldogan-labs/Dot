@@ -16,6 +16,9 @@ import SwiftUI
 struct ChatWarmUp: View {
     /// Whether this launch warms the chat screen up (`wanted(_:)`).
     let wanted: Bool
+    /// Whether the app's shell stands: the half second is counted from there, so that the chat a launch opens with it is on
+    /// the screen before and ends the warm-up (item 4483).
+    let shellStands: Bool
     @State private var model: AppModel?
 
     var body: some View {
@@ -30,11 +33,12 @@ struct ChatWarmUp: View {
         .opacity(0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task {
+        .task(id: shellStands) {
             guard wanted, ChatWarmUp.state == .waiting else {
                 ChatWarmUp.state = .done
                 return
             }
+            guard shellStands else { return }
             ChatWarmUp.state = .warming
             do {
                 try await Task.sleep(for: Self.afterLaunch)

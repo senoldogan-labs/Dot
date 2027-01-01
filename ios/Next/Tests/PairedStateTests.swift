@@ -187,6 +187,57 @@ final class PairedStateTests: XCTestCase {
         await model.forget()
     }
 
+    /// Item 4483: the shell's first picture is what the phone holds, with the chat last open on the screen; no turn of a busy
+    /// main thread lies between. A tap that names another place meanwhile wins.
+    func testALaunchOpensAtTheLastChatBeforeTheShellIsDrawnUnlessATapNamedAnotherPlace() async throws {
+        var kept: ListProjection = ListProjection.drawn(rows: [
+            ThreadRow(
+                summary: ThreadSummary(
+                    id: "thr_last", title: "Last", source: "ui", createdAt: 1, updatedAt: 1, pinnedAt: nil, runCount: 1, latestRunId: "r",
+                    latestStatus: "done", latestCreatedAt: 1, unread: false, actorId: nil, lastMessage: "", lastRole: "user"),
+                revision: 1, asks: 0, helpers: 0, background: [])
+        ])
+        kept.revision = 1
+        /// The app as it starts on a phone that holds the list and the chat last open.
+        func started() -> AppModel {
+            SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil)
+                .saveList(kept, version: "1", now: Date().timeIntervalSince1970)
+            LastChatStore.save(LastChat(mac: "other.tail0a1b2.ts.net", bot: dotAgentId, thread: "thr_last"))
+            let model: AppModel = AppModel()
+            model.load(read: paired())
+            return model
+        }
+        defer { LastChatStore.clear() }
+        let model: AppModel = started()
+        // The read goes on beside the main thread, which nothing here gives a turn.
+        while model.phase == .loading { model.screenConnects() }
+
+        XCTAssertEqual(model.list.rows.map(\.summary.id), ["thr_last"])
+        XCTAssertEqual(model.opensAt, BotRoute(bot: dotAgentId, thread: "thr_last", find: nil))
+
+        model.openNotification(route: "#/runs/run_2")
+        XCTAssertNotNil(model.requestedRun)
+        XCTAssertNil(model.opensAt)
+        await model.forget()
+
+        // A tap that brings the app to the screen is known before the shell is made and says only later what it names. iOS may have
+        // started the app in the background long before.
+        for startedBefore in [false, true] {
+            let tapped: AppModel = started()
+            if !startedBefore { tapped.tapComes() }
+            while tapped.phase == .loading { tapped.screenConnects() }
+            if startedBefore {
+                XCTAssertNotNil(tapped.opensAt)
+                tapped.tapComes()
+            }
+            XCTAssertNil(tapped.opensAt)
+            XCTAssertTrue(tapped.tapIsComing)
+            tapped.tapIsTold()
+            XCTAssertFalse(tapped.tapIsComing)
+            await tapped.forget()
+        }
+    }
+
     /// Item 3741: Control Center over the app is no return to it.
     func testAChatFilterStaysOverAnInactiveMomentAndGoesOnAReturn() async throws {
         let model: AppModel = AppModel()
