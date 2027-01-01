@@ -2593,7 +2593,7 @@ private struct EndHoldFollow: ViewModifier {
     func body(content: Content) -> some View {
         // Target the end mark, the last layout point of both stacks. The rows just above it are never lazy (item 4038),
         // so they are drawn there even while the lazy stack's height is an estimate. Use the reader, which has no state
-        // to write: the follow draws nothing by itself.
+        // to write: the follow's scroll draws neither the rows nor the screen.
         ScrollViewReader { reader in
             follow(content, reader: reader)
         }
