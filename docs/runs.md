@@ -331,7 +331,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - `tool_surface` in `[agent]` decides which tools a run's model sees. `full` offers all of them at every step. `grouped`, the default
   since item 1280, starts with the core tools (files, the shell, the web, searching and saving notes, delegation, skills,
   the plan and `finish`) and the groups the thread already used. The other groups (`browser`, `desktop`,
-  `safari`, `schedule`, `terminal`, `drafts`, `accounts`, `phone_app`, `team`, `pages`, `waits`, `recon`, `skills`, `judge`, `codes`, and `mcp__<server>` for
+  `safari`, `schedule`, `terminal`, `drafts`, `accounts`, `phone_app`, `team`, `chats`, `pages`, `images`, `video`,
+  `vault`, `todos`, `replies`, `recon`, `skills`, `judge`, `codes`, and `mcp__<server>` for
   each MCP server) are
   listed in the system prompt with what they are for and
   their tools, at most 16 of a group: in a bigger group, those that share the most words with the run's goal first. A
@@ -356,9 +357,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - `prompt` in `[agent]` decides how much the system prompt says (item 280). `full`, the default, says how to work and
   has a section for each kind of tool (the web, the browser, the desktop, memory, schedules) with what the tools' own
   descriptions do not say (item 4419), and that a file is found by name
-  with Spotlight (`mdfind -onlyin ~ -name`), not with `find` or `grep -r` over the home folder, and with `find` in one
-  folder for a hidden or new file Spotlight does not index (item 1188: 0.4 s where `find` took 100 s for the same file
-  on the owner's Mac). `lean` keeps every rule of trust
+  with Spotlight (`mdfind -onlyin ~ -name`), not with `find` or `grep -r` over the home folder (item 1188: 0.4 s where
+  `find` took 100 s for the same file on the owner's Mac). `lean` keeps every rule of trust
   and safety, ends a run in the same words as `full`, words the rule on hesitating in its own way, and
   says how to work and each kind of tool in a line or two; the rest is in the tools' own descriptions. With
   `tool_surface = "grouped"` as well, a run starts lean: the shortest prompt and the core tools. Eval reports keep the
@@ -1399,10 +1399,10 @@ asks for the options drawn side by side on one page, Dot's pick marked: open the
 words stand in the message box for you to send (item 658). A page of up to 500,000 characters is kept in
 the database under an id that cannot be guessed, which is all it takes to read it (`GET /pages/<id>`, no token, never
 cached); it goes with its chat, and with the events of
-its run under `dotx prune`. `dotx run` prints the page's address. The tool is in the group `pages`, with `show_cards`. The system
-prompt asks for a page whenever an answer holds something with a shape (figures to compare, a trend, a ranking, a share,
-a timeline, the steps of a process, how parts connect, a place or a layout), rather than a long list or figures in text,
-one page a question and none for a single number. The plain chart, table or diagram that answers the question is enough
+its run under `dotx prune`. `dotx run` prints the page's address. The tool is in the group `pages`, with `show_cards`.
+The system prompt asks for a page when an answer is easier to see than to read (figures to compare, a trend, a timeline,
+how parts connect, a place or a layout) and for a plan or a ranked list, one page a question and none for a single
+number or a sentence. The plain chart, table or diagram that answers the question is enough
 (item 4419); the tool names the hosts a library may come from (item 521). A
 page the run made in its workspace (an `.html`, `.htm`, `.xhtml` or `.svg` file) is shown by its path instead of its
 HTML (item 598): the file must lie in the workspace once its links are followed and not among the pages a crawl, an MCP answer or
