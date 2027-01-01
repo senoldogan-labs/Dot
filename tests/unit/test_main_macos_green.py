@@ -234,6 +234,20 @@ def test_while_main_s_runs_are_to_come_the_open_issue_keeps_it_red(monkeypatch: 
         green.red_now()
 
 
+def test_a_strangers_issue_and_comment_neither_hold_the_merges_nor_free_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    bot, stranger = {"login": "app/github-actions"}, {"login": "anybody"}
+    issues = [{"number": 1, "title": green.ISSUE_TITLE, "author": stranger}]
+    page = "https://github.com/o/r/actions/runs/"
+    comments = [{"author": {"login": "github-actions"}, "body": f"{page}5"}, {"author": stranger, "body": f"{page}6"}]
+    monkeypatch.setattr(
+        green, "_gh", lambda argv: json.dumps(issues if argv[1] == "list" else {"body": "", "comments": comments})
+    )
+    assert green._open_issue(green.ISSUE_TITLE) is None
+    issues.append({"number": 2, "title": green.ISSUE_TITLE, "author": bot})
+    assert green._open_issue(green.ISSUE_TITLE) == 2
+    assert green.run_ids(green._latest_report(2)) == {5}
+
+
 def test_a_finished_green_commit_is_not_red_whatever_the_issue_says(monkeypatch: pytest.MonkeyPatch) -> None:
     done: list[object] = [green.Run("gate.yml", "completed", "success", "https://github.com/o/r/actions/runs/8", ())]
     monkeypatch.setattr(green, "_main_sha", lambda: "abc")

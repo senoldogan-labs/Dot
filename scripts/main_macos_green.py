@@ -75,7 +75,7 @@ GREEN: frozenset[str] = frozenset({"success", "skipped"})
 # The job of each workflow that runs ``report`` (gate.yml, ios.yml, browser.yml): its own run is read from its other
 # jobs.
 REPORT_JOB: str = "main-health"
-# Who writes that job's comments.
+# Who opens that job's issues and writes its comments: anybody else can do both on a public repository.
 REPORTER: str = "github-actions"
 _RUN_LINK: re.Pattern[str] = re.compile(r"/actions/runs/(\d+)")
 
@@ -439,13 +439,18 @@ def suite_body(run: Run, sha: str, tests: dict[str, frozenset[str]], quarantined
 
 
 def _open_issue(title: str) -> int | None:
+    """The oldest open issue of the workflows' own with exactly this title."""
     listed: object = json.loads(
-        _gh(["issue", "list", "--state", "open", "--search", f'in:title "{title}"', "--json", "number,title"])
+        _gh(["issue", "list", "--state", "open", "--search", f'in:title "{title}"', "--json", "number,title,author"])
     )
     if not isinstance(listed, list):
         raise RuntimeError(f"the open issues came back as {listed!r}")
     numbers: list[int] = [
-        int(issue["number"]) for issue in listed if isinstance(issue, dict) and issue.get("title") == title
+        int(issue["number"])
+        for issue in listed
+        if isinstance(issue, dict)
+        and issue.get("title") == title
+        and (issue.get("author") or {}).get("login") == f"app/{REPORTER}"
     ]
     return min(numbers) if numbers else None
 
@@ -492,7 +497,7 @@ def _report_suite(sha: str, run: Run, jobs: list[dict[str, object]], partial: bo
 
 def _latest_report(number: int) -> str:
     """The issue ``number``'s latest red report: the newest comment of the workflow's own, or its body when it has none
-    (each red verdict after the first is a comment, :func:`_report`). Anybody can comment on a public repository."""
+    (each red verdict after the first is a comment, :func:`_report`)."""
     view: object = json.loads(_gh(["issue", "view", str(number), "--json", "body,comments"]))
     if not isinstance(view, dict):
         raise RuntimeError(f"the issue {number} came back as {view!r}")

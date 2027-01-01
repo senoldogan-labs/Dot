@@ -25,9 +25,9 @@ def test_nothing_is_published_unless_the_tag_and_the_gate_passed() -> None:
     jobs = release["jobs"]
     assert jobs["gate"]["uses"] == "./.github/workflows/gate.yml"
     assert jobs["macos"]["uses"] == "./.github/workflows/smoke-macos.yml"
-    # They may write main's issues, and nothing else of the repository.
-    given = {**jobs["gate"]["permissions"], **jobs["macos"]["permissions"]}
-    assert [right for right, level in given.items() if level != "read"] == ["issues"]
+    # Each may write main's issues, and nothing else of the repository.
+    for called in ("gate", "macos"):
+        assert [right for right, level in jobs[called]["permissions"].items() if level != "read"] == ["issues"], called
     publish, build = jobs["publish"], jobs["build"]
     assert set(publish["needs"]) == {"tag", "gate", "macos", "build"} and publish["environment"] == "pypi"
     assert set(build["needs"]) == {"tag", "gate", "macos"} and "permissions" not in build

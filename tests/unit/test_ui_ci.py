@@ -51,7 +51,7 @@ def test_no_pull_request_of_a_fork_reaches_a_mac_of_dots_a_secret_or_mains_right
     for file in sorted((_ROOT / ".github" / "workflows").glob("*.yml")):
         text: str = file.read_text(encoding="utf-8")
         workflow = yaml.safe_load(text)
-        assert "secrets." not in text, file.name
+        assert "secrets." not in text and "secrets: inherit" not in text, file.name
         assert "pull_request_target" not in workflow[True], file.name  # YAML 1.1 reads the key ``on`` as true.
         for name, job in workflow["jobs"].items():
             machine, when = str(job.get("runs-on")), " ".join(str(job.get("if")).split())
