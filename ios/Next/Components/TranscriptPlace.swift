@@ -34,7 +34,7 @@ final class TranscriptPlace {
     private var ways: [CGFloat] = []
     /// What was read as the content's size began to change: the topmost row under the head, and how far down it the page stood.
     private var read: Reading?
-    /// What was read as the page took another width, for the second in which the passes of a turn come (item 4476).
+    /// What was read as the page took another width, while the passes of that turn come (item 4476).
     private var turned: (reading: Reading, until: CFTimeInterval, sought: Bool)?
     private var width: CGFloat = 0
     fileprivate weak var probe: UIView?
@@ -66,6 +66,9 @@ final class TranscriptPlace {
 
     func pageWent(_ way: CGFloat) { ways = stands.isEmpty ? [way] : ways + [way] }
 
+    /// The owner's finger moves the page, or a scroll of the scroll view's own: a turn has nothing to put back any more.
+    fileprivate func goesOn() { turned = nil }
+
     func goes(_ id: String) {
         stood[id] = nil
         stands[id] = nil
@@ -80,18 +83,18 @@ final class TranscriptPlace {
     }
 
     /// The page is `now` wide. At another width every row is laid out anew, in half the height or twice it, and the scroll view stays at
-    /// its offset, or at the end of what is left: what was read is put back for a second, in which the passes of a turn come.
+    /// its offset, or at the end of what is left: what was read is put back while the passes of a turn come.
     fileprivate func turns(to now: CGFloat) {
         defer { width = now }
         guard width > 0, now != width, let read else { return }
-        (turned, stood) = ((read, CACurrentMediaTime() + 1, false), [:])
+        (turned, stood) = ((read, CACurrentMediaTime() + 0.6, false), [:])
     }
 
-    /// Puts what was read before a turn back under the head, unless the owner went on since. `seek` takes the page to a row that the
-    /// lazy stack did not make where the page stands now.
+    /// Puts what was read before a turn back under the head. `seek` takes the page to a row that the lazy stack did not make where the
+    /// page stands now.
     fileprivate func putsBack(in scroll: UIScrollView, endIsHeld: Bool, seek: (String) -> Void) {
         guard let (reading, until, sought) = turned else { return }
-        guard CACurrentMediaTime() < until, !endIsHeld, !scroll.isDragging, !scroll.isDecelerating else { return turned = nil }
+        guard CACurrentMediaTime() < until, !endIsHeld else { return turned = nil }
         if let row = stood[reading.row] {
             let (from, start): (CGFloat, CGFloat) = (scroll.contentOffset.y, -scroll.adjustedContentInset.top)
             scroll.contentOffset.y = max(start, min(row.minY + reading.part * row.height + start, end))
@@ -207,8 +210,9 @@ struct HoldsTranscriptPlace: UIViewRepresentable {
                     self.setNeedsLayout()
                 }
             }
-            ways = scroll?.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
+            ways = scroll?.observe(\.contentOffset, options: [.old, .new]) { [weak self] scroll, change in
                 MainActor.assumeIsolated {
+                    if scroll.isDragging || scroll.isDecelerating || scroll.isScrollAnimating { self?.place.goesOn() }
                     if let from = change.oldValue, let to = change.newValue { self?.place.pageWent(to.y - from.y) }
                 }
             }
