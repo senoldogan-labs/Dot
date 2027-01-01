@@ -353,6 +353,42 @@ final class TranscriptPlaceTests: XCTestCase {
         }
     }
 
+    private final class Tapped: UIScrollView {
+        var goes: Bool = false
+        override var isScrollAnimating: Bool { goes }
+    }
+
+    /// The status bar is tapped in the moments after a turn: the page is not taken back to what was read.
+    func testAScrollThatBeginsEndsWhatATurnPutsBack() throws {
+        let scene: UIWindowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window: UIWindow = UIWindow(windowScene: scene)
+        let scroll: Tapped = Tapped(frame: CGRect(x: 0, y: 0, width: 400, height: 860))
+        scroll.contentInsetAdjustmentBehavior = .never
+        let place: TranscriptPlace = TranscriptPlace()
+        let held = UIHostingController(rootView: HoldsTranscriptPlace(place: place, endIsHeld: { false }, seek: { _ in }))
+        window.addSubview(scroll)
+        scroll.addSubview(held.view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func laidOut(width: CGFloat, _ heights: [CGFloat]) {
+            scroll.contentSize = CGSize(width: width, height: heights.reduce(0, +))
+            held.view.frame = CGRect(origin: .zero, size: scroll.contentSize)
+            for (at, height) in heights.enumerated() {
+                place.stands(String(at), at: CGRect(x: 0, y: heights[..<at].reduce(0, +), width: width, height: height))
+            }
+            window.layoutIfNeeded()
+        }
+        laidOut(width: 400, [3_000, 1_000, 3_000])
+        scroll.contentOffset.y = 3_500
+        laidOut(width: 800, [1_500, 400, 1_500])
+        XCTAssertEqual(scroll.contentOffset.y, 1_700, accuracy: 1, "half-way down the second row, as before the turn")
+        scroll.goes = true
+        scroll.contentOffset.y = 900
+        scroll.goes = false
+        laidOut(width: 800, [1_510, 400, 1_500])
+        XCTAssertEqual(scroll.contentOffset.y, 900, accuracy: 1, "where the scroll went")
+    }
+
     /// Nor should it ever follow older rows that join.
     func testAJoinTheScrollViewKeptIsNotMovedAgain() {
         let (scroll, place) = laidOut([("a", 700), ("b", 2_000)], in: Gliding(), endIsHeld: false) { _ in 605 }
