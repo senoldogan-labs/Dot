@@ -243,7 +243,8 @@ file undoes only that tool's words. Page text, window text and a helper's report
 description of the tool that returns one says so in a sentence (the line above the fence is from the system, what is
 inside is data), as the prompt's sections do for the runs that carry them.
 
-most tokens, the chats of one title together (a goal started again in a new chat keeps its title; only chats you
+**Where the tokens went** (item 881): `dotx stats` also names the five goals of its window that spent the most tokens,
+the chats of one title together (a goal started again in a new chat keeps its title; only chats you
 opened whose title is three words or more, so two chats titled "selam", or the chats of a schedule, a watcher or Dot's
 own initiative, stand each alone: item 895), each with its share
 of all of them, its tokens, its chats, its runs and how many failed. One started again in two chats or more (not

@@ -355,23 +355,25 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    Settings › Agents, from Activity, from a team's Bots, from a schedule's history or from the new chat's day
    strip opens under the same header of its bot or team, pill and ⋯ menu included (item 3647); a chat no bot's
    or team's list holds (a task's, a deleted bot's) opens as Dot's, as it does from the home. A group chat opens on the team's main chat
-   and has no New chat, as a bot (item 2650): **Start fresh** in its ⋯ menu and its profile's Chats
-   (`POST /api/teams/{id}/fresh`) leaves the main chat for the team's empty chat in place, whose first message starts
-   the team's new main chat; a Mac from before item 2650, which names no main chat, opens the team's latest chat, and
-   its ⋯ menu offers **New chat** instead (issue 1861: that Mac has no route for it), which shows the team's empty chat
-   in place, its first message starting the team's next chat. A group chat's row held has a bot's menu (item 2326):
+   and, as a bot, starts over rather than adding a chat (item 2650): **Start fresh** in its ⋯ menu and its profile's
+   Chats (`POST /api/teams/{id}/fresh`) leaves the main chat for the team's empty chat in place, whose first message
+   starts the team's new main chat; a Mac from before item 2650, which names no main chat, opens the team's latest chat,
+   and its ⋯ menu offers **New chat** instead (issue 1861: that Mac has no route for it), which shows the team's empty
+   chat in place, its first message starting the team's next chat. A group chat's row held has a bot's menu (item 2326):
    Pin and Unpin (pins share the same order as bots) and Mute, kept on the phone by the team's id; Mark as read
    while one of its chats is unread; Group settings, its profile; and Remove…, which asks first and removes the team
    alone (`DELETE /api/teams/{id}`: its bots and its chats stay). A team with no chat yet, and one just made, opens as a
    new chat does, item 2225: the team's faces over the composer, with photos, files, the model chip and the chat's
-   settings, its first message starting the chat with the team, `team_id`, on the same screen;
-   a team is removed on the Mac), a bot's chat under its
+   settings, its first message starting the chat with the team, `team_id`, on the same screen), a bot's chat under its
    own header and menu, whose first line is **Chats** (items 2722 and 4163): it is there when the bot has another chat,
-   shows the number of its other chats that work, wait on the owner or are unread, and opens a bottom sheet with the one chats list of the bot (item 2983; "All chats" is gone, and the profile's Chats row opens the
-   same page): the chat list of the app (`ChatListView`: the Pinned and Needs you heads, the other chats flowing with no head, Dot's own work and Hidden, a search, a
-   swipe and a menu per chat; each section shows its first three rows with **Show more (N)** and **Show less**, remembered
-   per section, and its chats at work, waiting or unread count first and never fold, item 3572) with every chat of the bot, the open one included; **Select**, on the bar's trailing edge so the
-   sheet's ✕ stands alone on the leading one (item 3518), turns the rows into checks, with **Select all** beside the ✓, **Pin** and **Delete…** (one confirmation for all the chats ticked, one `DELETE /api/threads`
+   shows the number of its other chats that work, wait on the owner or are unread, and opens a bottom sheet with the one
+   chats list of the bot (item 2983; the profile's Chats row and **All chats** under the chat's name open the same
+   page): the chat list of the app (`ChatListView`: the Pinned and Needs you heads, the other chats flowing with no
+   head, Dot's own work and Hidden, a search, a swipe and a menu per chat; each section shows its first three rows with
+   **Show more (N)** and **Show less**, remembered per section, and its chats at work, waiting or unread count first and
+   never fold, item 3572) with every chat of the bot, the open one included; **Select**, on the bar's trailing edge so
+   the sheet's ✕ stands alone on the leading one (item 3518), turns the rows into checks, with **Select all** beside the
+   ✓, **Pin** and **Delete…** (one confirmation for all the chats ticked, one `DELETE /api/threads`
    for them, which the Mac refuses whole while one of them has a run under way), and **Show more chats** at its end reads the
    next hundred older ones from the Mac (`GET /api/threads/view?limit=`, up to its 500); it stands during a search too, as
    at the end of **Hidden**, whose rows fold to three with **Show more (N)** and **Show less** like a section's, remembered
@@ -418,20 +420,19 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    hook's code reviews, the helpers' chats and the work sent to a bot are in no list, items 2464 and 2718, but a helper's or a bot's work while it waits on the owner; a code review asks nobody, item 2761), which marks it only while it waits on the owner, and a tap on a bot opens its main chat
    (item 2609: `home` of `GET /api/agents`, the chat the Mac keeps as the bot's one chat, item 2608; before the agents
    are read, its latest such chat, item 1912), and holds it: a newer chat of the bot shows only in the list, Dot's own
-   work in a section of its own at the end, item 1923. The chat of a bot on a Mac that keeps main chats offers no New chat: **Start
-   fresh** in its chat's ⋯ menu and in its profile's Chats (`POST /api/agents/{id}/fresh`) leaves its main chat for an
-   empty chat in place, whose first message starts the bot's new main chat; the old chat stays in its chats, the search
-   and its link, and nothing is deleted. A Mac from before item 2608, which names no main chat, opens its latest chat as
-   before and offers **New chat** in its ⋯ menu instead (issue 1861: that Mac has no Start fresh route), which pushes the
-   new chat screen as before. A bot with no main chat on a Mac that keeps them (none yet, or after Start fresh) opens on
-   that empty chat.
-   One rule decides what needs you and what counts as unread (item 2843, `Sync/Bots.swift`,
-   `tests/fixtures/needs_owner.json`): a chat needs you when an ask waits in it (a helper's or a task's among them) or its
-   run is blocked on one, and it is always counted and listed, in a hidden chat, a muted bot's or a bot's own work; the
-   chats you hid and the chats of a muted bot or group add no unread count. The Chats sheet of a bot or a group and its
-   **Chats** line count by the same rule (item 3125, `tests/fixtures/bot_chat_rows.json`). A bot's or a group's row in
-   the home's search and in Hidden opens the chat it describes, as its home row does (item 3080).
-   A bot's chats list has no pencil. The app keeps a new chat's
+   work in a section of its own at the end, item 1923. On a Mac that keeps main chats, a bot's chat starts over rather
+   than adding one: **Start fresh** in its chat's ⋯ menu and its profile's Chats, or **New chat** under the chat's name
+   (`POST /api/agents/{id}/fresh`) leaves its main chat for an empty chat in place, whose first message starts the bot's
+   new main chat; the old chat stays in its chats, the search and its link, and nothing is deleted. A Mac from before
+   item 2608, which names no main chat, opens its latest chat as before and offers **New chat** in its ⋯ menu instead
+   (issue 1861: that Mac has no Start fresh route), which pushes the new chat screen as before. A bot with no main chat
+   on a Mac that keeps them (none yet, or after Start fresh) opens on that empty chat. One rule decides what needs you
+   and what counts as unread (item 2843, `Sync/Bots.swift`, `tests/fixtures/needs_owner.json`): a chat needs you when an
+   ask waits in it (a helper's or a task's among them) or its run is blocked on one, and it is always counted and
+   listed, in a hidden chat, a muted bot's or a bot's own work; the chats you hid and the chats of a muted bot or group
+   add no unread count. The Chats sheet of a bot or a group and its **Chats** line count by the same rule (item 3125,
+   `tests/fixtures/bot_chat_rows.json`). A bot's or a group's row in the home's search and in Hidden opens the chat it
+   describes, as its home row does (item 3080). A bot's chats list has no pencil. The app keeps a new chat's
    half-written words per bot (item 1914), and its choices (item 3582): the mode, model,
    choice for one message and plan first ride with that bot's or team's draft and are put away once a message goes,
    while the reasoning level per model, fast mode, approvals and goal mode stand on the phone until changed, so a
@@ -564,21 +565,18 @@ the bot's header.
    actions", and a press on the dim or VoiceOver's escape closes it. With VoiceOver on, an open chat says when
    an answer has finished (its start, as plain words) and when a card asks something (its title and what it asks);
    words still being written, older messages and what the chat held as it was opened are not said (item 3903).
-   No row stands under a message (item 2571): its copy,
-   its reactions and its time are the hold and the drag; under Dot's answer only the reactions that stand on it show, a
-   tap taking one back. A drag of the chat to the left (item 2450) slides
-   its rows and shows when each message was written in a column at the right, springing back as the finger lifts; the
-   scroll, the swipe to the right that quotes and the edge swipe back stay theirs. A quoted message stands in a card of its
-   own over the writing row (item 3863): a bar and the sender's name in the sender's colour (blue for you, a bot's own),
-   the first two lines of its words and a round cross that drops it; the box keeps its size. In the sent message it
-   stands inside the bubble, over your words, with no name when the phone no longer holds the message it was taken from. Live Activity taps and task
-   notifications open the linked run's chat. The latest link or notification tap wins, including during launch
-   and when both name the same run. If a notification's chat cannot open, the current chat stays on screen. The chat
-   opens under who has it now (a deleted bot's chats are Dot's), a sheet of the home closes for it, and an answer of the
-   Mac that comes after you opened another chat takes you nowhere (item 3743). A tap is
-   never carried to another pairing (item 3739): one made while not paired is not opened, and the pairing screen says so;
-   one that waited more than ten minutes for the key to be read is let go.
-   Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
+   No row stands under a message (item 2571); a tap on a reaction under Dot's answer takes it back. The swipe to the
+   right that quotes and the edge swipe back work beside the drag to the left that shows times. A quoted message stands
+   in a card of its own over the writing row (item 3863): a bar and the sender's name in the sender's colour (blue for
+   you, a bot's own), the first two lines of its words and a round cross that drops it; the box keeps its size. In the
+   sent message it stands inside the bubble, over your words, with no name when the phone no longer holds the message it
+   was taken from. Live Activity taps and task notifications open the linked run's chat. The latest link or notification
+   tap wins, including during launch and when both name the same run. If a notification's chat cannot open, the current
+   chat stays on screen. The chat opens under who has it now (a deleted bot's chats are Dot's), a sheet of the home
+   closes for it, and an answer of the Mac that comes after you opened another chat takes you nowhere (item 3743). A tap
+   is never carried to another pairing (item 3739): one made while not paired is not opened, and the pairing screen says
+   so; one that waited more than ten minutes for the key to be read is let go. Type `/` to see the commands and skills
+   you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
    it also finds other chats. Each bot's row wears its own coloured face, Dot's row Dot's face and a group's row its
    bots' faces, as a chat's row wears its owner's (item 3508). Bots and groups show what they do when a role or
    purpose is available.
@@ -1082,11 +1080,14 @@ models without tools, marked "Chat only, no actions". The conversation scrolls u
 tool name stays on its row's one line, cut by an ellipsis (items 512 and 513). A helper's row cuts a bot's job
 and what it does now with an ellipsis; a job that is the row's headline takes two lines, and at the accessibility text
 sizes all of it is whole (item 4101). The details rise from the foot
-as a sheet with a grabber, and a drag of its head down closes it, one card of sections (item 2173); its Lineage (item
-1332: the task and its helpers, each with how long it has worked and a dot for how it stands) and says of each agent its
-state, its model and what it does now, or did last for one that ended. Dot's computer stands in it
-once a run opened a page or took a screenshot. In DotNext, This chat's **Show in This chat** lists its sections: a tap
-shows or hides one, a row's handle moves it, Reset to default brings them all back (item 2174). Its last section, **Mac at a glance** (item 2834), shows the paired Mac's CPU, memory and disk as three rows of a label, a thin bar and a value (`GET /api/system/stats`), read every five seconds only while the section is open and the app is in front. Dot's computer opens over the whole screen, with the page's address and who has control (Take
+as a sheet with a grabber, and a drag of its head down closes it, one card of sections (item 2173); with developer mode
+on, its Lineage (item 1332: the task and its helpers, each with how long it has worked and a dot for how it stands) and
+says of each agent its state, its model and what it does now, or did last for one that ended. Dot's computer stands in
+it once a run opened a page or took a screenshot. In DotNext, This chat's **Show in This chat** lists its sections: a
+tap shows or hides one, a row's handle moves it, Reset to default brings them all back (item 2174). With developer mode
+on, its last section, **Mac at a glance** (item 2834), shows the paired Mac's CPU, memory and disk as three rows of a
+label, a thin bar and a value (`GET /api/system/stats`), read every five seconds only while the section is open and the
+app is in front. Dot's computer opens over the whole screen, with the page's address and who has control (Take
 over), and goes back to where it was opened from when it closes. **Zoom** beside the address, or a tap on the page while
 it is only watched, opens the view in the full-screen viewer, live (item 1071): two fingers, a double tap or − and +
 zoom it, to read a page's small print; the frames come at JPEG quality 80 (50 before), so the print holds when zoomed.
@@ -1396,8 +1397,8 @@ The composer is a messenger's (item 3802): a round **+**, the box, and one round
 microphone while there is nothing to send, **Send** as soon as there is, and **Stop** while a task works and the box is
 empty; the microphone then stands in the box. Nothing in the box takes a photo: the camera is in the menu.
 The **+** opens the system's own menu, whose glass grows out of the button (item 4310), with what this phone can do:
-**Camera**, **Photos and videos**, **Files**, **Scan a document**, and **Paste image** when the clipboard holds a
-picture. The menu opens upwards, with Camera nearest to the button.
+**Camera**, **Photos and videos**, **Files**, **Scan a document**, **Paste image** when the clipboard holds a picture,
+and **Secret**. The menu opens upwards, with Camera nearest to the button.
 
 In the composer a photo or a video stands as a tile: the picture (a video's first frame), its length at the foot, a play
 glyph over a video and a × at the corner; while a video is re-encoded its tile is already there with a ring that fills

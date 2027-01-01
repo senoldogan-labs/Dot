@@ -1810,7 +1810,8 @@ checks hold for such a run, and neither asks you:
   install on a phone through either, Xcode's or `devicectl`'s among them). Nor can it reach any address at the daemon's
   own port (`[server] port`, item 3514): a command that came by a phone key would otherwise call the phone and hold routes as
   that phone, around the run it is part of; this holds in free mode too. These rules are best-effort, as the guard's
-  are. An application that is open is still driven (Mail, Calendar), with its own powers; `desktop_open_app`
+  are. An open application is still driven by the desktop tools, with its own powers, and by a run's AppleScript only
+  where macOS lets a sandboxed process send Apple Events (26.6.2 does not); `desktop_open_app`
   opens one from Dot's own process, and asks first for one whose bundle is not on the sealed system volume, however it
   names it: by the bundle's path, or by a name or a bundle id Launch Services resolves to one, which a run that
   registered a bundle it made can give it too. The phone switches it on while the daemon runs (**Settings › Access › How
