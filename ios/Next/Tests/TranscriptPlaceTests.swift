@@ -141,6 +141,23 @@ final class TranscriptPlaceTests: XCTestCase {
         }
     }
 
+    /// The bar over the page gets another height as the rows above are measured, as where the keyboard goes from a phone on its side: the
+    /// scroll view takes the page with the bar, and that is no scroll that was meant (item 4476).
+    func testWhatIsReadStaysAsTheBarOverItChangesToo() throws {
+        let page: Page = Page([3_000, 3_000] + Array(repeating: 200, count: 12))
+        let (window, scroll) = try shown(page) { rows in VStack(spacing: 0) { rows } }
+        defer { window.isHidden = true }
+        scroll.contentOffset.y -= 150
+        func read() -> CGFloat { scroll.contentSize.height - scroll.contentOffset.y - scroll.adjustedContentInset.top }
+        let before: CGFloat = read()
+        for (height, bar): (CGFloat, CGFloat) in [(2_250, 47), (3_400, 0)] {
+            window.rootViewController?.additionalSafeAreaInsets.top = bar
+            page.rows[1].height = height
+            laidOut(page, scroll)
+            XCTAssertEqual(read(), before, accuracy: 1, "measured at \(height), with \(bar) pt more bar")
+        }
+    }
+
     /// Words written on the screen or below it move nothing that stands above them (item 2110), a row opened on the screen opens
     /// downward (item 4375), and the scroll view that holds its end is left to it.
     func testARowThatGrowsOnTheScreenMovesOnlyWhatIsBelowIt() throws {

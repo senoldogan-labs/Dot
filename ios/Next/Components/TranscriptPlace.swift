@@ -36,6 +36,8 @@ final class TranscriptPlace {
     private var ways: [CGFloat] = []
     /// What was read as the content's size began to change: the topmost row under the head, and how far down it the page stood.
     private var read: Reading?
+    /// How much room the bar over the page took then.
+    private var bar: CGFloat = 0
     /// What was read as the page took another width, while the passes of that turn come (item 4476).
     private var turned: (reading: Reading, seeks: Int)?
     /// Until when they come.
@@ -87,7 +89,8 @@ final class TranscriptPlace {
 
     /// The content's size is about to change, and every row still stands where it was read.
     fileprivate func changes(in scroll: UIScrollView) {
-        let top: CGFloat = scroll.contentOffset.y + scroll.adjustedContentInset.top
+        bar = scroll.adjustedContentInset.top
+        let top: CGFloat = scroll.contentOffset.y + bar
         // The end as it was last laid out, as the page may have its new height already, or as the room under the rows put it since.
         let last: CGFloat = max(end, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
         read = isAtEnd(distanceFromEnd: last - scroll.contentOffset.y) ? nil : stood.filter { $0.value.maxY > top }.min { $0.value.minY < $1.value.minY }.map {
@@ -154,13 +157,16 @@ final class TranscriptPlace {
             let shift: CGFloat = went(in: scroll, since: glides || changed == nil ? now - ways.reduce(0, +) : offset, grown: grown)
             // Where the scroll view followed the rows itself, it went by as much, to a pixel.
             guard abs(shift) > 0.5, !ways.contains(where: { abs($0 - shift) <= 0.5 }) else { return }
-            if offset > end, abs(now - end) < 1 {
+            // As the bar over the page gets another height in this pass, the scroll view takes the page with it.
+            let lift: CGFloat = bar - scroll.adjustedContentInset.top
+            let slid: CGFloat = abs(now - lift - min(offset, end)) < 1 ? lift : 0
+            if offset > end, abs(now - slid - end) < 1 {
                 // A scroll view at rest is pulled back to the end of a content that got shorter.
-                place = min(offset + shift, end)
+                place = min(offset + shift, end) + slid
             } else {
                 // Any other move in this pass was meant, a scroll to a row: Find in chat draws every row and goes to a match in one go.
-                guard abs(now - offset) < 1 else { return }
-                place = offset + shift
+                guard abs(now - slid - offset) < 1 else { return }
+                place = offset + shift + slid
             }
         }
         scroll.contentOffset.y = max(place, -scroll.adjustedContentInset.top)
