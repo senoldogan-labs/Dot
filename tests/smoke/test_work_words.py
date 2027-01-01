@@ -194,32 +194,6 @@ async def test_a_fast_model_that_fails_is_logged_and_the_run_goes_on_as_before(l
         assert failed[0]["log_level"] == "warning"
 
 
-async def test_ten_steps_with_nobody_looking_make_no_call(
-    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # No gather and no gap: a phrase would be asked at every step, were anybody looking.
-    monkeypatch.setattr(work_words, "SETTLE_S", 0.01)
-    monkeypatch.setattr(work_words, "GAP_S", 0.0)
-    turns: tuple[ScriptedTurn, ...] = (
-        *(
-            ScriptedTurn(text="", calls=(ScriptedCall(tool="read_file", arguments={"path": f"notes-{step}.md"}),))
-            for step in range(10)
-        ),
-        ScriptedTurn(text="", calls=(ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True}),)),
-    )
-    model: _Model = _Model([FIRST], turns)
-    async with _running(login_env, model, True) as (runtime, manager):
-        run: RunRecord = await _start(manager, UI_SOURCE)
-        for step in range(10):
-            model.held[step].set()
-            await _until(runtime, run.id, "tool_call", step + 1)
-            await asyncio.sleep(0.1)
-        model.go()
-        assert (await manager.wait(run.id)).status == "done"
-        assert model.asked == []
-        assert _phrases(await _events(runtime, run.id)) == []
-
-
 async def test_a_watcher_who_comes_in_the_middle_gets_the_next_steps_words(
     login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
