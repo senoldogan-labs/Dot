@@ -98,6 +98,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testASentMessageLeavesTheBoxEmptyWhenItsLastWordIsStillCorrected",
         "testACardOfSeveralSecretsTakesEachFieldAndWaitsForTheKeyFile",
         "testAChatLeftScrolledUpOpensAgainAtItsNewestMessage",
+        "testAChatTurnedOnItsSideAndBackShowsWhatWasRead",
         "testAPhotoInTheComposerOpensFullScreenAtItsOwnSizeAndCloses",
         "testThePlusMenuAddsASecretThatStandsByItsName",
         "testAPhotoGoesWithTheAnswerToAQuestion",

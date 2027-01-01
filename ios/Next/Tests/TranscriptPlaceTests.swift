@@ -31,7 +31,7 @@ final class TranscriptPlaceTests: XCTestCase {
         var body: some View {
             ScrollView {
                 stack(AnyView(ForEach(page.rows) { row in Color.gray.frame(height: row.height).stands(in: page.place, as: String(row.id)).id(row.id) }))
-                    .background { HoldsTranscriptPlace(place: page.place, endIsHeld: { page.endIsHeld }) }
+                    .background { HoldsTranscriptPlace(place: page.place, endIsHeld: { page.endIsHeld }, seek: { _ in }) }
                     .coordinateSpace(.named(TranscriptPlace.space))
                     .onChange(of: page.rows.first.map { String($0.id) }) { before, _ in page.place.first(was: before, of: page.rows.map { String($0.id) }) }
             }
@@ -44,9 +44,10 @@ final class TranscriptPlaceTests: XCTestCase {
         let place: TranscriptPlace
         let neverLazy: Int
         let seen: Seen
+        @State private var position: ScrollPosition = ScrollPosition()
 
         /// Where the rows stand on the screen.
-        @MainActor final class Seen { var tops: [Int: CGFloat] = [:] }
+        @MainActor final class Seen { var rows: [Int: CGRect] = [:] }
 
         var body: some View {
             ScrollView {
@@ -54,16 +55,18 @@ final class TranscriptPlaceTests: XCTestCase {
                     LazyVStack(spacing: 0) { ForEach(0..<neverLazy, id: \.self) { row($0) } }
                     VStack(spacing: 0) { ForEach(neverLazy..<(neverLazy + 20), id: \.self) { row($0) } }
                 }
-                .background { HoldsTranscriptPlace(place: place, endIsHeld: { false }) }
+                .background { HoldsTranscriptPlace(place: place, endIsHeld: { false }, seek: { position.scrollTo(id: Int($0), anchor: .top) }) }
                 .coordinateSpace(.named(TranscriptPlace.space))
             }
+            .scrollPosition($position)
         }
 
         private func row(_ id: Int) -> some View {
             Text(String(repeating: "Line \(id) of the list is paid. ", count: [1, 9, 2, 24][id % 4])).frame(maxWidth: .infinity)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { seen.tops[id] = $0 }
-                .onDisappear { seen.tops[id] = nil }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { seen.rows[id] = $0 }
+                .onDisappear { seen.rows[id] = nil }
                 .stands(in: place, as: String(id))
+                .id(id)
         }
     }
 
@@ -71,25 +74,59 @@ final class TranscriptPlaceTests: XCTestCase {
     /// the page leapt by the whole correction there.
     func testAScrollUpIntoTheLazyRowsMovesByItselfAlone() throws {
         let seen: TwoStacks.Seen = TwoStacks.Seen()
+        let (window, scroll) = try atItsEnd(TwoStacks(place: TranscriptPlace(), neverLazy: 200, seen: seen))
+        defer { window.isHidden = true }
+        for step in 1...80 {
+            let before: [Int: CGFloat] = seen.rows.mapValues(\.minY).filter { $0.value > 0 && $0.value < scroll.bounds.height - 100 }
+            scroll.contentOffset.y -= 60
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+            let went: [CGFloat] = before.compactMap { id, top in seen.rows[id].map { $0.minY - top } }
+            XCTAssertEqual(went.max() ?? 0, 60, accuracy: 2, "step \(step)")
+            XCTAssertEqual(went.min() ?? 0, 60, accuracy: 2, "step \(step)")
+        }
+    }
+
+    /// The phone is turned on its side and back while one reads far above the end, among the lazy rows and among the last ones: each row
+    /// is laid out anew, in half the height or twice it. What stood under the head stands there again (item 4476).
+    func testWhatIsReadStaysAsThePhoneIsTurned() throws {
+        for above in [9_000.0, 900] {
+            let seen: TwoStacks.Seen = TwoStacks.Seen()
+            let (window, scroll) = try atItsEnd(TwoStacks(place: TranscriptPlace(), neverLazy: 200, seen: seen))
+            defer { window.isHidden = true }
+            for _ in 0..<Int(above / 300) {
+                scroll.contentOffset.y -= 300
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+            }
+            /// The row under the head, and how far down it the page stands.
+            func read() throws -> (row: Int, part: CGFloat) {
+                let top: CGFloat = scroll.adjustedContentInset.top
+                let (row, frame) = try XCTUnwrap(seen.rows.filter { $0.value.maxY > top + 1 }.min { $0.value.minY < $1.value.minY })
+                return (row, max(0, top - frame.minY) / frame.height)
+            }
+            let (row, part) = try read()
+            for size in [CGSize(width: 860, height: 400), CGSize(width: 400, height: 860)] {
+                window.frame.size = size
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+                let now = try read()
+                XCTAssertEqual(now.row, row, "\(above) pt above the end, \(size.width) wide")
+                XCTAssertEqual(now.part, part, accuracy: 0.05, "\(above) pt above the end, \(size.width) wide")
+            }
+        }
+    }
+
+    private func atItsEnd(_ view: TwoStacks) throws -> (UIWindow, UIScrollView) {
         let scene: UIWindowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window: UIWindow = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: TwoStacks(place: TranscriptPlace(), neverLazy: 200, seen: seen))
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 860)
+        window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
         window.layoutIfNeeded()
         func scrolls(in view: UIView) -> [UIScrollView] { ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
         let scroll: UIScrollView = try XCTUnwrap(scrolls(in: window).first)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
         scroll.contentOffset.y = scroll.contentSize.height - scroll.bounds.height
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
-        for step in 1...80 {
-            let before: [Int: CGFloat] = seen.tops.filter { $0.value > 0 && $0.value < scroll.bounds.height - 100 }
-            scroll.contentOffset.y -= 60
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
-            let went: [CGFloat] = before.compactMap { id, top in seen.tops[id].map { $0 - top } }
-            XCTAssertEqual(went.max() ?? 0, 60, accuracy: 2, "step \(step)")
-            XCTAssertEqual(went.min() ?? 0, 60, accuracy: 2, "step \(step)")
-        }
+        return (window, scroll)
     }
 
     /// Rows above the screen measured far taller, then shorter, as the chat of the report's were: the row read stays.

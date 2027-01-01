@@ -32,7 +32,17 @@ final class TranscriptPlace {
     /// How far the page went since the rows were laid out: its last step before one of them told that it moved, and each since. A
     /// finger or its glide makes them, or the scroll view, as it follows the lazy stack's rows itself.
     private var ways: [CGFloat] = []
+    /// What was read as the content's size began to change: the topmost row under the head, and how far down it the page stood.
+    private var read: Reading?
+    /// What was read as the page took another width, for the second in which the passes of a turn come (item 4476).
+    private var turned: (reading: Reading, until: CFTimeInterval, sought: Bool)?
+    private var width: CGFloat = 0
     fileprivate weak var probe: UIView?
+
+    private struct Reading {
+        let row: String
+        let part: CGFloat
+    }
 
     /// Older rows that join above what is on the screen: told of, and laid out with no row on the screen that says yet where it
     /// stands, as the lazy stack makes its rows anew then, first at a place that is not theirs.
@@ -59,6 +69,37 @@ final class TranscriptPlace {
     func goes(_ id: String) {
         stood[id] = nil
         stands[id] = nil
+    }
+
+    /// The content's size is about to change, and every row still stands where it was read.
+    fileprivate func changes(in scroll: UIScrollView, endIsHeld: Bool) {
+        let top: CGFloat = scroll.contentOffset.y + scroll.adjustedContentInset.top
+        read = endIsHeld ? nil : stood.filter { $0.value.maxY > top }.min { $0.value.minY < $1.value.minY }.map {
+            Reading(row: $0.key, part: max(0, top - $0.value.minY) / max($0.value.height, 1))
+        }
+    }
+
+    /// The page is `now` wide. At another width every row is laid out anew, in half the height or twice it, and the scroll view stays at
+    /// its offset, or at the end of what is left: what was read is put back for a second, in which the passes of a turn come.
+    fileprivate func turns(to now: CGFloat) {
+        defer { width = now }
+        guard width > 0, now != width, let read else { return }
+        (turned, stood) = ((read, CACurrentMediaTime() + 1, false), [:])
+    }
+
+    /// Puts what was read before a turn back under the head, unless the owner went on since. `seek` takes the page to a row that the
+    /// lazy stack did not make where the page stands now.
+    fileprivate func putsBack(in scroll: UIScrollView, endIsHeld: Bool, seek: (String) -> Void) {
+        guard let (reading, until, sought) = turned else { return }
+        guard CACurrentMediaTime() < until, !endIsHeld, !scroll.isDragging, !scroll.isDecelerating else { return turned = nil }
+        if let row = stood[reading.row] {
+            let (from, start): (CGFloat, CGFloat) = (scroll.contentOffset.y, -scroll.adjustedContentInset.top)
+            scroll.contentOffset.y = max(start, min(row.minY + reading.part * row.height + start, end))
+            moved += Int(scroll.contentOffset.y.rounded()) - Int(from.rounded())
+        } else if !sought {
+            turned?.sought = true
+            seek(reading.row)
+        }
     }
 
     /// `changed` is where the page stood as the content's size changed, `nil` when it did not. What a finger or its glide moved it
@@ -129,14 +170,17 @@ struct HoldsTranscriptPlace: UIViewRepresentable {
     let place: TranscriptPlace
     /// Whether the scroll view holds its own end now, asked as rows move.
     let endIsHeld: () -> Bool
+    /// Takes the page to a row that may not be made.
+    let seek: (String) -> Void
 
     func makeUIView(context: Context) -> Probe { Probe(place: place) }
 
-    func updateUIView(_ view: Probe, context: Context) { view.endIsHeld = endIsHeld }
+    func updateUIView(_ view: Probe, context: Context) { (view.endIsHeld, view.seek) = (endIsHeld, seek) }
 
     final class Probe: UIView {
         private let place: TranscriptPlace
         fileprivate var endIsHeld: () -> Bool = { true }
+        fileprivate var seek: (String) -> Void = { _ in }
         private weak var scroll: UIScrollView?
         private var offset: CGFloat?
         private var sizes: NSKeyValueObservation?
@@ -159,6 +203,7 @@ struct HoldsTranscriptPlace: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     guard change.isPrior, let self, self.offset == nil else { return }
                     self.offset = scroll.contentOffset.y
+                    self.place.changes(in: scroll, endIsHeld: self.endIsHeld())
                     self.setNeedsLayout()
                 }
             }
@@ -171,7 +216,11 @@ struct HoldsTranscriptPlace: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            if let scroll { place.laidOut(in: scroll, from: offset, endIsHeld: endIsHeld()) }
+            if let scroll {
+                place.turns(to: bounds.width)
+                place.laidOut(in: scroll, from: offset, endIsHeld: endIsHeld())
+                place.putsBack(in: scroll, endIsHeld: endIsHeld(), seek: seek)
+            }
             offset = nil
         }
     }
