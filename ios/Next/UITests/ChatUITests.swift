@@ -143,10 +143,10 @@ final class ChatUITests: XCTestCase {
             let answer: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
             XCTAssertTrue(answer.waitForExistence(timeout: 10), words)
             answer.press(forDuration: 1.0)
-            let copy: XCUIElement = app.buttons["Copy the text"]
-            XCTAssertTrue(copy.waitForExistence(timeout: 10), words)
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
-            XCTAssertTrue(copy.waitForNonExistence(timeout: 5), words)
+            let quote: XCUIElement = app.buttons["Quote"]
+            XCTAssertTrue(quote.waitForExistence(timeout: 10), words)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            XCTAssertTrue(quote.waitForNonExistence(timeout: 5), words)
         }
     }
 
