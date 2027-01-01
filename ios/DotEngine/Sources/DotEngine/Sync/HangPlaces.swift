@@ -25,8 +25,12 @@ public func hangPlaces(in callStacks: Data, app: String, ends: Int = 12, most: I
     for (index, object) in objects.enumerated() {
         if let outer: Int = object.outer { inside[outer].append(index) }
     }
-    // The thread that hung; what the others did says nothing of it.
-    guard var here: Int = objects.firstIndex(where: { $0.values["threadAttributed"] == "true" }) else { return [] }
+    func isCall(_ index: Int) -> Bool { objects[index].values["binaryName"] != nil }
+    func samples(_ index: Int) -> Int { inside[index].reduce(0) { $0 + objects[$1].number("sampleCount") } }
+    let threads: [Int] = objects.indices.filter { !isCall($0) && inside[$0].contains(where: isCall) }
+    // The thread that hung; what the others did says nothing of it. Where none is marked, the one found most often.
+    guard var here: Int = threads.first(where: { objects[$0].values["threadAttributed"] == "true" }) ?? threads.max(by: { samples($0) < samples($1) })
+    else { return [] }
     var way: [HangPlace] = []
     while let next: Int = inside[here].max(by: { objects[$0].number("sampleCount") < objects[$1].number("sampleCount") }) {
         here = next

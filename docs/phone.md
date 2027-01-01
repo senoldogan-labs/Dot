@@ -1697,10 +1697,11 @@ something else. The numbers go in a report of their own, as the messages' times 
 that report alone.
 
 **Where the app hung** (item 4486). iOS looks into an app whose screen answers nothing for a second or more, and gives the
-app the calls it was in. Of each such hang Dot Next tells how long it was and the way most of the looks found it on: the
-calls of its own code and the last twelve of the system's, each as how far into which binary it stood and how many looks
-found it there, at most 60. Those are numbers, which only the symbols of that very build turn into names; no words of a
-chat are in them. Each hang is a report of its own; a Mac from before item 4486 refuses that report alone.
+app the calls it was in. Of each such hang (the ten longest, when iOS tells of more at once) Dot Next tells how long it
+was and the way most of the looks found it on: the calls of its own code and the last twelve of all, each as how far into
+which binary it stood and how many looks found it there, at most 60. Those are numbers, which only the symbols of that
+very build turn into names; no words of a chat are in them. Each hang is a report of its own; a Mac from before item 4486
+refuses that report alone.
 
 `POST` takes `{"reports": [...]}`, 1 to 50 reports, each with `source` (`metrickit` or `app`), `begins_at` and `ends_at`
 (Unix seconds), `app_version` and `os_version` (at most 40 characters each) and the measures it has, each optional and

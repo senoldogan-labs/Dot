@@ -11,12 +11,12 @@ final class HangPlacesTests: XCTestCase {
             + "\"sampleCount\" : \(samples), \"binaryName\" : \"\(binary)\", \"address\" : \(address)}"
     }
 
-    private func report(hung: [String], other: [String] = []) -> Data {
+    private func report(hung: [String], other: [String] = [], marked: Bool = true) -> Data {
         Data(
             """
             {"callStackTree" : {"callStackPerThread" : true, "callStacks" : [
               {"threadAttributed" : false, "callStackRootFrames" : [\(other.joined(separator: ", "))]},
-              {"threadAttributed" : true, "callStackRootFrames" : [\(hung.joined(separator: ", "))]}]}}
+              {"threadAttributed" : \(marked), "callStackRootFrames" : [\(hung.joined(separator: ", "))]}]}}
             """.utf8)
     }
 
@@ -29,6 +29,12 @@ final class HangPlacesTests: XCTestCase {
                 HangPlace(binary: "UIKitCore", at: 7, samples: 20), HangPlace(binary: "DotNext", at: 300, samples: 14),
                 HangPlace(binary: "SwiftUI", at: 42, samples: 12),
             ], "the thread that hung, and not the one beside it")
+    }
+
+    func testWhereNoThreadIsMarkedTheOneFoundMostIsTold() {
+        let told: [HangPlace] = hangPlaces(
+            in: report(hung: [call("DotNext", 8, samples: 9)], other: [call("libsystem_kernel.dylib", 5, samples: 2)], marked: false), app: "DotNext")
+        XCTAssertEqual(told, [HangPlace(binary: "DotNext", at: 8, samples: 9)])
     }
 
     func testOurOwnCallsAndTheLastOnesAreKept() {

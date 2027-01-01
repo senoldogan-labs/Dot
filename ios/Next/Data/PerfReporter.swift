@@ -307,15 +307,21 @@ private func metricReport(_ payload: MXMetricPayload) -> PhoneReport {
     return report
 }
 
-/// Each hang of a delivery as a report of its own (item 4486): how long it was and where in the code it stood, as numbers that
-/// only the build's own symbols turn into names.
+/// The ten longest hangs of a delivery, each as a report of its own (item 4486): how long it was and where in the code it stood, as
+/// numbers that only the build's own symbols turn into names.
 private func hangReports(_ payload: MXDiagnosticPayload) -> [PhoneReport] {
-    (payload.hangDiagnostics ?? []).prefix(10).map { hang in
+    (payload.hangDiagnostics ?? []).sorted { $0.hangDuration > $1.hangDuration }.prefix(10).map { hang in
+        let stacks: Data = hang.callStackTree.jsonRepresentation()
         var report: PhoneReport = PhoneReport(
             source: .metrickit, beginsAt: payload.timeStampBegin.timeIntervalSince1970, endsAt: payload.timeStampEnd.timeIntervalSince1970,
             appVersion: hang.metaData.applicationBuildVersion, osVersion: hang.metaData.osVersion)
         report.hangMs = Int(hang.hangDuration.converted(to: .milliseconds).value)
-        report.hangPlaces = hangPlaces(in: hang.callStackTree.jsonRepresentation(), app: ProcessInfo.processInfo.processName)
+        let places: [HangPlace] = hangPlaces(in: stacks, app: ProcessInfo.processInfo.processName)
+        if places.isEmpty {
+            Logger(subsystem: "dev.dotagent.phone.next", category: "perf")
+                .warning("a hang's call stacks could not be read bytes=\(stacks.count, privacy: .public)")
+        }
+        report.hangPlaces = places
         return report
     }
 }
