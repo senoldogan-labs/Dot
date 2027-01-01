@@ -6708,22 +6708,23 @@ class BrowserSession:
             tab.expect_chooser = True
             try:
                 try:
-                    await upload_files(tab.page, ref, list(paths), _ms(self._config.action_timeout_s))
+                    late: bool = await upload_files(tab.page, ref, list(paths), _ms(self._config.action_timeout_s))
                 except RefGoneError:
                     again: str | None = await self._redrawn(tab, ref, hide_secrets)
                     if again is None:
                         raise
-                    await upload_files(tab.page, again, list(paths), _ms(self._config.action_timeout_s))
+                    late = await upload_files(tab.page, again, list(paths), _ms(self._config.action_timeout_s))
                     given = again
                     add_note(tab, f"the page drew the control {ref} anew since it was read: the files went to {again}")
             finally:
                 tab.expect_chooser = False
+            done: str = f"the upload went through: {len(paths)} file(s) given to {given}"
+            if late:  # the page may be at work on them, or not hold them yet (item 4442)
+                done = f"{len(paths)} file(s) given to {given}; the page did not answer in time: see if it shows them"
+                add_note(tab, done)
             try:
                 unsettled: str | None = await self._settle_acted(tab)
-                view: PageView = await _read_after(
-                    self._changes_view(thread, tab, hide_secrets),
-                    f"the upload went through: {len(paths)} file(s) given to {given}",
-                )
+                view: PageView = await _read_after(self._changes_view(thread, tab, hide_secrets), done)
             except DotError as error:
                 # The page holds the files: an error from here on says so, and their copies are kept (item 3705).
                 error.context = {**error.context, FILES_GIVEN: len(paths)}
