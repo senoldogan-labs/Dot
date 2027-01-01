@@ -1,8 +1,10 @@
 """Item 4037: a name in a chat opens wherever its chat made the file, and the phone asks which names it can show
-before it draws them as files."""
+before it draws them as files. Item 4471: what one such question reads."""
 
 import asyncio
-from collections.abc import AsyncIterator
+import os
+from collections import Counter
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +19,7 @@ from dotagent.core.errors import InvalidValueError, NotFoundError
 from dotagent.core.types import JsonObject
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_files import files_router
-from dotagent.store.db import Store
+from dotagent.store.db import FileCall, Store
 from dotagent.store.models import RunRecord
 
 
@@ -160,3 +162,54 @@ async def test_one_question_carries_at_most_fifty_names(mac: _Mac) -> None:
     assert (await mac.openable(["a.md"] * 50, None)).status_code == 200
     assert (await mac.openable(["a.md"] * 51, None)).status_code == 422
     assert (await mac.openable([], None)).status_code == 422
+
+
+async def test_one_question_walks_the_workspace_once_for_all_its_names(
+    mac: _Mac, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4471: each name nobody could find walked the workspace by itself, up to 20,000 entries a name."""
+    site: Path = mac.file("workspace/site/index.html").parent
+    old: Path = mac.file("workspace/site/old/index.html").parent
+    walked: Counter[str] = Counter()
+    scandir = os.scandir
+
+    def counted(folder: Path) -> Iterator[os.DirEntry[str]]:
+        walked[str(folder)] += 1
+        return scandir(folder)
+
+    monkeypatch.setattr(os, "scandir", counted)
+    # Two names that end alike are told apart by their folders, though one walk finds the files of both.
+    names: list[str] = ["index.html", "old/INDEX.html", "new/index.html", "later.md", "gone.md"]
+    said: httpx.Response = await mac.openable(names, None)
+    assert said.json() == {"openable": [True, True, False, False, False]}
+    assert walked == {str(folder): 1 for folder in (mac.workspace, site, old)}
+
+
+async def test_names_that_say_their_whole_path_do_not_read_the_chat(mac: _Mac, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4471: Dot names the files it made by their whole paths, and what the chat did says nothing of those."""
+    ours: RunRecord = await mac.run("Here")
+    made: Path = mac.file("Desktop/made.md")
+    read: list[str] = []
+    file_targets = mac.store.thread_file_targets
+
+    async def counted(thread: str) -> list[FileCall]:
+        read.append(thread)
+        return await file_targets(thread)
+
+    monkeypatch.setattr(mac.store, "thread_file_targets", counted)
+    said: httpx.Response = await mac.openable([str(made), "~/Desktop/made.md", "~/Desktop/later.md"], ours.thread_id)
+    assert (said.json(), read) == ({"openable": [True, True, False]}, [])
+
+
+async def test_a_folder_dot_may_not_look_into_hides_no_file_beside_it(mac: _Mac) -> None:
+    """Item 4471: a place is passed over at once only when nothing is there. The kernel stops at a closed folder on the
+    way, though the path leads out of it again."""
+    ours: RunRecord = await mac.run("Here")
+    mac.file("Desktop/made.md")
+    closed: Path = mac.file("Desktop/closed/inside.md").parent
+    await mac.shell(ours, "1", f"cd {closed}/.. && make", None)
+    await asyncio.to_thread(closed.chmod, 0)
+    try:
+        assert (await mac.openable(["made.md"], ours.thread_id)).json() == {"openable": [True]}
+    finally:
+        await asyncio.to_thread(closed.chmod, 0o700)
