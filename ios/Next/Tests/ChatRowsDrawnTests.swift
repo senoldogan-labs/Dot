@@ -57,6 +57,24 @@ final class ChatRowsDrawnTests: XCTestCase {
         }
     }
 
+    /// Item 4480: what the + menu offers is asked as it opens. A chat that opened asked the system for it eleven times.
+    func testAChatThatOpensAsksNothingForItsMenu() throws {
+        guard #available(iOS 27, *) else { throw XCTSkip("a chat freezes on the iOS 26 simulator, item 2355") }
+        let question: Selector = #selector(UIImagePickerController.isSourceTypeAvailable(_:))
+        let method: Method = try XCTUnwrap(class_getClassMethod(UIImagePickerController.self, question))
+        var asked: Int = 0
+        let answer: @convention(block) (AnyObject, Int) -> Bool = { _, _ in
+            asked += 1
+            return false
+        }
+        let kept: IMP = method_setImplementation(method, imp_implementationWithBlock(answer))
+        defer { method_setImplementation(method, kept) }
+        let model: AppModel = AppModel()
+        show(chat(replies: 20), in: model)
+        try window(of: model).isHidden = true
+        XCTAssertEqual(asked, 0)
+    }
+
     /// A chat of `replies` lines of Dot's in an ended run, and a message whose run has not started.
     private func chat(replies: Int) -> ChatProjection {
         func record(_ id: String, goal: String, status: String, at: Double) -> RunRecord {

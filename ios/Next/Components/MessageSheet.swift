@@ -19,12 +19,18 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     /// One of Dot's voices holds the loudspeaker.
     @ObservationIgnored private var sounding: Bool = false
     @ObservationIgnored private let synthesizer: AVSpeechSynthesizer = AVSpeechSynthesizer()
-    @ObservationIgnored private let mouth: OwnMouth = OwnMouth()
+    /// The loudspeaker of Dot's own voices; none until one of them says something (item 4477).
+    @ObservationIgnored private(set) var mouth: OwnMouth?
     @ObservationIgnored private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "read-aloud")
 
-    override private init() {
+    /// The app has one, `shared`; a test makes its own.
+    override init() {
         super.init()
         synthesizer.delegate = self
+        // A chat's first message makes this. The first audio engine of a launch takes the system 0.13 to 0.25 s, whoever asks for it, and
+        // the next ones a millisecond: that part is paid here, away from the main thread, so that no tap on Dictate, Talk or Read aloud
+        // waits for it either (item 4477).
+        Task.detached(priority: .utility) { _ = AVAudioEngine().mainMixerNode }
     }
 
     /// Reads `text`, or stops it when it is being read; `failed` is told in the owner's words why nothing is heard.
@@ -55,7 +61,7 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
         reading = nil
         guard sounding else { return }
         sounding = false
-        mouth.close()
+        mouth?.close()
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         } catch {
@@ -74,6 +80,8 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
             ended(own, failure: error, failed: failed)
             return
         }
+        let mouth: OwnMouth = mouth ?? OwnMouth()
+        self.mouth = mouth
         mouth.speak(words, voice: own, rate: 1, began: {}) { [weak self] failure in self?.ended(own, failure: failure, failed: failed) }
     }
 

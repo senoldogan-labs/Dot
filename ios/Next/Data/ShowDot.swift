@@ -122,8 +122,9 @@ final class ShowDot {
     /// Whether the camera runs, so that the shutter has a picture to take.
     private(set) var ready: Bool = false
 
-    /// The capture view's camera; its session stays configured for the next time and is stopped between them.
-    let camera: ShowDotCamera = ShowDotCamera()
+    /// The capture view's camera, made as it is first opened: each chat's screen has this ready for a call from its opening on (item
+    /// 4479). Its session stays configured for the next time and is stopped between them.
+    @ObservationIgnored private(set) lazy var camera: ShowDotCamera = ShowDotCamera()
     /// Takes the photo's JPEG to the Mac and answers whether it got there (`TalkSession.show(photo:)`).
     @ObservationIgnored var deliver: (@MainActor (Data) async -> Bool)?
     @ObservationIgnored private var machine: ShowDotMachine = ShowDotMachine()

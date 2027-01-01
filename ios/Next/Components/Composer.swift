@@ -531,20 +531,11 @@ extension ComposerView {
         picking = .photos
     }
 
-    private var attachActions: [ComposerAttachAction] {
-        composerAttachActions(
-            camera: UIImagePickerController.isSourceTypeAvailable(.camera),
-            scan: VNDocumentCameraViewController.isSupported,
-            paste: UIPasteboard.general.hasImages)
-    }
-
     /// The + opens the system's own menu, which draws its glass and grows out of the button (item 4310). It opens
     /// upwards, and the system then puts the first action nearest to the button, as it did before.
     private var plusMenu: some View {
         Menu {
-            ForEach(attachActions) { action in
-                Button { take(action) } label: { AppMenuLabel(action.title, systemImage: action.systemImage) }
-            }
+            AttachActions(take: take)
         } label: {
             Symbol(name: "plus", context: .toolbar).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
                 .composerGlass(in: Circle()).contentShape(Circle())
@@ -1048,6 +1039,22 @@ struct ComposerAttachAction: Identifiable, Equatable, Sendable {
     let title: String
     let systemImage: String
     var id: String { kind.rawValue }
+}
+
+/// What the + menu holds, a view of its own (item 4480): a menu works out such a view as it opens. In the menu's own words the three
+/// questions to the system were asked each time the composer was drawn, with every letter typed, and the first ones as a chat opened.
+private struct AttachActions: View {
+    let take: (ComposerAttachAction) -> Void
+
+    var body: some View {
+        let actions: [ComposerAttachAction] = composerAttachActions(
+            camera: UIImagePickerController.isSourceTypeAvailable(.camera),
+            scan: VNDocumentCameraViewController.isSupported,
+            paste: UIPasteboard.general.hasImages)
+        ForEach(actions) { action in
+            Button { take(action) } label: { AppMenuLabel(action.title, systemImage: action.systemImage) }
+        }
+    }
 }
 
 /// The + menu's actions: camera when the phone has one, photos, files, a scan when it is
