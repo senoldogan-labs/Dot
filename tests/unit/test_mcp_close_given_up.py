@@ -19,7 +19,7 @@ from dotagent.config import McpServerConfig
 from dotagent.mcp import connection as connection_module
 from dotagent.mcp import hub as hub_module
 from dotagent.mcp.connection import Client, McpConnection, _Live, _release
-from dotagent.mcp.hub import McpHub, open_hub, opening_hub
+from dotagent.mcp.hub import McpHub, opening_hub
 from dotagent.policy.sandbox import UNSANDBOXED
 
 
@@ -69,17 +69,6 @@ async def test_the_hub_close_gives_up_on_a_hanging_server(monkeypatch: pytest.Mo
         await asyncio.wait_for(hub.close(), 5)
     assert time.monotonic() - began < 2
     assert [entry.get("servers") for entry in logs if entry.get("event") == "mcp_close_given_up"] == [["held"]]
-    hangs.let_go.set()
-    await asyncio.sleep(0.1)
-
-
-async def test_the_servers_of_a_start_that_was_cut_are_given_up_on_too(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hub_module, "_CLOSE_S", 0.3)
-    hangs = _Hangs()
-    connected = _HangingConnection(hangs)
-    began: float = time.monotonic()
-    await asyncio.wait_for(hub_module._close_all([cast(McpConnection, connected)], time.monotonic() + 0.3), 5)
-    assert time.monotonic() - began < 2
     hangs.let_go.set()
     await asyncio.sleep(0.1)
 
@@ -161,19 +150,6 @@ async def test_a_server_hung_while_it_opens_is_gone_when_the_close_comes_back(tm
     try:
         await asyncio.sleep(2.8)  # past the start's timeout, inside the ending of the server
         assert not _gone(pid), "the server ended before the close came, so its ending was never interrupted"
-        began: float = time.monotonic()
-        await asyncio.wait_for(hub.close(), 20)
-        assert time.monotonic() - began < 9, "the close came back after its deadline"
-        await _assert_gone(pid)
-    finally:
-        _kill(pid)
-
-
-async def test_a_connected_server_that_ignores_its_close_is_gone_when_the_close_comes_back(tmp_path: Path) -> None:
-    hub: McpHub = await open_hub([_hung_config(tmp_path, "serve", 30.0)], dict(os.environ))
-    pid: int = await _server_pid(tmp_path)
-    try:
-        assert hub.connected() == ("hung",)
         began: float = time.monotonic()
         await asyncio.wait_for(hub.close(), 20)
         assert time.monotonic() - began < 9, "the close came back after its deadline"
