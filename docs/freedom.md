@@ -172,6 +172,9 @@ or free run deny something it allowed is a regression too.
   reads one plain sentence — the line is too tangled for the guard to check, write it as several simple ones
   instead. No ordinary line comes near the limit (the guard's ordinary commands took 3.4 ms at most, measured
   2026-12-25), and a line read within it keeps its verdict and flags exactly.
+- An `apple_script` for the Mail app is not started on macOS 26.6.2 and later in a run whose scripts are in the sandbox,
+  as those of a run nobody started are in every mode, when the run has `mail_search` (item 4481). macOS turns each of its
+  commands away there, so it did nothing before either; the error names the tool that reads Mail.
 - A `research` run changes nothing but its notes and memory (`mode_gate`).
 - The pace of a site holds for the public and social actions of the browser, in every mode (`[pace]`, `RunGate._keep_pace`).
 - A run that read outside content has the main model check the steps an instruction planted there is after, and its
