@@ -202,8 +202,12 @@ class _Context:
 class _Chromium:
     def __init__(self) -> None:
         self.started: list[_Context] = []
+        self.launching: asyncio.Event = asyncio.Event()
+        self.began: float = 0.0
 
     async def launch_persistent_context(self, **_kwargs: object) -> _Context:
+        self.began = time.monotonic()
+        self.launching.set()
         await asyncio.sleep(LAUNCH_S)
         context: _Context = _Context()
         self.started.append(context)
@@ -239,12 +243,14 @@ async def test_a_call_cut_while_chrome_starts_waits_for_the_launch_and_leaves_no
     after the launch's own time, not at the call's limit."""
     driver: _Driver = _Driver()
     session: BrowserSession = _session(tmp_path, driver)
-    started: float = time.monotonic()
-    with pytest.raises(TimeoutError):
-        async with asyncio.timeout(LIMIT_S / 2):
-            await session._ensure_context()
-    ended_after: float = time.monotonic() - started
-    assert ended_after >= LAUNCH_S * 0.9, f"the cut call took {ended_after:.2f} s on a limit of {LIMIT_S / 2} s"
+    call: asyncio.Task[object] = asyncio.create_task(session._ensure_context())
+    # Cut once the launch is under way: a limit of 0.1 s ended before a busy runner had come to it.
+    await asyncio.wait_for(driver.chromium.launching.wait(), 30)
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    ended_after: float = time.monotonic() - driver.chromium.began
+    assert ended_after >= LAUNCH_S * 0.9, f"the cut call ended {ended_after:.2f} s into a launch of {LAUNCH_S} s"
     assert [context.closed for context in driver.chromium.started] == [True]
     assert session._context is None
     await session.aclose()
