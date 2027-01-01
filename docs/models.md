@@ -202,8 +202,8 @@ during that pause is answered on the key in use (a pause a later failure set sta
 saved. A model the plan of its provider does not include (HTTP 402, "not in the plan") and
 a plan whose included usage is used up (Ollama's 429 that says so) are such errors too: the connector does not retry
 them, and the model is paused for `helper_cooldown_s` at once (item 254). OpenRouter's 402 that says the account's
-credits do not pay for the request pauses it as "out of credits"; one that says its other requests still hold them is
-a rate limit, below. Dot sends no `max_tokens` unless a call sets one, and OpenRouter then prices a call at
+credits do not pay for the request pauses it as "out of credits", and so does Google's that says the prepaid credits are
+depleted (item 4487); OpenRouter's that says its other requests still hold them is a rate limit, below. Dot sends no `max_tokens` unless a call sets one, and OpenRouter then prices a call at
 the model's longest answer (131072 tokens for some), so an account with few credits can be refused a call whose answer
 would be short; when that 402 names the longest answer the credits pay for (`can only afford 29597`) and it is at least
 1,024 tokens, the connector asks once more with that as `max_tokens` (no more than the model's output limit), logs
@@ -257,7 +257,7 @@ and is rewritten when the connection is back ("The connection to openrouter.ai i
 A local server that is not running (Ollama on `localhost:11434`) is waited for the same way. OpenCode's agent, a server
 of Dot's own, is not checked. A stop ends the wait at once. A model still out of reach when the wait is over fails the run,
 and the result names the wait and the error. A refused request ends the run at once; spent credits (OpenRouter's,
-Anthropic's prepaid balance, OpenCode's `CreditsError`) move it to a standby model or end it at once; a key or access
+Anthropic's and Google's prepaid balance, OpenCode's `CreditsError`) move it to a standby model or end it at once; a key or access
 error, a model the plan does not include or a missing key ends it at once.
 
 When a limit moves a run to a standby, the named model takes that step. If it cannot answer, Dot uses the next

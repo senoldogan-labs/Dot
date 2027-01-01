@@ -20,6 +20,7 @@ from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment,
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.claude_code import ClaudeCodeProvider
+from dotagent.llm.provider_errors import classify_google, parse_wire_error
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
@@ -151,6 +152,25 @@ async def test_a_task_that_wrote_something_goes_on_on_the_plan_once_its_model_is
             "reason": "usage window spent",
             "step": 1,
         }
+
+
+async def test_a_task_goes_on_on_the_plan_once_googles_prepaid_credits_are_spent(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4487: Google says it with the HTTP 402 of a model the plan lacks, which moves a task nowhere."""
+    said: str = (
+        '[{"error": {"code": 402, "message": "Your prepayment credits are depleted.", "status": "RESOURCE_EXHAUSTED"}}]'
+    )
+    spent: _Spent = _Spent(classify_google(402, parse_wire_error(said), None, {"response_body": said}))
+    async with _running(login_env, monkeypatch, spent, {"claude_code": _done_in_its_program}, [_PLAN]) as (
+        runtime,
+        manager,
+    ):
+        first: RunRecord = await _start(manager, SCRIPTED_MODEL)
+        runs: list[RunRecord] = await _ended(runtime, first.thread_id, 2)
+        assert [(run.model, run.status) for run in runs] == [(SCRIPTED_MODEL, "failed"), (_PLAN, "done")]
+        switched: EventRecord | None = await runtime.store.last_event(runs[1].id, MODEL_SWITCHED_EVENT)
+        assert switched is not None and switched.data["reason"] == "out of credits"
 
 
 async def test_a_task_tries_each_program_once_and_then_waits_for_the_owner(

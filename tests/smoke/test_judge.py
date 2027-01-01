@@ -35,7 +35,7 @@ from dotagent.agent.review import GOAL_TOOL, ReviewRequest, ReviewVerdict
 from dotagent.agent.stepmodel import STEP_ROUTED_EVENT
 from dotagent.agent.verify import new_facts
 from dotagent.config import JudgeConfig, load_config
-from dotagent.core.errors import ProviderQuotaError
+from dotagent.core.errors import ProviderCreditError, ProviderQuotaError
 from dotagent.core.paths import workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL
@@ -420,6 +420,25 @@ async def test_a_refused_key_makes_the_judge_unavailable_for_the_cooldown_until_
     assert (while_paused, len(service.requests) - before) == (1, 2)
     assert [event.data["reason"] for event in events] == ["key refused", "key refused"]
     assert all(str(event.data["error"]).startswith("provider answered HTTP 400") for event in events)
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        ProviderQuotaError("not included in the plan", 402, None, {}),
+        ProviderCreditError("Your prepayment credits are depleted.", 402, None, {}, None),
+    ],
+    ids=["not-in-the-plan", "spent-credit"],
+)
+async def test_a_judge_nobody_pays_for_pauses_without_a_line_in_the_chat(
+    runtime: Runtime, refusal: ProviderQuotaError
+) -> None:
+    """Items 4304 and 4487: it fails the same way after each pause, until the owner pays."""
+    ctx: ToolContext = await _context(runtime)
+    service: JudgeService = JudgeService(runtime.config.judge, 600.0, runtime.bus)
+    await service._failed(refusal, ctx.run_id, {}, 1)
+    assert service.unavailable()
+    assert await runtime.store.events_of_kind(ctx.run_id, JUDGE_UNAVAILABLE_EVENT, 10) == []
 
 
 _POSTS: list[JsonObject] = [
