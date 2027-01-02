@@ -1537,15 +1537,16 @@ async def test_waits_that_set_one_another_wake_a_chat_no_more_than_the_hour_allo
     await _over(manager, (await _woken(runtime, run.thread_id))[-1])
 
 
-async def test_a_calendar_wait_wakes_before_the_event_it_names_also_at_its_first_look(
-    runtime: Runtime, manager: RunManager
+@pytest.mark.parametrize("begun", [False, True], ids=["before it begins", "once it has begun"])
+async def test_a_calendar_wait_wakes_for_the_event_it_names_also_at_its_first_look(
+    runtime: Runtime, manager: RunManager, begun: bool
 ) -> None:
-    # A watcher of the owner's takes what is already within its quarter of an hour as handled; a wait is for it, even
-    # one looked at only once it has begun (its chat was busy, or the Mac asleep).
+    # A watcher of the owner's takes what is already within its quarter of an hour as handled; a wait is for it, and
+    # still is when it is first looked at once the event has begun (its chat was busy, or the Mac asleep).
     run: RunRecord = await _asked(runtime, manager, _wait_for(on="calendar", words="rent call"))
     [watcher] = await _waits(runtime)
     soon: float = time.time() + 600
     WORLD.google_events = [_google_event("e1", "Stand-up", soon), _google_event("e2", "Rent call", soon)]
-    assert (await look_at(runtime, manager, watcher.id, soon + 60)).told == 1
+    assert (await look_at(runtime, manager, watcher.id, soon + 60 if begun else time.time())).told == 1
     await _over(manager, (await _woken(runtime, run.thread_id))[0])
     assert await _waits(runtime) == []
