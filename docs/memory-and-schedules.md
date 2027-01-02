@@ -734,12 +734,13 @@ counts a run by hand among its earlier runs.
   parts are logged at every tick they fail, by name, and never end it: a record of them that cannot be read does not
   restart the daemon and mark every long run
   interrupted (item 688).
-- The record of firings that failed, the record of tries and the record of what **History** holds beside its tasks each
-  hold every schedule's entry. One that cannot be read is kept as it was in the store's key/value table
-  (`schedule_failures.unreadable`, `schedule_retries.unreadable`, `schedule_notes.unreadable`; the next one replaces
-  it), begun again empty and logged as `schedule_record_unreadable`, so the schedules go on; the counts, the waiting
-  tries or the entries it held are gone. A deleted schedule's entries go with it (item 3660), but for a try
-  still waiting, which goes at its time, once you are told of it (item 3685).
+- The record of firings that failed, the record of tries, the record of what **History** holds beside its tasks and the
+  record of the runs each schedule's firings started (item 4492) each hold every schedule's entry. One that cannot be
+  read is kept as it was in the store's key/value table (`schedule_failures.unreadable`, `schedule_retries.unreadable`,
+  `schedule_notes.unreadable`, `schedule_firings.unreadable`; the next one replaces it), begun again empty and logged
+  as `schedule_record_unreadable`, so the schedules go on; the counts, the waiting tries, the entries it held or, for
+  the runs, what the next firing would have been told of the earlier ones' calls are gone. A deleted schedule's entries
+  go with it (item 3660), but for a try still waiting, which goes at its time, once you are told of it (item 3685).
 - A repeating schedule whose runs end failed so many times in a row is switched off, says so as its status ("switched
   off: its last 3 tasks failed") and tells you once, naming it and how to switch it back on (items 458 and 3522), in
   place of the notice of the task that made the row, and not at the level "never"; its **History** keeps it (item
