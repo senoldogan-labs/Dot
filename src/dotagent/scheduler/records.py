@@ -19,6 +19,7 @@ log = get_logger(__name__)
 SCHEDULE_FAILURES_KEY: str = "schedule_failures"
 SCHEDULE_RETRIES_KEY: str = "schedule_retries"
 SCHEDULE_NOTES_KEY: str = "schedule_notes"
+SCHEDULE_FIRINGS_KEY: str = "schedule_firings"
 
 # The tries waiting (``ScheduleRetries.pending``): kept when their schedule is gone, until the scheduler says so.
 _WAITING_FIELD: str = "pending"
@@ -64,10 +65,10 @@ def without_gone(raw: str, schedule_ids: frozenset[str]) -> str:
 
 
 async def drop_gone_entries(store: Store) -> None:
-    """Drop the failed firings, started tries and notes of schedules that no longer exist; nothing is written while
-    there are none."""
+    """Drop the failed firings, started tries, notes and runs of firings of schedules that no longer exist; nothing is
+    written while there are none."""
     existing: frozenset[str] = frozenset(record.id for record in await store.list_schedules())
-    for key in (SCHEDULE_FAILURES_KEY, SCHEDULE_RETRIES_KEY, SCHEDULE_NOTES_KEY):
+    for key in (SCHEDULE_FAILURES_KEY, SCHEDULE_RETRIES_KEY, SCHEDULE_NOTES_KEY, SCHEDULE_FIRINGS_KEY):
         raw: str | None = await store.kv_get(key)
         if raw is not None and without_gone(raw, existing) != raw:
             # A key that has a value here has one inside the write: rows are only ever replaced.

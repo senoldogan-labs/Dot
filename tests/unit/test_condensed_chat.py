@@ -89,6 +89,7 @@ def test_dots_own_notes_and_the_openings_of_earlier_firings_are_not_the_owners_w
         _say("user", f"{SYSTEM_NOTE} How this run was started at 10:14 ..."),
         _say("user", f"{HISTORY_OPEN}\n- an earlier answer\n\n{GOAL}"),
         _say("user", f'{OWNER_WAIT_OPEN}\n"a login"\n\n{GOAL}'),
+        _say("user", f"{calls_block('send_message: an earlier answer')}\n\n{GOAL}"),
         _say("assistant", "Two mails, none urgent."),
         _say("user", f"{SYSTEM_NOTE} A command you started ended: exit 0"),
         _say("user", "Skip the newsletters."),
@@ -119,15 +120,3 @@ def test_a_runs_final_answer_is_the_answer_of_its_finish_call() -> None:
     [digest] = condensed_chat(chat, 4000)
     lines: list[str] = [line for line in digest.content.splitlines() if line.startswith("- ")]
     assert lines == [f"- owner: {json.dumps(GOAL)}", '- you: "Found 1 new listing."']
-
-
-def test_the_calls_note_comes_behind_the_chat_and_is_never_the_owners_words() -> None:
-    """Item 4492: the note comes on top of the budget, so it costs nothing of what was said, and an opening that carries
-    it is not read back as something the owner said."""
-    line: str = "send_message \u00d71. send_message " + "x" * 900
-    [digest] = condensed_chat(_firing("Nothing new.", 10), 500, line)
-    assert digest.content.index("Nothing new.") < digest.content.index("send_message")
-    assert digest.content.endswith(calls_block(line)) and len(calls_block(line)) < len(line)
-    [alone] = condensed_chat([], 4000, line)
-    assert alone.content == calls_block(line)
-    assert condensed_chat([_say("user", f"{calls_block(line)}\n\n{GOAL}")], 4000) == []

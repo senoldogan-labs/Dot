@@ -242,8 +242,14 @@ async def test_with_the_same_chat_the_second_firing_goes_on_in_the_first_ones_ch
     assert await _started_tainted(runtime, second)
 
 
+async def _locked(store: object, schedule_id: str, run_id: str) -> None:
+    raise sqlite3.OperationalError("database is locked")
+
+
 @pytest.mark.parametrize("same_chat", [True, False])
-async def test_the_next_firing_is_told_what_a_failed_one_did(runtime: Runtime, lister: Lister, same_chat: bool) -> None:
+async def test_the_next_firing_is_told_what_a_failed_one_did(
+    runtime: Runtime, lister: Lister, monkeypatch: pytest.MonkeyPatch, same_chat: bool
+) -> None:
     """Item 4492: a firing that failed left only its error, so the next one could do again what it had done."""
     # Only this test's schedule comes due at its ticks, so the last step the model is sent is its own.
     for other in await runtime.store.list_schedules():
@@ -263,17 +269,38 @@ async def test_the_next_firing_is_told_what_a_failed_one_did(runtime: Runtime, l
     scheduler: Scheduler = Scheduler(runtime, manager)
     try:
         request: ScheduleRequest = ScheduleRequest(
-            name="Reminder", goal=GOAL, cron="0 9 * * *", at=None, mode="task", options=_options(same_chat)
+            name="Reminder",
+            goal=GOAL,
+            cron="0 9 * * *",
+            at=None,
+            mode="task",
+            options=_options(same_chat).model_copy(update={"history_runs": 0}),
         )
         created: ScheduleRecord = await create_schedule(
             runtime.store, runtime.config.scheduler, runtime.schedule_zone, request, time.time(), None
         )
         failed: RunRecord = await _fired(runtime, scheduler, created.id)
         lister.script = None
+        # The failed run read what a third party wrote, then you wrote in its chat: a run of yours starts clean.
+        with sqlite3.connect(db_path()) as seed:
+            seed.execute(
+                "UPDATE events SET data = json_set(data, '$.tainted', json('true')) WHERE run_id = ?"
+                " AND kind IN ('run_queued', 'tool_result')",
+                (failed.id,),
+            )
+        asked: RunRecord = await manager.start(
+            "Anything new?", "task", None, failed.thread_id, "app", None, None, "standard", None, None, None, ()
+        )
+        await manager.wait(asked.id)
         after: RunRecord = await _fired(runtime, scheduler, created.id)
-        told: str = lister.opened[-1]
+        told: str = lister.read[-1]
+        after_tainted: bool = await _started_tainted(runtime, after)
         later: RunRecord = await _fired(runtime, scheduler, created.id)
-        told_later: str = lister.opened[-1]
+        told_later: str = lister.read[-1]
+        # A run the store cannot note has started all the same.
+        with monkeypatch.context() as patched:
+            patched.setattr("dotagent.scheduler.runner.note_firing_run", _locked)
+            unnoted: RunRecord = await _fired(runtime, scheduler, created.id)
         # A call's row that no longer decodes leaves the note out, not the firing (item 3984).
         lister.script = ScriptedProvider("anthropic", [ScriptedTurn(text="", calls=(write,))])
         broken: RunRecord = await _fired(runtime, scheduler, created.id)
@@ -287,8 +314,9 @@ async def test_the_next_firing_is_told_what_a_failed_one_did(runtime: Runtime, l
         await manager.shutdown()
         await scheduler.drain()
     assert (failed.status, after.status, later.status) == ("failed", "done", "done"), failed.result
-    assert (broken.status, damaged.status) == ("failed", "done"), damaged.result
+    assert (unnoted.status, broken.status, damaged.status) == ("done", "failed", "done"), damaged.result
     assert "write_file ×1" in told and "sent.txt" in told and "edit_file (failed) ×1" in told, told
     assert "search_files" not in told, told
+    assert after_tainted
     # A run that answered stands for what the failed one did before it.
     assert "write_file" not in told_later, told_later
