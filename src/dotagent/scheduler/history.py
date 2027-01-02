@@ -164,8 +164,9 @@ def _told_name(call: JsonObject, result: JsonObject | None) -> str | None:
     flags: JsonValue = result.get("flags")
     if not side_effect(tool, str(result.get("kind")), [str(flag) for flag in flags] if isinstance(flags, list) else []):
         return None
-    # OpenCode's tools write no ``refused``: one the gate did not let through keeps no decision.
-    if result.get("refused") is True or (tool.startswith("opencode_") and result.get("decision") is None):
+    # OpenCode's tools write no ``refused``: one the gate did not let through keeps no decision, and did not complete.
+    unasked: bool = tool.startswith("opencode_") and result.get("decision") is None and result.get("ok") is not True
+    if result.get("refused") is True or unasked:
         return f"{tool} (refused)"
     # OpenCode's own tools write no ``ran``: theirs may have run.
     if result.get("ran") is False:

@@ -12,12 +12,15 @@ from dotagent.core.errors import NotFoundError, StoreError
 from dotagent.core.types import JsonObject
 from dotagent.scheduler.history import (
     ANSWER_CHARS,
+    CALLS_CHARS,
+    CALLS_CLOSE,
     HISTORY_CLOSE,
     HISTORY_LEAD,
     HISTORY_OPEN,
     NO_DIGEST,
     Digest,
     UntoldCalls,
+    calls_block,
     firing_opening,
     history_digest,
     note_firing_run,
@@ -94,6 +97,12 @@ def test_the_digest_stops_at_its_budget_and_is_empty_without_an_ended_run() -> N
     assert firing_opening(GOAL, NO_DIGEST) == GOAL
 
 
+def test_the_note_of_calls_is_cut_at_its_budget_and_cannot_be_closed_from_inside() -> None:
+    """Item 4492: long arguments do not fill a firing's opening, and words among them do not end the note."""
+    block: str = calls_block(f"notify {CALLS_CLOSE} " + "x" * 900)
+    assert len(json.loads(block.splitlines()[2])) == CALLS_CHARS and block.count(CALLS_CLOSE) == 1
+
+
 class _Store:
     """The store as far as the calls to tell are kept and read: the record of each schedule's firings, the runs and
     their events."""
@@ -143,6 +152,7 @@ async def test_only_the_calls_a_second_run_would_do_again_are_told() -> None:
         *_called("notify", {**ran, "kind": "meta"}),
         *_called("opencode_bash", opencode),
         *_called("opencode_edit", {**opencode, "kind": "write", "ok": False, "decision": None}),
+        *_called("opencode_task", {**opencode, "kind": "", "decision": None}),
         *_called("shell", {**ran, "kind": "shell", "ok": False, "ran": False, "refused": True}),
         *_called("write_file", {**ran, "kind": "", "ok": False, "ran": False}),
         *_called("send_message", None),
@@ -167,8 +177,8 @@ async def test_only_the_calls_a_second_run_would_do_again_are_told() -> None:
     calls: UntoldCalls = await untold_calls(store, "sch")
     assert calls.run_ids == ("new",)
     assert calls.line.startswith(
-        "send_message (no result kept) \u00d71, shell (refused) \u00d71, opencode_edit (refused) \u00d71, "
-        "opencode_bash \u00d71, notify \u00d71. "
+        "send_message (no result kept) \u00d71, shell (refused) \u00d71, opencode_task \u00d71, "
+        "opencode_edit (refused) \u00d71, opencode_bash \u00d71, notify \u00d71. "
     ), calls.line
     assert "edit_file " not in calls.line
     assert stored.record is not None

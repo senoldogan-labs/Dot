@@ -437,7 +437,8 @@ of each first and then the newest with their arguments, quoted and marked as not
 characters on top of `history_chars`. Finished reads and calls that never ran are left out, and at most the newest
 fifty runs with something to tell are kept. The morning brief and the evening check-in, which read and never act, carry
 their own record instead. Dot keeps which runs each schedule's firings started for this, so neither `history_runs` nor
-your own messages in the chat change what is told. A note whose calls cannot be read is left out whole.
+your own messages in the chat change what is told. A run you resumed by hand that ended before the scheduler saw it
+(within one tick) is not counted. A note whose calls cannot be read is left out whole.
 Either way it reads earlier runs' words without a message of yours,
 so it starts tainted (asking before outward-facing actions) when one of the runs it reads ended so. The digest counts
 the firings since item 257: a firing from before names no schedule. The bot can create schedules too
