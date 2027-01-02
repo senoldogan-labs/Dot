@@ -76,9 +76,11 @@ from dotagent.scheduler.history import (
     NO_DIGEST,
     Digest,
     OwnerWait,
+    UntoldCalls,
     firing_opening,
     history_digest,
     untold_calls,
+    with_calls,
     with_owner_wait,
 )
 from dotagent.scheduler.idle import note_end
@@ -2020,7 +2022,7 @@ class Scheduler:
             return same_chat, NO_DIGEST
         try:
             earlier: list[RunRecord] = await store.schedule_runs(record.id, SCHEDULE_SOURCE, kept)
-            calls: dict[str, str] = await untold_calls(store, earlier)
+            calls: UntoldCalls = await untold_calls(store, earlier)
         except (DotError, sqlite3.OperationalError) as error:
             reason: str | None = unreadable_reason(error)
             if reason is None:
@@ -2028,7 +2030,7 @@ class Scheduler:
             # The firing goes without its earlier answers rather than not at all (item 3984).
             log.warning("schedule_history_unreadable", schedule_id=record.id, error=reason)
             return same_chat, NO_DIGEST
-        return same_chat, history_digest(earlier, zone, config.history_chars, calls)
+        return same_chat, with_calls(history_digest(earlier, zone, config.history_chars), calls)
 
     async def _with_owner_wait(self, record: ScheduleRecord, digest: Digest, zone: ZoneInfo, now: float) -> Digest:
         """``digest`` with, in front, the note that an earlier run of ``record`` waits on the owner while one does (item

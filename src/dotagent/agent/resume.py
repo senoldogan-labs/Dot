@@ -448,17 +448,17 @@ def resumes_on_start(run: RunRecord, newest_run_id: str | None, calls: Sequence[
 _QUIET_META_TOOLS: frozenset[str] = REPEATABLE_META_TOOLS - _CARD_TOOLS
 
 
-def _side_effect(step: ResultStep) -> bool:
-    """Whether ``step``, a finished step of a run or of a helper it delegated, did or may have done something a
+def side_effect(tool: str, kind: str, flags: Sequence[str]) -> bool:
+    """Whether a finished call of ``tool``, of a run or of a helper it delegated, did or may have done something a
     second run would do again: its action is no read (a write, a shell command, a message, a deletion, work handed
     to a helper, a kind that was not kept), it showed a page, it asked the owner, or it raised a flag of an action
-    that reaches beyond the Mac (sent, paid, posted, uploaded, released). A step the gate refused is kept as its
+    that reaches beyond the Mac (sent, paid, posted, uploaded, released). A call the gate refused is kept as its
     kind too, so it counts: nothing is retried on a guess that it did nothing."""
-    if step.tool in _ADDING_TOOLS or SENT_OUT_FLAGS.intersection(step.flags) or "destructive" in step.flags:
+    if tool in _ADDING_TOOLS or SENT_OUT_FLAGS.intersection(flags) or "destructive" in flags:
         return True
-    if step.kind == "meta":
-        return step.tool not in _QUIET_META_TOOLS
-    return step.kind not in REPEATABLE_KINDS
+    if kind == "meta":
+        return tool not in _QUIET_META_TOOLS
+    return kind not in REPEATABLE_KINDS
 
 
 def retries_on_transient_end(
@@ -472,7 +472,7 @@ def retries_on_transient_end(
     started in the app, still the newest of its chat, that a passing error of the model service ended (``kind`` is
     ``passing``: a provider error or a timeout, as :func:`dotagent.core.errors.failure_kind` tells them, and no
     other end: a lasting error, the plan's limit, the agent's own report, a stall, a limit and a goal check's no
-    wait for the owner), and that made no tool call with a side effect (:func:`_side_effect`, over its steps and
+    wait for the owner), and that made no tool call with a side effect (:func:`side_effect`, over its steps and
     its helpers') and left no call without a result, so nothing it already did is done twice. Once only: the try
     is a resumed run, whose source is no app message, so its own passing end is not retried. A schedule's firing
     keeps its own try (item 1206), a helper its parent's, and a run the daemon's shutdown cut off goes on at the
@@ -483,7 +483,7 @@ def retries_on_transient_end(
         and classify_ending(run.status, run.result, run.end_reason) == "failed"
         and can_resume(run, newest_run_id)
         and open_calls == 0
-        and not any(_side_effect(step) for step in steps)
+        and not any(side_effect(step.tool, step.kind, step.flags) for step in steps)
     )
 
 

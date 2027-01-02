@@ -3,8 +3,11 @@ and its final answer as a quoted string that cannot close the digest; the runs s
 stops at its budget, and with no ended run there is none and the opening is the goal alone. The digest names the runs
 it shows, whose taint the firing starts with."""
 
+from collections.abc import Sequence
+from typing import cast
 from zoneinfo import ZoneInfo
 
+from dotagent.core.types import JsonObject
 from dotagent.scheduler.history import (
     ANSWER_CHARS,
     HISTORY_CLOSE,
@@ -12,10 +15,13 @@ from dotagent.scheduler.history import (
     HISTORY_OPEN,
     NO_DIGEST,
     Digest,
+    UntoldCalls,
     firing_opening,
     history_digest,
+    untold_calls,
 )
-from dotagent.store.models import RunRecord, RunStatus
+from dotagent.store.db import Store
+from dotagent.store.models import EventRecord, RunRecord, RunStatus
 
 ZONE: ZoneInfo = ZoneInfo("Europe/Istanbul")
 GOAL: str = "Find the new listings on the three sites."
@@ -83,3 +89,49 @@ def test_the_digest_stops_at_its_budget_and_is_empty_without_an_ended_run() -> N
     assert history_digest([_run("running", "running", None, "")], ZONE, 4000) == NO_DIGEST
     assert history_digest([], ZONE, 4000) == NO_DIGEST
     assert firing_opening(GOAL, NO_DIGEST) == GOAL
+
+
+class _Events:
+    """The store as far as :func:`untold_calls` reads it: the events of each run."""
+
+    def __init__(self, events: dict[str, list[tuple[str, JsonObject]]]) -> None:
+        self._events: dict[str, list[tuple[str, JsonObject]]] = events
+
+    async def events_of_kinds(self, run_id: str, kinds: Sequence[str], limit: int) -> list[EventRecord]:
+        return [
+            EventRecord(id=index, run_id=run_id, ts=DAY_ONE, kind=kind, data=data)
+            for index, (kind, data) in enumerate(self._events[run_id])
+        ][-limit:]
+
+
+def _called(tool: str, result: JsonObject | None) -> list[tuple[str, JsonObject]]:
+    call: tuple[str, JsonObject] = ("tool_call", {"call_id": tool, "tool": tool, "args": {}})
+    return [call] if result is None else [call, ("tool_result", {"call_id": tool, **result})]
+
+
+async def test_only_the_calls_a_second_run_would_do_again_are_told() -> None:
+    """Item 4492: by the kind and the end the events of a run that gave no answer keep of each call."""
+    ran: JsonObject = {"ok": True, "ran": True, "refused": False, "flags": []}
+    failed: list[tuple[str, JsonObject]] = [
+        *_called("read_file", {**ran, "kind": "read"}),
+        *_called("update_plan", {**ran, "kind": "meta"}),
+        *_called("finish", {**ran, "kind": "meta", "ok": False}),
+        *_called("notify", {**ran, "kind": "meta"}),
+        # OpenCode's tools write neither ``ran`` nor ``refused``.
+        *_called("opencode_bash", {"ok": True, "kind": "shell", "flags": []}),
+        *_called("shell", {**ran, "kind": "shell", "ok": False, "ran": False, "refused": True}),
+        *_called("write_file", {**ran, "kind": "", "ok": False, "ran": False}),
+        *_called("send_message", None),
+    ]
+    store: _Events = _Events({"new": failed, "answered": [], "old": _called("edit_file", {**ran, "kind": "write"})})
+    runs: list[RunRecord] = [
+        _run("new", "failed", DAY_TWO, "The key stopped working."),
+        _run("answered", "done", DAY_ONE, "Done."),
+        _run("old", "failed", DAY_ONE, "The key stopped working."),
+    ]
+    calls: UntoldCalls = await untold_calls(cast(Store, store), runs)
+    assert calls.run_ids == ("new",)
+    assert calls.line.startswith(
+        "send_message (no result kept) \u00d71, shell (refused) \u00d71, opencode_bash \u00d71, notify \u00d71. "
+    ), calls.line
+    assert "edit_file" not in calls.line

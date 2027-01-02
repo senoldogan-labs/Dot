@@ -12,6 +12,7 @@ from dotagent.scheduler.history import (
     CHAT_OPEN,
     HISTORY_OPEN,
     OWNER_WAIT_OPEN,
+    calls_block,
     condensed_chat,
 )
 
@@ -120,13 +121,13 @@ def test_a_runs_final_answer_is_the_answer_of_its_finish_call() -> None:
     assert lines == [f"- owner: {json.dumps(GOAL)}", '- you: "Found 1 new listing."']
 
 
-def test_the_calls_of_runs_that_gave_no_answer_are_the_newest_lines_and_never_cost_what_was_said() -> None:
-    """Item 4492: the lines come after what was said, and a budget they do not fit in keeps the rest."""
-    chat: list[Message] = _firing("Nothing new.", 10)
-    [digest] = condensed_chat(chat, 4000, ("send_message \u00d71", "write_file \u00d71"))
-    lines: list[str] = [line for line in digest.content.splitlines() if line.startswith("- ")]
-    assert lines[-3].endswith('"Nothing new."')
-    # Newest first as they are given, oldest first as the digest tells everything.
-    assert "write_file" in lines[-2] and "send_message" in lines[-1]
-    [tight] = condensed_chat(chat, 500, ("send_message \u00d71 " + "x" * 600,))
-    assert "Nothing new." in tight.content and "send_message" not in tight.content
+def test_the_calls_note_comes_behind_the_chat_and_is_never_the_owners_words() -> None:
+    """Item 4492: the note comes on top of the budget, so it costs nothing of what was said, and an opening that carries
+    it is not read back as something the owner said."""
+    line: str = "send_message \u00d71. send_message " + "x" * 900
+    [digest] = condensed_chat(_firing("Nothing new.", 10), 500, line)
+    assert digest.content.index("Nothing new.") < digest.content.index("send_message")
+    assert digest.content.endswith(calls_block(line)) and len(calls_block(line)) < len(line)
+    [alone] = condensed_chat([], 4000, line)
+    assert alone.content == calls_block(line)
+    assert condensed_chat([_say("user", f"{calls_block(line)}\n\n{GOAL}")], 4000) == []
