@@ -415,7 +415,8 @@ starts a run in a new chat, so the goal has to say everything; its first message
 dated final answers of the schedule's last ended runs (`[scheduler] history_runs`, 5; 0 for none; at most
 `history_chars` characters, each answer cut at 600), marked as what the schedule found before and not as instructions,
 so the run builds on them instead of doing the same work again (item 257). The chat shows the goal alone, and the run's
-reviewer takes only the goal as your words, for a schedule you made (Settings, the phone, the API, `dotx schedule`, a
+reviewer takes only the goal as your words,
+for a schedule you made (Settings, the phone, the API, `dotx schedule`, a
 loop, a task you taught, the brief and the check-in you switch on). The goal of a schedule a run made
 (`schedule_create`) is the run's wording, which a page it read may have shaped: its firings take as your words what you
 had told that run when it made the schedule, never the goal, and so do the runs that go on from them; when you change
@@ -427,7 +428,19 @@ up to `history_chars` characters in one message (the newest answer up to half of
 tool calls, their results, the thinking or the screenshots of those runs, which the chat keeps and the run no longer reads
 (item 1950: a client-mail check every two hours carried some 70 k tokens of them into each firing, for answers of a few
 hundred characters). A goal the chat repeats word for word is kept as its last copy only, and Dot's own notes in the
-chat (a command's end, a helper's report) and the opening of an earlier firing are left out. Either way it reads earlier runs' words without a message of yours,
+chat (a command's end, a helper's report) and the opening of an earlier firing are left out.
+A firing that did not end done (it failed, was stopped, or finished without success) need not have said what it did, so
+the first message of the next one also carries a note of it (item 4492), in a chat of its own and in the same chat
+alike, for the firings since the schedule's last one that ended done: the calls a second run would do again (a write, a
+command, a message, a notification, work handed to a helper), the refused, failed and unanswered ones marked, how many
+of each first and then the newest with their arguments, quoted and marked as not instructions, in at most 600
+characters on top of `history_chars`. Finished reads and calls that never ran are left out, and at most the newest
+fifty runs with something to tell are kept. The morning brief and the evening check-in, which read and never act, carry
+their own record instead. Dot keeps which runs each schedule's firings started for this, so neither `history_runs` nor
+your own messages in the chat change what is told. A run you resumed by hand is not counted when the scheduler never
+saw it at work: it ended within one tick, or while another firing of the schedule was running. A note whose calls
+cannot be read is left out whole.
+Either way it reads earlier runs' words without a message of yours,
 so it starts tainted (asking before outward-facing actions) when one of the runs it reads ended so. The digest counts
 the firings since item 257: a firing from before names no schedule. The bot can create schedules too
 (`schedule_create`): such a schedule goes on in the chat it was made in, with that chat's choices as its settings show
@@ -721,12 +734,13 @@ counts a run by hand among its earlier runs.
   parts are logged at every tick they fail, by name, and never end it: a record of them that cannot be read does not
   restart the daemon and mark every long run
   interrupted (item 688).
-- The record of firings that failed, the record of tries and the record of what **History** holds beside its tasks each
-  hold every schedule's entry. One that cannot be read is kept as it was in the store's key/value table
-  (`schedule_failures.unreadable`, `schedule_retries.unreadable`, `schedule_notes.unreadable`; the next one replaces
-  it), begun again empty and logged as `schedule_record_unreadable`, so the schedules go on; the counts, the waiting
-  tries or the entries it held are gone. A deleted schedule's entries go with it (item 3660), but for a try
-  still waiting, which goes at its time, once you are told of it (item 3685).
+- The record of firings that failed, the record of tries, the record of what **History** holds beside its tasks and the
+  record of the runs each schedule's firings started (item 4492) each hold every schedule's entry. One that cannot be
+  read is kept as it was in the store's key/value table (`schedule_failures.unreadable`, `schedule_retries.unreadable`,
+  `schedule_notes.unreadable`, `schedule_firings.unreadable`; the next one replaces it), begun again empty and logged
+  as `schedule_record_unreadable`, so the schedules go on; the counts, the waiting tries, the entries it held or, for
+  the runs, what the next firing would have been told of the earlier ones' calls are gone. A deleted schedule's entries
+  go with it (item 3660), but for a try still waiting, which goes at its time, once you are told of it (item 3685).
 - A repeating schedule whose runs end failed so many times in a row is switched off, says so as its status ("switched
   off: its last 3 tasks failed") and tells you once, naming it and how to switch it back on (items 458 and 3522), in
   place of the notice of the task that made the row, and not at the level "never"; its **History** keeps it (item

@@ -81,7 +81,8 @@ KV_RESET: frozenset[str] = frozenset({
     "memory_document_tidy_day", "owner.section", "plan_limit_resumes",
     "plan_limit_resumes.unreadable", "plugins.scout", "proactive.watchers.chat",
     "repair.book", "schedule_failures", "schedule_failures.unreadable", "schedule_retries",
-    "schedule_retries.unreadable", "schedule_notes", "schedule_notes.unreadable", "scheduler.zone",
+    "schedule_retries.unreadable", "schedule_notes", "schedule_notes.unreadable", "schedule_firings",
+    "schedule_firings.unreadable", "scheduler.zone",
     "service.restart_pending", "service.restart_told", "store_id", "task_results_untold", "team_review",
     "thread_revision",
 })  # fmt: skip

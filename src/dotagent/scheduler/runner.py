@@ -76,8 +76,12 @@ from dotagent.scheduler.history import (
     NO_DIGEST,
     Digest,
     OwnerWait,
+    UntoldCalls,
     firing_opening,
     history_digest,
+    note_firing_run,
+    untold_calls,
+    with_calls,
     with_owner_wait,
 )
 from dotagent.scheduler.idle import note_end
@@ -1424,6 +1428,8 @@ class Scheduler:
             taken: EventRecord = await self._runtime.bus.emit(
                 resumed.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": record.id}, True
             )
+            # It does the cut firing's task: its answer settles that firing's calls, or it has its own to tell.
+            await self._note_run(record.id, resumed.id)
             ended: EventRecord | None = await self._runtime.store.last_event(resumed.id, "run_finished")
         except BaseException:
             # Nothing watches the run yet, so nothing else would free the schedule: the next tick takes it again.
@@ -2009,24 +2015,35 @@ class Scheduler:
         return run
 
     async def _history(self, record: ScheduleRecord, zone: ZoneInfo) -> tuple[bool, Digest]:
-        """Whether a firing of ``record`` goes on in the chat of its last one, and the digest of its earlier runs'
-        answers its run reads in a chat of its own; in the same chat it reads their conversation instead."""
+        """Whether a firing of ``record`` goes on in the chat of its last one, and what its run's opening carries of the
+        earlier runs: in a chat of its own the digest of their answers (in the same chat it reads their conversation
+        instead), and either way the calls of those that did not end done (item 4492)."""
         store: Store = self._runtime.store
         config: SchedulerConfig = self._runtime.config.scheduler
         same_chat: bool = self._same_chat(record)
         kept: int = config.history_runs if record.options.history_runs is None else record.options.history_runs
-        if same_chat or kept == 0:
-            return same_chat, NO_DIGEST
+        digest: Digest = NO_DIGEST
+        if not same_chat and kept > 0:
+            try:
+                earlier: list[RunRecord] = await store.schedule_runs(record.id, SCHEDULE_SOURCE, kept)
+            except (DotError, sqlite3.OperationalError) as error:
+                reason: str | None = unreadable_reason(error)
+                if reason is None:
+                    raise
+                # The firing goes without its earlier answers rather than not at all (item 3984).
+                log.warning("schedule_history_unreadable", schedule_id=record.id, error=reason)
+            else:
+                digest = history_digest(earlier, zone, config.history_chars)
         try:
-            earlier: list[RunRecord] = await store.schedule_runs(record.id, SCHEDULE_SOURCE, kept)
+            calls: UntoldCalls = await untold_calls(store, record.id)
         except (DotError, sqlite3.OperationalError) as error:
-            reason: str | None = unreadable_reason(error)
+            reason = unreadable_reason(error)
             if reason is None:
                 raise
-            # The firing goes without its earlier answers rather than not at all (item 3984).
-            log.warning("schedule_history_unreadable", schedule_id=record.id, error=reason)
-            return same_chat, NO_DIGEST
-        return same_chat, history_digest(earlier, zone, config.history_chars)
+            # Without the note rather than not at all, as above.
+            log.warning("schedule_calls_unreadable", schedule_id=record.id, error=reason)
+            return same_chat, digest
+        return same_chat, with_calls(digest, calls)
 
     async def _with_owner_wait(self, record: ScheduleRecord, digest: Digest, zone: ZoneInfo, now: float) -> Digest:
         """``digest`` with, in front, the note that an earlier run of ``record`` waits on the owner while one does (item
@@ -2085,6 +2102,7 @@ class Scheduler:
         if kept != asked:
             options = options.model_copy(update={"effort": kept})
         run: RunRecord = await self._started(record, options, opening, thread_id, carried, speed, wait_noted)
+        await self._note_run(record.id, run.id)
         if kept != asked and kept is not None and asked is not None:
             await self._runtime.bus.emit(
                 run.id,
@@ -2187,6 +2205,14 @@ class Scheduler:
             spoken=firing_spoken(record),
             wait_noted=wait_noted,
         )
+
+    async def _note_run(self, schedule_id: str, run_id: str) -> None:
+        """Keep ``run_id`` among the runs of ``schedule_id``'s firings whose calls may have to be told (item 4492). A
+        run the store cannot note, whatever it raises, started all the same and is watched as any other."""
+        try:
+            await note_firing_run(self._runtime.store, schedule_id, run_id)
+        except (DotError, sqlite3.Error) as exc:
+            log.error("schedule_run_not_noted", schedule_id=schedule_id, run_id=run_id, error=str(exc))
 
     async def _note_fired(self, run_id: str, fired: FiredAs) -> None:
         """Keep on the run ``run_id`` what its firing ran, for a try of it (item 3685). A run whose record the store

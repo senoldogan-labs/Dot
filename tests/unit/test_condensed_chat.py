@@ -12,6 +12,7 @@ from dotagent.scheduler.history import (
     CHAT_OPEN,
     HISTORY_OPEN,
     OWNER_WAIT_OPEN,
+    calls_block,
     condensed_chat,
 )
 
@@ -88,6 +89,7 @@ def test_dots_own_notes_and_the_openings_of_earlier_firings_are_not_the_owners_w
         _say("user", f"{SYSTEM_NOTE} How this run was started at 10:14 ..."),
         _say("user", f"{HISTORY_OPEN}\n- an earlier answer\n\n{GOAL}"),
         _say("user", f'{OWNER_WAIT_OPEN}\n"a login"\n\n{GOAL}'),
+        _say("user", f"{calls_block('send_message: an earlier answer')}\n\n{GOAL}"),
         _say("assistant", "Two mails, none urgent."),
         _say("user", f"{SYSTEM_NOTE} A command you started ended: exit 0"),
         _say("user", "Skip the newsletters."),
