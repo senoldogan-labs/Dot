@@ -261,6 +261,7 @@ from dotagent.policy.chat_permits import EVERY_CHAT
 from dotagent.policy.types import APPROVALS_STRICTEST_FIRST, ApprovalMode
 from dotagent.proactive import INITIATIVE_SOURCE, NOTICE_SOURCE, REPLY_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
 from dotagent.proactive.text import one_line
+from dotagent.proactive.watchers import WatcherWake
 from dotagent.process_groups import TERM_GRACE_S, GroupRecord, stop_orphans
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
@@ -302,6 +303,7 @@ from dotagent.store.models import (
     OwnerWord,
     ProofCheck,
     QueuedMessage,
+    RunMade,
     RunMode,
     RunPicks,
     RunRecord,
@@ -1920,6 +1922,53 @@ class RunManager:
                 tainted=True,
             ),
             None,
+        )
+        return run
+
+    @_enters
+    async def start_wake(self, goal: str, opening: str, wake: WatcherWake) -> RunRecord:
+        """Queue the one run of a watcher a run set (item 4491), in the chat that set it, as that chat's next follow-up
+        would have started then: its mode, model, level, speed, approvals and goal mode, as its agent, within the
+        agent's bounds. ``goal`` is the watcher's, the wording of the run that set it: what the run takes as the owner's
+        words is what that run held (``wake.made_by_run``), never the goal, and the goal only once the owner wrote it
+        anew. ``opening`` is its first message: the item, fenced, and the goal. Nobody watches it
+        (:data:`WATCHER_SOURCE`) and it starts tainted: a third party wrote the item. Fast mode or a level the model no
+        longer has is not asked for, so a wait of days still wakes. A chat at work refuses it (:class:`RunConflict`)."""
+        made: RunMade | None = wake.made_by_run
+        model: str | None = wake.model
+        effort: Effort | None = wake.effort
+        approvals: ApprovalMode | None = wake.approvals
+        if wake.agent_id is not None:
+            agent: AgentRecord = await self._runtime.store.get_agent(wake.agent_id)
+            bounds: AgentBounds = agent_bounds(agent, model, effort, approvals)
+            model, effort, approvals = bounds.model, bounds.effort, bounds.approvals
+        ref: ModelRef = parse_model_ref(model if model is not None else self.main_model())
+        speed: Speed = "fast" if wake.speed == "fast" and offers_fast_mode(ref) else "standard"
+        if effort is not None:
+            effort = await self._firing_effort(ref, effort)
+        run, _ = await self._launch(
+            goal,
+            wake.mode,
+            model,
+            wake.thread_id,
+            WATCHER_SOURCE,
+            None,
+            effort,
+            speed,
+            approvals,
+            goal_mode_asked(goal, wake.mode, wake.goal_mode),
+            RunOpening(
+                text=opening,
+                files=(),
+                resumed=None,
+                once=None,
+                carried=(),
+                picks=NO_PICKS,
+                owner_words=typed_words(goal) if made is None else made.owner_words,
+                tainted=True,
+                spoken=made is not None and made.spoken,
+            ),
+            wake.agent_id,
         )
         return run
 

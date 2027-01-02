@@ -20,6 +20,7 @@ from dotagent.core.errors import InvalidValueError, ToolInputError
 from dotagent.core.types import JsonObject
 from dotagent.policy.paths import expand_path
 from dotagent.policy.types import APPROVALS_STRICTEST_FIRST, ActionInfo, ApprovalMode, Flag, Risk
+from dotagent.proactive.watchers import WORDS_CHARS, get_watcher
 from dotagent.scheduler import DAEMON_NOTE
 from dotagent.scheduler.command import command_goal
 from dotagent.scheduler.plans import (
@@ -68,6 +69,15 @@ from dotagent.tools.base import (
     ok,
 )
 from dotagent.tools.context import ToolContext, read_outside
+from dotagent.tools.schedule_wake import (
+    WakeKind,
+    delete_wait,
+    is_wait_id,
+    make_wait,
+    render_wait,
+    wait_action,
+    waits,
+)
 from dotagent.tools.shell import ShellArgs, classify_shell, refuse_long_line
 
 _TIMEOUT_S: float = 30.0
@@ -161,11 +171,20 @@ class CreateArgs(ToolArgs):
         description=_WATCH_WORDS,
     )
     precheck: CheckName | None = Field(default=None, description=_CHECK_WORDS)
+    # A wait (item 4491) instead of a time: tools/schedule_wake.py.
+    on: WakeKind | None = Field(default=None, description="Not cron or at: run once, here, when this arrives.")
+    words: str | None = Field(
+        default=None,
+        max_length=WORDS_CHARS,
+        description="With on: what to wait for. Calendar: words in the event; 15 min before it.",
+    )
+    account: str | None = Field(default=None, description="With on: which address, if several.")
 
     @model_validator(mode="after")
     def _goal_or_command(self) -> Self:
         if (self.goal is None) == (self.command is None):
             raise ValueError("give goal for a model's run or command for a command, one of the two")
+        self._check_wait()
         if self.watch and (self.command is not None or self.cron is None):
             raise ValueError("watch goes with a goal and cron")
         if self.precheck is not None:
@@ -180,6 +199,21 @@ class CreateArgs(ToolArgs):
         if self.command is not None and self.mode == "research":
             raise ValueError("a command schedule runs as a task: leave mode out")
         return self
+
+    def _check_wait(self) -> None:
+        """A wait takes words and no time or command; without ``on``, neither ``words`` nor ``account``."""
+        if self.on is None:
+            if self.words is not None or self.account is not None:
+                raise ValueError("words and account go with on")
+            return
+        timed: list[str] = [name for name in ("command", "cron", "at", "precheck") if getattr(self, name) is not None]
+        timed += ["watch"] if self.watch else []
+        if timed or self.cwd is not None or self.timeout_s is not None:
+            raise ValueError(f"on waits for an event: leave {', '.join(timed) or 'cwd and timeout_s'} out")
+        if self.words is None or not self.words.strip():
+            raise ValueError("give words: what to wait for")
+        if self.on == "github" and self.account is not None:
+            raise ValueError("GitHub tells of the user's own notifications: leave account out")
 
 
 def schedule_mode(asked: Literal["task", "research"] | None, chat: ChatMode | RunMode) -> Literal["task", "research"]:
@@ -293,6 +327,8 @@ def goal_create_action(args: CreateArgs, when: str) -> ActionInfo:
 
 
 async def _classify_create(args: CreateArgs, ctx: ToolContext) -> ActionInfo:
+    if args.on is not None:
+        return wait_action(args.name, goal_of(args), args.on, (args.words or "").strip())
     when: str = describe_timing(tool_timing(args.cron, args.at, ctx), ctx.runtime.schedule_zone)
     if args.precheck is not None:
         # The API refuses a check that is not there when the schedule is saved (plans.py): the owner is asked
@@ -404,6 +440,19 @@ async def _run_create(args: CreateArgs, ctx: ToolContext) -> ToolResult:
     # releases and deletions wait for the owner's tap.
     spoken: bool = bool(await store.events_of_kind(ctx.run_id, SPOKEN_EVENT, 1))
     made_by_run: RunMade = RunMade(owner_words=ctx.gate.lasting(), spoken=spoken)
+    if args.on is not None:
+        return await make_wait(
+            ctx,
+            owner.thread_id,
+            chat_options(owner, choices, made_by_run),
+            schedule_mode(args.mode, owner.mode if choices is None else choices.mode),
+            name=args.name,
+            goal=goal_of(args),
+            on=args.on,
+            words=args.words or "",
+            account=args.account,
+            from_outside=await read_outside(ctx),
+        )
     request: ScheduleRequest = create_request(
         args, owner, choices, command, made_by_run, from_outside=await read_outside(ctx)
     )
@@ -419,10 +468,9 @@ def _create_tool() -> RegisteredTool:
     return make_live_tool(
         name="schedule_create",
         description=(
-            "Run a goal later, once or repeatedly, unattended, when they ask for something at a time or "
-            "rhythm, in the Mac's local time. A script that does the "
-            "whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates. Runs "
-            "start only while Dot's daemon runs: say so when you create one."
+            "Run a goal later, unattended: at a time or rhythm they ask for (the Mac's local time), or with on once "
+            "what you wait for arrives. A script doing the whole job takes command, not goal: no model. Look in "
+            "schedule_list first: no duplicates. Runs start only while Dot's daemon runs: say so when you create one."
         ),
         args_model=CreateArgs,
         modes=ACTING_MODES,
@@ -446,13 +494,16 @@ def _list_tool() -> RegisteredTool:
     async def run(args: ListArgs, ctx: ToolContext) -> ToolResult:
         zone: ZoneInfo = ctx.runtime.schedule_zone
         records: list[ScheduleRecord] = sorted(await ctx.runtime.store.list_schedules(), key=schedule_order)
-        if not records:
+        waiting = await waits(ctx)
+        if not records and not waiting:
             return ok(f"No schedules. {DAEMON_NOTE}")
         lines: list[str] = [render_schedule_header(len(records), zone)]
         lines.extend([render_schedule_entry(record, await schedule_zone(record.options, zone)) for record in records])
+        lines.extend(render_wait(record, wake, zone, ctx.thread_id) for record, wake in waiting)
         # A schedule a run made after it read outside content may hold those words in its name and goal: the list
         # that shows them marks the reader as a page would (item 978, the security audit of 2026-11-05).
         outside: list[str] = [record.id for record in records if record.options.from_outside]
+        outside += [record.id for record, wake in waiting if wake.from_outside]
         if not outside:
             return ok("\n".join(lines))
         lines.append(
@@ -462,7 +513,7 @@ def _list_tool() -> RegisteredTool:
 
     return make_tool(
         name="schedule_list",
-        description="List the schedules: what runs when, what is next and how the last run went.",
+        description="List schedules and waits: what runs when or on what, what is next and how runs went.",
         args_model=ListArgs,
         modes=ALL_MODES,
         parallel_safe=True,
@@ -478,10 +529,15 @@ class DeleteArgs(ToolArgs):
 
 def _delete_tool() -> RegisteredTool:
     async def classify(args: DeleteArgs, ctx: ToolContext) -> ActionInfo:
+        if is_wait_id(args.schedule_id):
+            wait = await get_watcher(ctx.runtime.store, args.schedule_id)
+            return _action("schedule_delete", f'Stop waiting "{wait.name}" ({wait.id})', "low")
         record: ScheduleRecord = await ctx.runtime.store.get_schedule(args.schedule_id)
         return _action("schedule_delete", f'Delete schedule "{record.name}" ({record.id})', "low")
 
     async def run(args: DeleteArgs, ctx: ToolContext) -> ToolResult:
+        if is_wait_id(args.schedule_id):
+            return await delete_wait(ctx, args.schedule_id, ctx.thread_id)
         record: ScheduleRecord = await remove_schedule(ctx.runtime.store, args.schedule_id)
         await tell_schedules_changed(ctx.runtime.bus)
         own_zone: ZoneInfo = await schedule_zone(record.options, ctx.runtime.schedule_zone)
@@ -489,9 +545,7 @@ def _delete_tool() -> RegisteredTool:
 
     return make_live_tool(
         name="schedule_delete",
-        description=(
-            "Delete a schedule by its schedule_id, the id schedule_list shows, because it is no longer wanted."
-        ),
+        description="Delete a schedule or wait by its schedule_id, as schedule_list shows it, once unwanted.",
         args_model=DeleteArgs,
         modes=ACTING_MODES,
         parallel_safe=False,
@@ -531,6 +585,8 @@ class ChangeArgs(ToolArgs):
 
     @model_validator(mode="after")
     def _something_changes(self) -> Self:
+        if is_wait_id(self.schedule_id):
+            raise ValueError("a wait is not changed: schedule_delete ends it and schedule_create sets it anew")
         given: set[str] = {
             name for name in ("enabled", "skip_until", "cron", "at") if getattr(self, name) is not None
         } | (_FIRST_FIELDS & self.model_fields_set)

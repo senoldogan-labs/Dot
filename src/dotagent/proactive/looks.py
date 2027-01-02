@@ -8,6 +8,7 @@ which every reader fences."""
 
 import asyncio
 import datetime as dt
+import math
 from collections.abc import Mapping, Sequence
 from email.utils import parseaddr
 from zoneinfo import ZoneInfo
@@ -135,11 +136,18 @@ def _mail_item(message: MailSummary, account: Account, now: float) -> Item:
 async def look_mail(accounts: Accounts, watcher: WatcherRecord, now: float) -> Gathered:
     """The new unread mail of the watcher's account. The first look reads the newest few and takes them as handled; a
     later one asks from a little before the last look began and leaves out what was handled, what is read and what
-    came more than a day ago."""
+    came more than a day ago. A watcher a run set (item 4491) waits for a mail to come after it was set: one the owner
+    has read counts, and it asks from its last look however long ago that was, so that a chat that was busy, or a Mac
+    that slept, does not lose what it waits for (as far as one look reads)."""
     account: Account = await accounts.account_of(watcher.account)
     state = watcher.state
     first: bool = not state.primed or state.since is None
-    floor: float | None = None if first else max((state.since or now) - SLACK_S, now - MAX_AGE_S)
+    waited: bool = watcher.wake is not None
+    floor: float | None = None
+    if not first:
+        # A wait's floor is when it was set, to the second, which is how a provider may say when a mail came.
+        oldest: float = math.floor(watcher.created_at) if waited else now - MAX_AGE_S
+        floor = max((state.since or now) - SLACK_S, oldest)
     found: MailList = await _inbox(_api(accounts, account), floor, FIRST_MAIL_LIMIT if first else MAIL_LIMIT)
     seen: set[str] = set(state.seen)
     fresh: list[MailSummary] = [
@@ -147,7 +155,7 @@ async def look_mail(accounts: Accounts, watcher: WatcherRecord, now: float) -> G
         for message in found.messages
         if message.id not in seen and (floor is None or _arrival(message, now) >= floor)
     ]
-    unread: list[MailSummary] = [message for message in fresh if message.unread]
+    unread: list[MailSummary] = [message for message in fresh if waited or message.unread]
     return Gathered(
         items=tuple(sorted((_mail_item(message, account, now) for message in unread), key=lambda item: item.order)),
         listed=tuple(message.id for message in found.messages),
@@ -188,11 +196,13 @@ async def look_calendar(accounts: Accounts, watcher: WatcherRecord, now: float, 
     """The events of the watcher's calendar that start within its lead (``minutes`` before) and were not told: timed
     ones only (an all-day event has no hour to tell before), none cancelled or declined, and those with the owner's
     words in their title, place or notes when they gave any. An event comes in again when its time moves. The next
-    look is when the next event comes inside its lead, at most five minutes on."""
+    look is when the next event comes inside its lead, at most five minutes on. A watcher a run set (item 4491) also
+    takes an event that has begun since it was set, up to a day back: its chat was busy, or the Mac asleep."""
     account: Account = await accounts.account_of(watcher.account)
     api: AccountApi = _api(accounts, account)
     lead_s: float = watcher.minutes * 60.0
-    start: dt.datetime = dt.datetime.fromtimestamp(now, tz=dt.UTC)
+    since: float = now if watcher.wake is None else max(math.floor(watcher.created_at), now - MAX_AGE_S)
+    start: dt.datetime = dt.datetime.fromtimestamp(since, tz=dt.UTC)
     end: dt.datetime = dt.datetime.fromtimestamp(now + lead_s + CALENDAR_LOOK_S, tz=dt.UTC)
     found: EventList = (
         await google.google_events(api, start, end, "", MOST_EVENTS)
@@ -209,7 +219,7 @@ async def look_calendar(accounts: Accounts, watcher: WatcherRecord, now: float, 
             continue
         starts: float = event.start.timestamp()
         key: str = f"{event.id}@{event.start.isoformat()}"
-        if starts <= now or key in seen:
+        if starts <= since or key in seen:
             continue
         if starts - now <= lead_s:
             inside.append(_event_item(event, event.start, account, zone, key))
@@ -294,6 +304,8 @@ async def look_github(accounts: Accounts, watcher: WatcherRecord, now: float) ->
         listed.append(key)
         if key in seen:
             continue
+        if watcher.wake is not None and notification.updated_at.timestamp() < math.floor(watcher.created_at):
+            continue  # what was there when a run set its wait (item 4491)
         if watcher.words == "" and not _wanted_by_default(notification):
             left_out += 1
             continue

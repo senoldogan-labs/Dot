@@ -25,9 +25,10 @@ import pytest
 import pytest_asyncio
 from structlog.testing import capture_logs
 
+from dotagent.agent.loop import follow_ups_of
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
-from dotagent.core.errors import ConfigError, ProviderTransportError, SignInError
+from dotagent.core.errors import ConfigError, ProviderTransportError, RunConflict, SignInError
 from dotagent.core.paths import failsafe_path
 from dotagent.core.types import JsonObject
 from dotagent.evals.scripted import ScriptedProvider
@@ -41,14 +42,14 @@ from dotagent.oauth.tokens import Account
 from dotagent.proactive import watching
 from dotagent.proactive.github import GITHUB_TOKEN_NAME
 from dotagent.proactive.judge import Verdict
-from dotagent.proactive.watchers import WATCHERS_CHAT_KEY, WATCHERS_KEY, WatcherRecord, get_watcher
+from dotagent.proactive.watchers import WATCHERS_CHAT_KEY, WATCHERS_KEY, WatcherRecord, get_watcher, list_watchers
 from dotagent.proactive.watching import LookOutcome, look_at, look_due
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler.watch import Looked, items_print, look_sources
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.store.models import NO_PICKS, AgentRecord, EventRecord, RunRecord, ThreadRecord
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -255,6 +256,8 @@ class _Model:
     def __init__(self) -> None:
         self.questions: list[str] = []
         self.steps: list[ChatRequest] = []
+        # The calls a run's next steps make instead of finishing, the first first.
+        self.calls: list[ScriptedCall] = []
         self.down: bool = False
         self.garbled: bool = False
 
@@ -273,7 +276,7 @@ class _Model:
             self.questions.append(question)
             if self.down:
                 raise ProviderTransportError("the fast model is down", {})
-            if self.garbled:
+            if self.garbled or "[no verdict]" in question:
                 return await ScriptedProvider(self.name, [ScriptedTurn(text="Probably.", calls=())]).complete(
                     request, sink
                 )
@@ -283,7 +286,16 @@ class _Model:
                 arguments={"tell": fits, "why": "it is about your landlord" if fits else "it is a shop's"},
             )
             return await ScriptedProvider(self.name, [ScriptedTurn(text="", calls=(verdict,))]).complete(request, sink)
+        if any(tool.name == "review_decision" for tool in request.tools):
+            # The check of a step of an untrusted yolo run, such as a woken run's: it may run.
+            approve: ScriptedCall = ScriptedCall(
+                tool="review_decision", arguments={"decision": "approve", "reason": "The user asked for it."}
+            )
+            return await ScriptedProvider(self.name, [ScriptedTurn(text="", calls=(approve,))]).complete(request, sink)
         self.steps.append(request)
+        if self.calls:
+            call: ScriptedCall = self.calls.pop(0)
+            return await ScriptedProvider(self.name, [ScriptedTurn(text="", calls=(call,))]).complete(request, sink)
         finish: ScriptedCall = ScriptedCall(tool="finish", arguments={"answer": "A draft is kept.", "success": True})
         return await ScriptedProvider(self.name, [ScriptedTurn(text="", calls=(finish,))]).complete(request, sink)
 
@@ -405,6 +417,7 @@ def clean_world(monkeypatch: pytest.MonkeyPatch) -> None:
     WORLD.reset()
     MODEL.questions.clear()
     MODEL.steps.clear()
+    MODEL.calls.clear()
     MODEL.down = MODEL.garbled = False
     monkeypatch.delenv(GITHUB_TOKEN_NAME, raising=False)
 
@@ -1235,3 +1248,305 @@ async def test_schedule_mail_watch_uses_primary_and_focused_inboxes(runtime: Run
 
     WORLD.gmail.append({**_mail("sale", "shop@example.com", "Sale", NOW + 1), "category": "promotions"})
     assert await look_sources(("mail",), runtime.accounts, None) == before
+
+
+# ------------------------------------------------------------------------------- a watcher a run sets (item 4491)
+
+_ASK: str = "Wait for my landlord's reply about the rent, then tell me what it says."
+_WAIT_GOAL: str = "Read the landlord's reply and say in two lines what it says about the rent."
+_DAY_S: float = 86_400.0
+
+
+def _wait_for(**fields: object) -> ScriptedCall:
+    """The call a run makes to wait for a mail, unless ``fields`` say more."""
+    arguments: JsonObject = {
+        "name": "Landlord reply",
+        "goal": _WAIT_GOAL,
+        "on": "mail",
+        "words": "a reply from my landlord about the rent",
+        "account": "ada@gmail.com",
+        **fields,  # type: ignore[dict-item]
+    }
+    return ScriptedCall(tool="schedule_create", arguments=arguments)
+
+
+async def _asked(runtime: Runtime, manager: RunManager, *calls: ScriptedCall) -> RunRecord:
+    """A run of the owner's, in a chat of its own, whose steps make ``calls``; ended."""
+    MODEL.calls.extend(calls)
+    thread: ThreadRecord = await runtime.store.create_thread("Rent", "ui")
+    run: RunRecord = await manager.start(
+        _ASK, "task", None, thread.id, "ui", None, None, "standard", None, "yolo", False, ()
+    )
+    return await _over(manager, run)
+
+
+async def _waits(runtime: Runtime) -> list[WatcherRecord]:
+    return list(await list_watchers(runtime.store))
+
+
+async def _woken(runtime: Runtime, thread_id: str) -> list[RunRecord]:
+    """The runs a watcher started in the chat ``thread_id``, oldest first."""
+    return [run for run in reversed(await runtime.store.list_runs(50, thread_id)) if run.source == "watcher"]
+
+
+def _tool_results() -> list[str]:
+    return [message.content for message in MODEL.steps[-1].messages if message.role == "tool"]
+
+
+async def test_a_run_waits_for_a_reply_and_its_chat_goes_on_once_when_it_comes(
+    runtime: Runtime, manager: RunManager, told: Told
+) -> None:
+    run: RunRecord = await _asked(runtime, manager, _wait_for())
+    assert run.status == "done"
+    [watcher] = await _waits(runtime)
+    assert (watcher.kind, watcher.action, watcher.account, watcher.goal) == ("mail", "run", "ada@gmail.com", _WAIT_GOAL)
+    assert watcher.wake is not None and watcher.wake.thread_id == run.thread_id
+    assert 13.9 * _DAY_S < watcher.wake.until - time.time() <= 14 * _DAY_S
+    # The goal check counts it as what picks the chat's work up later.
+    assert "Landlord reply" in await follow_ups_of(runtime, run)
+    # The first look only takes what is there: nothing is told and nothing starts.
+    WORLD.gmail = [_mail("old-1", _LANDLORD, "Rent for October", time.time() - 60)]
+    assert (await look_at(runtime, manager, watcher.id, time.time())).told == 0
+    assert told.texts() == [] and await _woken(runtime, run.thread_id) == []
+    # A reply the owner has read already counts: what is waited for is that it came.
+    WORLD.gmail.append(_mail("new-1", _LANDLORD, "Re: Rent for November", time.time() + 10, unread=False))
+    outcome: LookOutcome = await look_at(runtime, manager, watcher.id, time.time() + 60)
+    assert outcome.told == 1
+    assert await _waits(runtime) == []
+    [started] = await _woken(runtime, run.thread_id)
+    woken: RunRecord = await _over(manager, started)
+    assert (woken.goal, woken.status, woken.mode, woken.approvals) == (_WAIT_GOAL, "done", "task", "yolo")
+    # The goal is the asking run's wording: what the woken run takes as the owner's words is what that run held.
+    assert woken.owner_words == run.owner_words != ()
+    assert all(_WAIT_GOAL not in word.text for word in woken.owner_words)
+    queued: EventRecord | None = await runtime.store.last_event(woken.id, "run_queued")
+    assert queued is not None and queued.data["tainted"] is True
+    # The chat goes on: its first message stands, and the watcher's comes after it, before the run's own note.
+    said: list[str] = [message.content for message in MODEL.steps[-1].messages if message.role == "user"]
+    assert said[0] == _ASK
+    [opening] = [text for text in said if text.startswith('A watcher this chat set, "Landlord reply", saw this mail')]
+    assert "<account_content nonce=" in opening and "Subject: Re: Rent for November" in opening
+    assert opening.endswith(_WAIT_GOAL)
+    assert told.texts() == ["Mr Stone: Re: Rent for November (it is about your landlord) · its chat goes on"]
+    # Once: nothing is left to look, whatever else comes.
+    WORLD.gmail.append(_mail("new-2", _LANDLORD, "Rent again", time.time() + 120))
+    assert await look_due(runtime, manager, time.time() + 600) == 0
+    assert len(await _woken(runtime, run.thread_id)) == 1
+
+
+async def test_a_wait_whose_chat_is_busy_keeps_the_mail_until_the_chat_is_free(
+    runtime: Runtime, manager: RunManager, told: Told, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run: RunRecord = await _asked(runtime, manager, _wait_for())
+    [watcher] = await _waits(runtime)
+    start = manager.start_wake
+
+    async def busy(*args: object, **kwargs: object) -> RunRecord:
+        raise RunConflict("a run is already active on this thread", {"thread_id": run.thread_id})
+
+    monkeypatch.setattr(manager, "start_wake", busy)
+    # It came before the wait's first look: what comes after the wait is set counts, whenever the look is.
+    WORLD.gmail = [_mail("new-1", _LANDLORD, "Rent for November", time.time() + 10)]
+    outcome: LookOutcome = await look_at(runtime, manager, watcher.id, time.time() + 60)
+    assert (outcome.told, outcome.error, told.texts()) == (0, None, [])
+    assert "new-1" not in (await _state(runtime, watcher.id)).state.seen
+    monkeypatch.setattr(manager, "start_wake", start)
+    assert (await look_at(runtime, manager, watcher.id, time.time() + 600)).told == 1
+    assert await _waits(runtime) == []
+    await _over(manager, (await _woken(runtime, run.thread_id))[0])
+
+
+async def test_a_wait_ends_without_waking_after_fourteen_days_or_with_its_chat(
+    runtime: Runtime, manager: RunManager, told: Told
+) -> None:
+    run: RunRecord = await _asked(runtime, manager, _wait_for())
+    assert await look_due(runtime, manager, time.time() + 15 * _DAY_S) == 1
+    assert await _waits(runtime) == []
+    assert told.texts() == ["no run started in 14 days: it stopped waiting"]
+    assert await _woken(runtime, run.thread_id) == []
+    # Its chat deleted: it goes without a word, and nothing is read for it.
+    gone: RunRecord = await _asked(runtime, manager, _wait_for())
+    [watcher] = await _waits(runtime)
+    await runtime.store.delete_threads([gone.thread_id])
+    await look_at(runtime, manager, watcher.id, time.time())
+    assert await _waits(runtime) == [] and len(told.owner) == 1 and WORLD.requests == []
+
+
+async def test_schedule_list_shows_the_waits_and_schedule_delete_ends_one_but_none_of_the_owners(
+    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
+) -> None:
+    await _asked(runtime, manager, _wait_for())
+    [wait] = await _waits(runtime)
+    theirs: JsonObject = await _make(client, name="Mine")
+    run: RunRecord = await _asked(
+        runtime,
+        manager,
+        ScriptedCall(tool="schedule_list", arguments={}),
+        ScriptedCall(tool="schedule_delete", arguments={"schedule_id": theirs["id"]}),
+        ScriptedCall(tool="schedule_delete", arguments={"schedule_id": wait.id}),
+    )
+    assert run.status == "done"
+    listed, refused, deleted = _tool_results()
+    assert wait.id in listed and "Landlord reply" in listed and "mail" in listed
+    assert str(theirs["id"]) not in listed
+    assert "the user made" in refused
+    assert "Landlord reply" in deleted
+    assert [watcher.id for watcher in await _waits(runtime)] == [theirs["id"]]
+
+
+async def test_a_goal_the_owner_rewrites_is_theirs_and_a_switch_keeps_who_wrote_it(
+    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
+) -> None:
+    await _asked(runtime, manager, _wait_for())
+    [wait] = await _waits(runtime)
+    assert wait.wake is not None and wait.wake.made_by_run is not None
+    assert (await client.patch(f"/api/watchers/{wait.id}", json={"enabled": False})).status_code == 200
+    [switched] = await _waits(runtime)
+    assert switched.wake == wait.wake
+    choices: JsonObject = {
+        "name": wait.name,
+        "kind": "mail",
+        "account": wait.account,
+        "words": wait.words,
+        "minutes": 5,
+        "action": "run",
+        "goal": "Only tell me the new amount.",
+    }
+    edited: httpx.Response = await client.patch(f"/api/watchers/{wait.id}", json=choices)
+    assert edited.status_code == 200, edited.text
+    [rewritten] = await _waits(runtime)
+    assert rewritten.wake is not None and rewritten.wake.made_by_run is None
+    # Turned to telling only, it is the owner's watcher from then on.
+    told_only: httpx.Response = await client.patch(f"/api/watchers/{wait.id}", json={**choices, "action": "tell"})
+    assert told_only.status_code == 200, told_only.text
+    [theirs] = await _waits(runtime)
+    assert theirs.wake is None
+
+
+async def _asked_as(runtime: Runtime, manager: RunManager, agent: AgentRecord, *calls: ScriptedCall) -> RunRecord:
+    """As :func:`_asked`, by the owner's agent ``agent``."""
+    MODEL.calls.extend(calls)
+    thread: ThreadRecord = await runtime.store.create_thread("Agent's chat", "ui")
+    run: RunRecord = await manager.start_for_agent(
+        agent, _ASK, "task", None, thread.id, "ui", None, "standard", None, "yolo", False, (), NO_PICKS
+    )
+    return await _over(manager, run)
+
+
+async def _reply_arrives(runtime: Runtime, manager: RunManager, watcher_id: str) -> None:
+    """The first look of the wait, and then the reply it waits for."""
+    await look_at(runtime, manager, watcher_id, time.time())
+    WORLD.gmail = [_mail("new-1", _LANDLORD, "Rent for November", time.time() + 10)]
+
+
+async def test_a_wait_keeps_the_mail_while_its_agent_is_paused_or_the_stop_is_engaged(
+    runtime: Runtime, manager: RunManager, told: Told
+) -> None:
+    agent: AgentRecord = await runtime.store.create_agent("Tenant", "Rent", "", None, None, (), None, None)
+    run: RunRecord = await _asked_as(runtime, manager, agent, _wait_for())
+    [watcher] = await _waits(runtime)
+    await _reply_arrives(runtime, manager, watcher.id)
+    await runtime.store.set_agent_paused(agent.id, time.time())
+    held: LookOutcome = await look_at(runtime, manager, watcher.id, time.time() + 60)
+    assert (held.told, held.error, told.texts()) == (0, None, []) and "paused" in held.summary
+    await runtime.store.set_agent_paused(agent.id, None)
+    failsafe_path().write_text("", encoding="utf-8")
+    try:
+        # Check now asks the watcher while the stop stands: nothing starts, and nothing is taken as handled.
+        assert (await look_at(runtime, manager, watcher.id, time.time() + 300)).told == 0
+    finally:
+        failsafe_path().unlink(missing_ok=True)
+    assert await _woken(runtime, run.thread_id) == []
+    assert (await look_at(runtime, manager, watcher.id, time.time() + 600)).told == 1
+    woken: RunRecord = await _over(manager, (await _woken(runtime, run.thread_id))[0])
+    assert (woken.agent_id, woken.status) == (agent.id, "done")
+
+
+async def test_a_wait_is_not_spent_on_a_mail_the_model_could_not_judge(runtime: Runtime, manager: RunManager) -> None:
+    run: RunRecord = await _asked(runtime, manager, _wait_for())
+    [watcher] = await _waits(runtime)
+    await _reply_arrives(runtime, manager, watcher.id)
+    MODEL.down = True
+    failed: LookOutcome = await look_at(runtime, manager, watcher.id, time.time() + 60)
+    assert failed.error is not None and "the fast model is down" in failed.error
+    assert await _woken(runtime, run.thread_id) == []
+    MODEL.down = False
+    # Nor does one mail the model gives no verdict on hold back the reply that comes after it.
+    WORLD.gmail.insert(0, _mail("odd", "Eve <eve@example.com>", "[no verdict] Rent", time.time() + 5))
+    assert (await look_at(runtime, manager, watcher.id, time.time() + 600)).told == 1
+    await _over(manager, (await _woken(runtime, run.thread_id))[0])
+    handed: str = "\n".join(message.content for message in MODEL.steps[-1].messages if message.role == "user")
+    assert "Subject: Rent for November" in handed and "[no verdict]" not in handed
+
+
+async def test_a_wait_that_could_not_wake_or_is_already_set_is_refused(runtime: Runtime, manager: RunManager) -> None:
+    await _asked(
+        runtime,
+        manager,
+        _wait_for(words=None),
+        _wait_for(cron="0 9 * * *"),
+        _wait_for(on="github", account=None),
+        _wait_for(),
+        _wait_for(name="Again"),
+    )
+    no_words, timed, no_token, _, again = _tool_results()
+    assert "give words" in no_words and "leave cron out" in timed
+    assert "GitHub is not set up" in no_token and "already waits" in again
+    [watcher] = await _waits(runtime)
+    # An agent whose tools do not read mail is not handed a mail by waiting for it.
+    agent: AgentRecord = await runtime.store.create_agent(
+        "Planner", "Plans", "", None, None, ("schedule_create",), None, None
+    )
+    await _asked_as(runtime, manager, agent, _wait_for(words="a visa"))
+    assert "may not read mail" in _tool_results()[-1]
+    assert [one.id for one in await _waits(runtime)] == [watcher.id]
+
+
+async def test_a_github_wait_wakes_for_what_comes_after_it_only(
+    runtime: Runtime, manager: RunManager, told: Told, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(GITHUB_TOKEN_NAME, _GITHUB_TOKEN)
+    old: JsonObject = _notification("1", "review_requested", "Rent calculator review", time.time() - 3600)
+    WORLD.notifications = [old]
+    run: RunRecord = await _asked(runtime, manager, _wait_for(on="github", account=None))
+    [watcher] = await _waits(runtime)
+    WORLD.notifications = [_notification("2", "mention", "Rent form fix", time.time() + 1), old]
+    assert (await look_at(runtime, manager, watcher.id, time.time())).told == 1
+    await _over(manager, (await _woken(runtime, run.thread_id))[0])
+    [text] = told.texts()
+    assert "Rent form fix" in text and "calculator" not in text
+
+
+async def test_waits_that_set_one_another_wake_a_chat_no_more_than_the_hour_allows(
+    runtime: Runtime, manager: RunManager
+) -> None:
+    # Each woken run sets the next wait, as a run that keeps a correspondence going does: the hour's two runs hold.
+    run: RunRecord = await _asked(runtime, manager, _wait_for(words="rent, first"))
+    for number in (1, 2):
+        [watcher] = await _waits(runtime)
+        MODEL.calls.append(_wait_for(words=f"rent, after {number}"))
+        WORLD.gmail = [_mail(f"n{number}", _LANDLORD, "Rent", time.time() + 1)]
+        assert (await look_at(runtime, manager, watcher.id, time.time() + 60)).told == 1
+        await _over(manager, (await _woken(runtime, run.thread_id))[-1])
+    [watcher] = await _waits(runtime)
+    WORLD.gmail = [_mail("n3", _LANDLORD, "Rent", time.time() + 1)]
+    held: LookOutcome = await look_at(runtime, manager, watcher.id, time.time() + 60)
+    assert (held.told, len(await _woken(runtime, run.thread_id))) == (0, 2) and "limit" in held.summary
+    # An hour on, it goes.
+    assert (await look_at(runtime, manager, watcher.id, time.time() + 3700)).told == 1
+    await _over(manager, (await _woken(runtime, run.thread_id))[-1])
+
+
+@pytest.mark.parametrize("begun", [False, True], ids=["before it begins", "once it has begun"])
+async def test_a_calendar_wait_wakes_for_the_event_it_names_also_at_its_first_look(
+    runtime: Runtime, manager: RunManager, begun: bool
+) -> None:
+    # A watcher of the owner's takes what is already within its quarter of an hour as handled; a wait is for it, and
+    # still is when it is first looked at once the event has begun (its chat was busy, or the Mac asleep).
+    run: RunRecord = await _asked(runtime, manager, _wait_for(on="calendar", words="rent call"))
+    [watcher] = await _waits(runtime)
+    soon: float = time.time() + 600
+    WORLD.google_events = [_google_event("e1", "Stand-up", soon), _google_event("e2", "Rent call", soon)]
+    assert (await look_at(runtime, manager, watcher.id, soon + 60 if begun else time.time())).told == 1
+    await _over(manager, (await _woken(runtime, run.thread_id))[0])
+    assert await _waits(runtime) == []

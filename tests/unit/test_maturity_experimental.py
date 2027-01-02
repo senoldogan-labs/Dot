@@ -31,6 +31,7 @@ EXPERIMENTAL: dict[str, str] = {
     "Making pictures (`generate_image`, item 1969)": "docs/image-generation.md",
     "Command schedules (item 2323)": "docs/memory-and-schedules.md",
     "Schedule pre-check scripts (item 1855)": "docs/memory-and-schedules.md",
+    "Waits a run sets on an event (`schedule_create`, item 4491)": "docs/proactive.md",
     "Cua background driver (items 2007 and 2489)": "docs/browser-and-computer-use.md",
     "Safari read and act (item 1959)": "docs/browser-and-computer-use.md",
     "Custom providers (`[providers.*]`, item 1949)": "docs/models.md",

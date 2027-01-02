@@ -153,9 +153,12 @@ async def _give_brief(runtime: Runtime, now: float) -> bool:
 
 
 async def _wanted_watchers(store: Store, account: Account, language: Language) -> tuple[WatcherRequest, ...]:
-    """The watchers ``account`` is still to be given: its two, but for a kind the owner made one of for it already."""
+    """The watchers ``account`` is still to be given: its two, but for a kind the owner made one of for it already (a
+    wait a run set is not theirs, item 4491)."""
     theirs: tuple[WatcherRecord, ...] = await list_watchers(store)
-    has: frozenset[str] = frozenset(item.kind for item in theirs if item.account == account.address)
+    has: frozenset[str] = frozenset(
+        item.kind for item in theirs if item.wake is None and item.account == account.address
+    )
     return watcher_requests(account, has, language)
 
 

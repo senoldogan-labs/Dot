@@ -1,5 +1,53 @@
 {
   "$defs": {
+    "OwnerWord": {
+      "additionalProperties": false,
+      "description": "A piece of what the owner told a run, which a reviewer takes as authority (items 2610, 2611): ``typed``, text\nthe owner wrote (a message, a steer, a note, the words of an answer); ``pick``, the label of an option of a question\nDot wrote, which the owner tapped (Dot's wording: the reviewers are told so, and no code check reads it); and\n``secret``, a short code the owner wrote on a secret card (item 1073), which the reviewers and a secret field read\nas typed text but which is never recorded nor copied into a schedule.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "typed",
+            "pick",
+            "secret"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "title": "OwnerWord",
+      "type": "object"
+    },
+    "RunMade": {
+      "additionalProperties": false,
+      "description": "A schedule a run made (item 2611): ``owner_words`` are the owner's words that run held when it made it (what they\ntyped and the options of Dot's they picked, never a secret note), which its firings take as their own words, since\nits goal is Dot's wording.",
+      "properties": {
+        "owner_words": {
+          "items": {
+            "$ref": "#/$defs/OwnerWord"
+          },
+          "title": "Owner Words",
+          "type": "array"
+        },
+        "spoken": {
+          "default": false,
+          "title": "Spoken",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "owner_words"
+      ],
+      "title": "RunMade",
+      "type": "object"
+    },
     "WatcherAction": {
       "enum": [
         "tell",
@@ -18,7 +66,7 @@
     },
     "WatcherRecord": {
       "additionalProperties": false,
-      "description": "A watcher. ``account`` is the address of the Google or Microsoft account it looks in (mail and calendar; empty\nfor GitHub, whose token Dot keeps with the connector). ``words`` are what the owner wants to hear of, in their own;\n``minutes`` how often a mail or GitHub watcher looks, and how long before an event a calendar watcher tells.\n``goal`` is what its run does for the owner when ``action`` is ``run`` (empty for ``tell``). ``check`` is the file\nname of the check a ``check`` watcher runs (item 1855), empty for the other kinds.",
+      "description": "A watcher. ``account`` is the address of the Google or Microsoft account it looks in (mail and calendar; empty\nfor GitHub, whose token Dot keeps with the connector). ``words`` are what the owner wants to hear of, in their own;\n``minutes`` how often a mail or GitHub watcher looks, and how long before an event a calendar watcher tells.\n``goal`` is what its run does for the owner when ``action`` is ``run`` (empty for ``tell``). ``check`` is the file\nname of the check a ``check`` watcher runs (item 1855), empty for the other kinds. ``wake`` is set for one a run\nset, which wakes its chat once (item 4491); ``None`` for the owner's.",
       "properties": {
         "account": {
           "title": "Account",
@@ -61,6 +109,17 @@
         },
         "state": {
           "$ref": "#/$defs/WatcherState"
+        },
+        "wake": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WatcherWake"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "words": {
           "title": "Words",
@@ -193,6 +252,143 @@
         }
       },
       "title": "WatcherState",
+      "type": "object"
+    },
+    "WatcherWake": {
+      "additionalProperties": false,
+      "description": "What a watcher a run set carries (item 4491): it wakes one chat once and is gone. ``thread_id`` is that chat, and\nthe run there starts as the chat's next follow-up would have when the watcher was set (``mode``, ``model``,\n``effort``, ``speed``, ``approvals``, ``goal_mode``, ``agent_id``). The watcher's name, words and goal are that\nrun's wording: ``made_by_run`` holds the owner's words it held, which the woken run takes as theirs (as a schedule a\nrun made does, item 2611), and is ``None`` once the owner writes the goal anew. ``from_outside`` says it had read\ncontent third parties can author, so what lists the watcher marks its reader. ``until`` is when it gives up.",
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Id"
+        },
+        "approvals": {
+          "anyOf": [
+            {
+              "enum": [
+                "supervised",
+                "ask",
+                "auto",
+                "yolo"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approvals"
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "on",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Effort"
+        },
+        "from_outside": {
+          "title": "From Outside",
+          "type": "boolean"
+        },
+        "goal_mode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Goal Mode"
+        },
+        "made_by_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunMade"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode": {
+          "enum": [
+            "task",
+            "research"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "enum": [
+                "standard",
+                "fast"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Speed"
+        },
+        "thread_id": {
+          "title": "Thread Id",
+          "type": "string"
+        },
+        "until": {
+          "title": "Until",
+          "type": "number"
+        }
+      },
+      "required": [
+        "thread_id",
+        "until",
+        "mode",
+        "model",
+        "effort",
+        "speed",
+        "approvals",
+        "goal_mode",
+        "agent_id",
+        "made_by_run",
+        "from_outside"
+      ],
+      "title": "WatcherWake",
       "type": "object"
     }
   },

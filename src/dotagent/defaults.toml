@@ -1109,6 +1109,7 @@ tick_s = 15.0
 # The most tells one watcher makes in an hour; what comes past it that hour is said in one line ("and 7 more").
 tells_per_hour = 20
 # The most runs one watcher starts in an hour (a watcher set to start a run); a tell past it goes out without a run.
+# For the waits a run sets (item 4491), the most runs they start in one chat in an hour; past it, what came waits.
 runs_per_hour = 5
 # The most mails or notifications of one look that are judged against your words; the rest of a flood is left unjudged
 # and not told (the watcher's row says how many).
