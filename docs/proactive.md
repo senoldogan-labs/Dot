@@ -248,7 +248,8 @@ keep the default approvals for a watcher that starts runs unless you want it to 
 notification, an event) does not have to look for it on a clock: `schedule_create` with `on` (`mail`, `github` or
 `calendar`), `words` and a goal makes a watcher that wakes its chat once. `account` is needed only when several accounts
 are signed in. A mail or a notification counts when it came after the wait was set, whenever the first look is; a
-calendar wait wakes 15 minutes before an event that holds every one of `words` in its title, place or notes. The first
+calendar wait wakes 15 minutes before an event that holds every one of `words` in its title, place or notes, and still
+wakes for one that has begun since it was set (up to a day back: the chat was busy, or the Mac asleep). The first
 item that fits starts one run **in the chat that set it**, with that chat's mode, model, approvals and agent, and the
 watcher is gone. A mail you already read counts (a wait is for it to have come), and a look reaches back to the last one
 however long ago that was, as far as one look reads; a GitHub notification you read before the next look is not seen.
@@ -256,8 +257,9 @@ The goal is the setting run's wording, which a page it read may have shaped: the
 run held from you, never the goal, starts untrusted, and asks what it asks of any watcher's run. A woken run may set the
 next wait, so `runs_per_hour` counts for the chat: its waits start that many runs in an hour, and what comes past it
 waits for the hour to free. While the chat is busy, its agent is paused or the emergency stop is engaged, what came is
-not marked handled and the next look tries again; a mail the model cannot judge does not spend the wait (the look fails,
-and the next one asks). After 14 days without a run it says so and is gone; a deleted chat or agent takes its wait
+not marked handled and the next look tries again. A mail the model cannot judge does not spend the wait: one it gives no
+verdict on, filters or declines is asked about again at the next look while those after it are judged all the same, and a
+model that cannot be reached fails the look. After 14 days without a run it says so and is gone; a deleted chat or agent takes its wait
 silently. `schedule_list` shows the waits and `schedule_delete` ends one; no tool touches a watcher you made. On the
 Watchers page a wait is a watcher like the others: switch it off or delete it there, rewrite its goal to make it yours,
 or set it to only tell to keep it for good. It counts among the twenty.

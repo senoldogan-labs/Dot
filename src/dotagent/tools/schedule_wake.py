@@ -39,7 +39,6 @@ WakeKind = Literal["mail", "github", "calendar"]
 _READS: dict[str, str] = {"mail": "mail_read", "calendar": "calendar_events"}
 _ID_PREFIX: str = "wch_"
 _GOAL_CHARS: int = 300
-_SUMMARY_CHARS: int = 600
 
 
 def is_wait_id(given: str) -> bool:
@@ -48,14 +47,14 @@ def is_wait_id(given: str) -> bool:
 
 
 def wait_action(name: str, goal: str, on: WakeKind, words: str) -> ActionInfo:
-    """The step of setting a wait: it starts a run by itself later (``persistence``), and its summary holds the goal,
-    which the review reads."""
-    summary: str = f'Wait for {on} ("{words}") once, then run "{name}": {" ".join(goal.split())}'
+    """The step of setting a wait: it starts a run by itself later (``persistence``), and its summary holds the whole
+    goal, on the card and for the review, as a schedule's does (:func:`dotagent.tools.schedule.create_action`): the run
+    is handed all of it."""
     return ActionInfo(
         tool="schedule_create",
         kind="schedule",
         risk="medium",
-        summary=summary if len(summary) <= _SUMMARY_CHARS else f"{summary[: _SUMMARY_CHARS - 1]}…",
+        summary=f'Wait for {on} ("{words}") once, then run "{name}": {" ".join(goal.split())}',
         target="schedules",
         flags=("persistence",),
     )

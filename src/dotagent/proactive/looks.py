@@ -196,11 +196,13 @@ async def look_calendar(accounts: Accounts, watcher: WatcherRecord, now: float, 
     """The events of the watcher's calendar that start within its lead (``minutes`` before) and were not told: timed
     ones only (an all-day event has no hour to tell before), none cancelled or declined, and those with the owner's
     words in their title, place or notes when they gave any. An event comes in again when its time moves. The next
-    look is when the next event comes inside its lead, at most five minutes on."""
+    look is when the next event comes inside its lead, at most five minutes on. A watcher a run set (item 4491) also
+    takes an event that has begun since it was set, up to a day back: its chat was busy, or the Mac asleep."""
     account: Account = await accounts.account_of(watcher.account)
     api: AccountApi = _api(accounts, account)
     lead_s: float = watcher.minutes * 60.0
-    start: dt.datetime = dt.datetime.fromtimestamp(now, tz=dt.UTC)
+    since: float = now if watcher.wake is None else max(math.floor(watcher.created_at), now - MAX_AGE_S)
+    start: dt.datetime = dt.datetime.fromtimestamp(since, tz=dt.UTC)
     end: dt.datetime = dt.datetime.fromtimestamp(now + lead_s + CALENDAR_LOOK_S, tz=dt.UTC)
     found: EventList = (
         await google.google_events(api, start, end, "", MOST_EVENTS)
@@ -217,7 +219,7 @@ async def look_calendar(accounts: Accounts, watcher: WatcherRecord, now: float, 
             continue
         starts: float = event.start.timestamp()
         key: str = f"{event.id}@{event.start.isoformat()}"
-        if starts <= now or key in seen:
+        if starts <= since or key in seen:
             continue
         if starts - now <= lead_s:
             inside.append(_event_item(event, event.start, account, zone, key))

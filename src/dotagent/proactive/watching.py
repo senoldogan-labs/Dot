@@ -33,6 +33,9 @@ from dotagent.core.errors import (
     MissingSecretError,
     NotFoundError,
     ProviderError,
+    ProviderFilterError,
+    ProviderProtocolError,
+    ProviderRefusedError,
     RestartingError,
     RunConflict,
 )
@@ -77,6 +80,8 @@ JUDGE_TIMEOUT_S: float = 30.0
 RETRY_FLOOR_S: float = 300.0
 _HOUR_S: float = 3600.0
 _NONCE_BYTES: int = 8
+# What a model says of one item rather than of itself: no verdict, its filter's stop, a refusal.
+_OF_ONE_ITEM: tuple[type[ProviderError], ...] = (ProviderProtocolError, ProviderFilterError, ProviderRefusedError)
 _WHAT: dict[str, str] = {
     "mail": "mail",
     "calendar": "event",
@@ -473,6 +478,40 @@ async def _until[T](deadline: float, work: Coroutine[Any, Any, T]) -> T:
     return await asyncio.wait_for(work, deadline - asyncio.get_running_loop().time())
 
 
+async def _wait_on(
+    runtime: Runtime,
+    manager: RunManager,
+    watcher: WatcherRecord,
+    deciding: list[Item],
+    now: float,
+    deadline: float,
+    progress: _Progress,
+) -> tuple[str, list[Item]] | None:
+    """A wait's items (item 4491), oldest first: the first that fits starts the one run in its chat, and this is
+    ``None``. Else why it goes on waiting ("" when none fits) and the items left for the next look. One the model could
+    not judge (only a wait's verdict raises) does not hold back those after it; when none of them wakes the chat the
+    look fails with it, so that the owner hears."""
+    unsaid: list[Item] = []
+    failure: ProviderError | None = None
+    for index, item in enumerate(deciding):
+        try:
+            decision: Chosen | None = await _until(deadline, _decide(runtime, watcher, item))
+        except _OF_ONE_ITEM as error:
+            unsaid.append(item)
+            failure = error
+            continue
+        if decision is None:
+            await _keep(runtime, watcher, [item.key])
+            progress.not_theirs += 1
+            continue
+        waits: str | None = await _wake(runtime, manager, watcher.id, decision, now)
+        # One wait, one run: the watcher is gone once it started, and the items after it are nobody's.
+        return None if waits is None else (waits, [*unsaid, *deciding[index:]])
+    if failure is not None:
+        raise failure
+    return "", []
+
+
 async def _look(
     runtime: Runtime, manager: RunManager, watcher: WatcherRecord, now: float, progress: _Progress
 ) -> LookOutcome:
@@ -515,25 +554,26 @@ async def _look(
     unjudged: int = len(left)
     over: list[Chosen] = []
     waits: str = ""
-    for index, item in enumerate(deciding):
-        decision: Chosen | None = await _until(deadline, _decide(runtime, watcher, item))
-        if decision is None:
-            # Not the owner's: written down, so that the next look does not ask the model about it again.
-            await _keep(runtime, watcher, [item.key])
-            progress.not_theirs += 1
-        elif watcher.wake is not None:
-            # One wait, one run: the watcher is gone once it started, and the items after it are nobody's.
-            waits = await _wake(runtime, manager, watcher.id, decision, now) or ""
-            if not waits:
-                return LookOutcome(first=False, found=progress.found, told=1, summary="Its chat goes on.", error=None)
-            left = [*deciding[index:], *left]
-            break
-        elif progress.told < room:
-            if await _tell(runtime, manager, watcher, decision, now, runs_left > 0):
-                runs_left -= 1
-            progress.told += 1
-        else:
-            over.append(decision)
+    if watcher.wake is not None:
+        held: tuple[str, list[Item]] | None = await _wait_on(
+            runtime, manager, watcher, deciding, now, deadline, progress
+        )
+        if held is None:
+            return LookOutcome(first=False, found=progress.found, told=1, summary="Its chat goes on.", error=None)
+        waits, left = held[0], [*held[1], *left]
+    else:
+        for item in deciding:
+            decision: Chosen | None = await _until(deadline, _decide(runtime, watcher, item))
+            if decision is None:
+                # Not the owner's: written down, so that the next look does not ask the model about it again.
+                await _keep(runtime, watcher, [item.key])
+                progress.not_theirs += 1
+            elif progress.told < room:
+                if await _tell(runtime, manager, watcher, decision, now, runs_left > 0):
+                    runs_left -= 1
+                progress.told += 1
+            else:
+                over.append(decision)
     if over:
         await _tell_the_rest(runtime, manager, watcher, over)
     text = (

@@ -163,7 +163,8 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
 - `tests/smoke/test_taint_check.py::test_a_step_too_long_for_the_review_model_to_read_is_refused_with_how_to_go_on` — a
   step past what the review model reads ran unread in a tainted yolo run (K3-01, item 1251).
 - `tests/unit/test_review_target.py::test_a_schedules_whole_goal_is_read_not_its_middle_cut` — the review read a
-  schedule's goal cut in the middle, and an MCP call's arguments cut at 300 characters (K3-02, item 1251).
+  schedule's goal cut in the middle, and an MCP call's arguments cut at 300 characters (K3-02, item 1251); a wait's
+  goal was cut at 600 characters while the woken run was handed all of it (item 4491's pre-push review).
 - `tests/unit/test_pixel_click.py::test_a_part_of_a_button_presses_the_button` — a click at a pixel was judged by no
   element, so a payment button held back by its ref was pressed by its pixel (B2-01, item 1252).
 - `tests/unit/test_check_item_records.py::test_a_commit_that_writes_another_items_records_is_an_offence` — a branch

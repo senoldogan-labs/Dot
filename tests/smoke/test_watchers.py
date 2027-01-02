@@ -276,7 +276,7 @@ class _Model:
             self.questions.append(question)
             if self.down:
                 raise ProviderTransportError("the fast model is down", {})
-            if self.garbled:
+            if self.garbled or "[no verdict]" in question:
                 return await ScriptedProvider(self.name, [ScriptedTurn(text="Probably.", calls=())]).complete(
                     request, sink
                 )
@@ -1471,8 +1471,12 @@ async def test_a_wait_is_not_spent_on_a_mail_the_model_could_not_judge(runtime: 
     assert failed.error is not None and "the fast model is down" in failed.error
     assert await _woken(runtime, run.thread_id) == []
     MODEL.down = False
+    # Nor does one mail the model gives no verdict on hold back the reply that comes after it.
+    WORLD.gmail.insert(0, _mail("odd", "Eve <eve@example.com>", "[no verdict] Rent", time.time() + 5))
     assert (await look_at(runtime, manager, watcher.id, time.time() + 600)).told == 1
     await _over(manager, (await _woken(runtime, run.thread_id))[0])
+    handed: str = "\n".join(message.content for message in MODEL.steps[-1].messages if message.role == "user")
+    assert "Subject: Rent for November" in handed and "[no verdict]" not in handed
 
 
 async def test_a_wait_that_could_not_wake_or_is_already_set_is_refused(runtime: Runtime, manager: RunManager) -> None:
@@ -1536,11 +1540,12 @@ async def test_waits_that_set_one_another_wake_a_chat_no_more_than_the_hour_allo
 async def test_a_calendar_wait_wakes_before_the_event_it_names_also_at_its_first_look(
     runtime: Runtime, manager: RunManager
 ) -> None:
-    # A watcher of the owner's takes what is already within its quarter of an hour as handled; a wait is for it.
+    # A watcher of the owner's takes what is already within its quarter of an hour as handled; a wait is for it, even
+    # one looked at only once it has begun (its chat was busy, or the Mac asleep).
     run: RunRecord = await _asked(runtime, manager, _wait_for(on="calendar", words="rent call"))
     [watcher] = await _waits(runtime)
     soon: float = time.time() + 600
     WORLD.google_events = [_google_event("e1", "Stand-up", soon), _google_event("e2", "Rent call", soon)]
-    assert (await look_at(runtime, manager, watcher.id, time.time())).told == 1
+    assert (await look_at(runtime, manager, watcher.id, soon + 60)).told == 1
     await _over(manager, (await _woken(runtime, run.thread_id))[0])
     assert await _waits(runtime) == []
