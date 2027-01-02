@@ -4,17 +4,20 @@ the same work again. The digest is the model's context, not the owner's words: t
 takes as the owner's instruction and its chat shows, stays the schedule's own (:meth:`RunManager.start_firing`)."""
 
 import json
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from pydantic import JsonValue
 
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import redact_secrets
-from dotagent.core.types import FrozenModel
+from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.types import Message
+from dotagent.policy.types import READ_ONLY_KINDS
 from dotagent.scheduler.timing import format_local
-from dotagent.store.models import RunRecord, RunStatus
+from dotagent.store.db import Store
+from dotagent.store.models import EventRecord, RunRecord, RunStatus
 from dotagent.tools.meta import FINISH_TOOL
 
 HISTORY_OPEN: str = "<earlier_runs>"
@@ -42,26 +45,112 @@ class Digest(FrozenModel):
 NO_DIGEST: Digest = Digest(text="", run_ids=())
 
 
-def history_line(run: RunRecord, zone: ZoneInfo) -> str:
-    """One earlier run as the digest shows it: when it ended, its status and its answer as a quoted string, whose
-    ``<`` is escaped so that no answer can close the digest."""
+# The kinds of call that change nothing, which need no telling (item 4492). A delegated run may act, so the call that
+# started one is told.
+_OBSERVING: frozenset[str] = READ_ONLY_KINDS - {"delegate"}
+_GAVE_NO_ANSWER: frozenset[RunStatus] = frozenset({"failed", "cancelled"})
+# How many of one run's newest events are read for its calls, how many of a chat's newest runs are looked at for ones
+# that gave no answer, and the characters of one call's arguments told.
+_CALL_EVENTS: int = 400
+_CHAT_RUNS_READ: int = 10
+_ARGUMENT_CHARS: int = 100
+
+
+def _mark(result: JsonObject | None) -> str | None:
+    """How a call's line says it ended, from the data of its ``tool_result`` event (``None``: none was kept, so it may
+    have run); ``None`` for a call that needs no telling, as it only reads or nothing was done."""
+    if result is None:
+        return " (no result kept)"
+    if result.get("kind") in _OBSERVING:
+        return None
+    if result.get("refused") is True:
+        return " (refused)"
+    if result.get("ran") is not True:
+        return None
+    return "" if result.get("ok") is True else " (failed)"
+
+
+def _calls_line(events: Sequence[EventRecord]) -> str:
+    """The calls of a run's ``events`` that need telling, newest first, after how many of each there were, so that a cut
+    line still names every one; "" when there is none."""
+    waiting: dict[str, JsonObject] = {}
+    ended: list[tuple[JsonObject, JsonObject | None]] = []
+    for event in events:
+        call_id: str = str(event.data.get("call_id"))
+        if event.kind == "tool_call":
+            waiting[call_id] = event.data
+        elif (call := waiting.pop(call_id, None)) is not None:
+            ended.append((call, event.data))
+    ended.extend((call, None) for call in waiting.values())
+    # Masked before the cut, so that a key cut in half cannot slip past its pattern.
+    told: list[tuple[str, str]] = [
+        (f"{call.get('tool')}{mark}", redact_secrets(dumps_compact(call.get("args")))[:_ARGUMENT_CHARS])
+        for call, result in reversed(ended)
+        if (mark := _mark(result)) is not None
+    ]
+    if not told:
+        return ""
+    counts: str = ", ".join(f"{name} ×{count}" for name, count in Counter(name for name, _ in told).items())
+    return f"{counts}. " + "; ".join(f"{name} {arguments}" for name, arguments in told)
+
+
+async def untold_calls(store: Store, runs: Sequence[RunRecord]) -> dict[str, str]:
+    """For each of ``runs`` (newest first) that failed or was stopped since the last one that ended done, the calls to
+    check before they are made again (:func:`_calls_line`), by run id, newest first (item 4492): no answer of such a
+    run says what it did."""
+    told: dict[str, str] = {}
+    for run in runs:
+        if run.status == "done":
+            break
+        if run.status in _GAVE_NO_ANSWER:
+            kinds: tuple[str, ...] = ("tool_call", "tool_result")
+            if line := _calls_line(await store.events_of_kinds(run.id, kinds, _CALL_EVENTS)):
+                told[run.id] = line
+    return told
+
+
+async def chat_calls(store: Store, run: RunRecord) -> tuple[str, ...]:
+    """The lines of :func:`untold_calls` for the runs of ``run``'s chat before it, newest first."""
+    before: list[RunRecord] = [
+        earlier for earlier in await store.list_runs(_CHAT_RUNS_READ, run.thread_id) if earlier.id != run.id
+    ]
+    return tuple((await untold_calls(store, before)).values())
+
+
+def _quoted(words: str, limit: int) -> str:
+    """``words`` on one line as a quoted string, cut to ``limit`` characters, whose ``<`` is escaped so that nothing in
+    it can close a digest."""
+    flat: str = " ".join(words.split())
+    clipped: str = flat if len(flat) <= limit else f"{flat[: limit - 1]}…"
+    return json.dumps(clipped, ensure_ascii=False).replace("<", "\\u003c")
+
+
+def history_line(run: RunRecord, zone: ZoneInfo, calls: str, calls_chars: int) -> str:
+    """One earlier run as the digest shows it: when it ended, its status and its answer as a quoted string, then, for
+    one that gave no answer, its ``calls`` in at most ``calls_chars`` characters."""
     ended: float = run.created_at if run.finished_at is None else run.finished_at
-    answer: str = " ".join(run.result.split())
-    clipped: str = answer if len(answer) <= ANSWER_CHARS else f"{answer[: ANSWER_CHARS - 1]}…"
-    quoted: str = json.dumps(clipped, ensure_ascii=False).replace("<", "\\u003c")
-    return f"- {format_local(ended, zone)}, {run.status}: {quoted}"
+    line: str = f"- {format_local(ended, zone)}, {run.status}: {_quoted(run.result, ANSWER_CHARS)}"
+    if not calls:
+        return line
+    return f"{line}; what it did (check what came of a call before you make it again): {_quoted(calls, calls_chars)}"
 
 
-def history_digest(runs: Sequence[RunRecord], zone: ZoneInfo, budget: int) -> Digest:
+def history_digest(
+    runs: Sequence[RunRecord], zone: ZoneInfo, budget: int, calls: Mapping[str, str] | None = None
+) -> Digest:
     """The digest of the ended ones of ``runs`` (newest first), as many as fit in ``budget`` characters with the lines
-    around them; :data:`NO_DIGEST` when none does."""
+    around them; :data:`NO_DIGEST` when none does. ``calls`` are :func:`untold_calls` of them."""
+    told: Mapping[str, str] = calls or {}
     lines: list[str] = []
     shown: list[str] = []
     used: int = len(HISTORY_LEAD) + len(HISTORY_OPEN) + len(HISTORY_CLOSE) + 3
     for run in runs:
         if run.status not in _ENDED:
             continue
-        line: str = history_line(run, zone)
+        line: str = history_line(run, zone, told.get(run.id, ""), min(ANSWER_CHARS, budget // 4))
+        if used + len(line) + 1 > budget:
+            # Calls that do not fit cost the digest nothing of what it says without them.
+            line = history_line(run, zone, "", 0)
         if used + len(line) + 1 > budget:
             break
         lines.append(line)
@@ -144,14 +233,8 @@ _OPENING_MARKS: tuple[str, ...] = (HISTORY_OPEN, OWNER_WAIT_OPEN, CHAT_OPEN)
 _SPEAKERS: dict[str, str] = {
     "user": "owner",
     "assistant": "you",
-    "calls": (
-        "you, in a run that gave no answer (these calls were made, newest first; check what came of them before you "
-        "make one again)"
-    ),
+    "calls": "you, in a run that gave no answer (what it did; check what came of a call before you make it again)",
 }
-# The calls that move only a run's own plan, and the characters of one call's arguments the line of such calls keeps.
-_PLAN_TOOLS: frozenset[str] = frozenset({"update_plan", "mark_plan_step"})
-_ARGUMENT_CHARS: int = 100
 
 
 def _words(message: Message) -> str:
@@ -172,41 +255,19 @@ def _words(message: Message) -> str:
     return message.content.strip()
 
 
-def _unanswered(messages: Sequence[Message]) -> str:
-    """The calls made since the last thing ``messages`` answered, newest first, "" when there is none: what a run that
-    gave no answer (it failed, was stopped or cut) did, which nothing said in the chat tells (item 4492)."""
-    calls: list[str] = []
-    for message in messages:
-        if message.role != "assistant":
-            continue
-        if _words(message) != "" or any(call.name == FINISH_TOOL for call in message.tool_calls):
-            calls = []
-            continue
-        calls += [
-            f"{call.name} {redact_secrets(dumps_compact(call.arguments))[:_ARGUMENT_CHARS]}"
-            for call in message.tool_calls
-            if call.name not in _PLAN_TOOLS
-        ]
-    return "; ".join(reversed(calls))
-
-
 def _said(role: str, words: str, limit: int) -> str:
-    """One thing said in the chat as a line of the digest: who said it (``role``) and its ``words`` as a quoted string,
-    cut to ``limit`` characters, whose ``<`` is escaped so that nothing said can close the digest."""
-    flat: str = " ".join(words.split())
-    clipped: str = flat if len(flat) <= limit else f"{flat[: limit - 1]}…"
-    quoted: str = json.dumps(clipped, ensure_ascii=False).replace("<", "\\u003c")
-    return f"- {_SPEAKERS[role]}: {quoted}"
+    """One thing said in the chat as a line of the digest: who said it (``role``) and its ``words``, quoted."""
+    return f"- {_SPEAKERS[role]}: {_quoted(words, limit)}"
 
 
-def condensed_chat(messages: Sequence[Message], budget: int) -> list[Message]:
+def condensed_chat(messages: Sequence[Message], budget: int, calls: Sequence[str] = ()) -> list[Message]:
     """What a firing of a schedule that goes on in its chat reads of that chat (item 1950), as one message of at most
     about ``budget`` characters, or none when nothing was said: the owner's messages and the final answers of the
     earlier runs, newest kept first, not every step of every run. The tool calls, their answers, the thinking and the
     screenshots are left out (a mail check carried 114 k tokens of them, 33 times a week, for answers of a few hundred
     characters), and so is a message of the owner's the chat repeats later word for word (the schedule's goal that each
     firing opens with, which the firing's own opening says again). The newest answer keeps up to half the budget, each
-    older line :data:`ANSWER_CHARS`. The calls of a run that gave no answer since are said too (:func:`_unanswered`)."""
+    older line :data:`ANSWER_CHARS`. ``calls`` (:func:`chat_calls`, newest first) are said as the newest lines."""
     spoken: list[tuple[int, str, str]] = [
         (index, message.role, words) for index, message in enumerate(messages) if (words := _words(message)) != ""
     ]
@@ -214,16 +275,18 @@ def condensed_chat(messages: Sequence[Message], budget: int) -> list[Message]:
     said: list[tuple[str, str]] = [
         (role, words) for index, role, words in spoken if role == "assistant" or repeated[words] == index
     ]
-    if unanswered := _unanswered(messages):
-        said.append(("calls", unanswered))
+    said.extend(("calls", line) for line in reversed(calls))
     fixed: int = len(CHAT_LEAD) + len(CHAT_OPEN) + len(CHAT_CLOSE) + 3
     lines: list[str] = []
     used: int = fixed
     newest_answer: bool = True
     for role, words in reversed(said):
         limit: int = max(budget // 2, ANSWER_CHARS) if newest_answer and role == "assistant" else ANSWER_CHARS
-        line: str = _said(role, words, limit)
+        line: str = _said(role, words, min(limit, budget // 4) if role == "calls" else limit)
         if used + len(line) + 1 > budget:
+            if role == "calls":
+                # A line of calls that does not fit costs the chat nothing of what was said.
+                continue
             break
         lines.append(line)
         used += len(line) + 1

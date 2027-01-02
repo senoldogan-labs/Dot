@@ -44,6 +44,8 @@ class Lister:
     def __init__(self) -> None:
         self.opened: list[str] = []
         self.read: list[str] = []
+        # What answers the next steps instead, until a test takes it away: a script of tool calls.
+        self.script: ScriptedProvider | None = None
 
     @property
     def name(self) -> str:
@@ -62,6 +64,8 @@ class Lister:
                 for part in (message.content, *(json.dumps(call.arguments) for call in message.tool_calls))
             )
         )
+        if self.script is not None:
+            return await self.script.complete(request, sink)
         answer: str = f"Found {len(self.opened)} new listings."
         finish: ScriptedTurn = ScriptedTurn(
             text="", calls=(ScriptedCall(tool="finish", arguments={"answer": answer, "success": True}),)
@@ -234,3 +238,46 @@ async def test_with_the_same_chat_the_second_firing_goes_on_in_the_first_ones_ch
     assert "Found 1 new listings." not in lister.read[0]
     # It reads the first one's words without a message of the owner, so it starts as tainted as that run ended.
     assert await _started_tainted(runtime, second)
+
+
+@pytest.mark.parametrize("same_chat", [True, False])
+async def test_the_next_firing_is_told_what_a_failed_one_did(runtime: Runtime, lister: Lister, same_chat: bool) -> None:
+    """Item 4492: a firing that failed left only its error, so the next one could do again what it had done."""
+    # Only this test's schedule comes due at its ticks, so the last step the model is sent is its own.
+    for other in await runtime.store.list_schedules():
+        await runtime.store.delete_schedule(other.id)
+    lister.opened.clear()
+    write: ScriptedCall = ScriptedCall(tool="write_file", arguments={"path": "sent.txt", "content": "Sent."})
+    edit: ScriptedCall = ScriptedCall(tool="edit_file", arguments={"path": "gone.txt", "old": "a", "new": "b"})
+    # Later reads, long enough to push the write out of a line that told them too.
+    reads: list[ScriptedCall] = [
+        ScriptedCall(tool="search_files", arguments={"pattern": f"word{index}{'x' * 90}"}) for index in range(8)
+    ]
+    # The script runs out after these, which fails the run.
+    lister.script = ScriptedProvider(
+        "anthropic", [ScriptedTurn(text="", calls=(call,)) for call in (write, edit, *reads)]
+    )
+    manager: RunManager = RunManager(runtime)
+    scheduler: Scheduler = Scheduler(runtime, manager)
+    try:
+        request: ScheduleRequest = ScheduleRequest(
+            name="Reminder", goal=GOAL, cron="0 9 * * *", at=None, mode="task", options=_options(same_chat)
+        )
+        created: ScheduleRecord = await create_schedule(
+            runtime.store, runtime.config.scheduler, runtime.schedule_zone, request, time.time(), None
+        )
+        failed: RunRecord = await _fired(runtime, scheduler, created.id)
+        lister.script = None
+        after: RunRecord = await _fired(runtime, scheduler, created.id)
+        told: str = lister.opened[-1]
+        later: RunRecord = await _fired(runtime, scheduler, created.id)
+    finally:
+        lister.script = None
+        await scheduler.stop()
+        await manager.shutdown()
+        await scheduler.drain()
+    assert (failed.status, after.status, later.status) == ("failed", "done", "done"), failed.result
+    assert "write_file ×1" in told and "sent.txt" in told and "edit_file (failed) ×1" in told, told
+    assert "search_files" not in told, told
+    # A run that answered stands for what the failed one did before it.
+    assert "write_file" not in lister.opened[-1], lister.opened[-1]

@@ -414,7 +414,11 @@ a time that the clocks jump over in spring is refused. Each firing
 starts a run in a new chat, so the goal has to say everything; its first message carries, in front of the goal, the
 dated final answers of the schedule's last ended runs (`[scheduler] history_runs`, 5; 0 for none; at most
 `history_chars` characters, each answer cut at 600), marked as what the schedule found before and not as instructions,
-so the run builds on them instead of doing the same work again (item 257). The chat shows the goal alone, and the run's
+so the run builds on them instead of doing the same work again (item 257). A run among them that failed or was stopped
+since the last one that ended done gave no answer, so its line also names the calls it made (item 4492): the ones that
+acted, were refused or left no result, how many of each first and then the newest with their arguments, in at most 600
+characters, so that the next firing checks what came of a call before it makes it again. Calls that only read are left
+out, and so are their results. The chat shows the goal alone, and the run's
 reviewer takes only the goal as your words, for a schedule you made (Settings, the phone, the API, `dotx schedule`, a
 loop, a task you taught, the brief and the check-in you switch on). The goal of a schedule a run made
 (`schedule_create`) is the run's wording, which a page it read may have shaped: its firings take as your words what you
@@ -426,9 +430,8 @@ run reads what was said in it instead of the digest: your messages and the final
 up to `history_chars` characters in one message (the newest answer up to half of them, an older line 600), and not the
 tool calls, their results, the thinking or the screenshots of those runs, which the chat keeps and the run no longer reads
 (item 1950: a client-mail check every two hours carried some 70 k tokens of them into each firing, for answers of a few
-hundred characters). One thing of the steps stays: the calls made since the last answer, by a run that gave none because
-it failed or was stopped, newest first and 600 characters at most, so that the next firing checks what came of them
-before it makes one again (item 4492). A goal the chat repeats word for word is kept as its last copy only, and Dot's own notes in the
+hundred characters). One thing of the steps stays, for the runs after the last one that ended done that failed or were
+stopped: the same line of the calls they made (item 4492). A goal the chat repeats word for word is kept as its last copy only, and Dot's own notes in the
 chat (a command's end, a helper's report) and the opening of an earlier firing are left out. Either way it reads earlier runs' words without a message of yours,
 so it starts tainted (asking before outward-facing actions) when one of the runs it reads ended so. The digest counts
 the firings since item 257: a firing from before names no schedule. The bot can create schedules too

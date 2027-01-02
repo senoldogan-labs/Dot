@@ -376,7 +376,7 @@ from dotagent.proactive import INITIATIVE_SOURCE, UNWATCHED_SOURCES, WATCHER_SOU
 from dotagent.proactive.watchers import list_watchers
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
-from dotagent.scheduler.history import OWNER_WAIT_NOTED_EVENT, condensed_chat
+from dotagent.scheduler.history import OWNER_WAIT_NOTED_EVENT, chat_calls, condensed_chat
 from dotagent.scheduler.plans import schedule_timing
 from dotagent.scheduler.timing import format_local
 from dotagent.scopes import authorising_if_readable
@@ -4971,7 +4971,7 @@ async def _opening_history(
     if grouped:
         await runtime.bus.emit(run.id, GROUPS_EVENT, groups_event(0, groups, on, (), surface_reason), True)
     if run.source == SCHEDULE_SOURCE:
-        history = condensed_chat(history, runtime.config.scheduler.history_chars)
+        history = condensed_chat(history, runtime.config.scheduler.history_chars, await chat_calls(runtime.store, run))
     return candidates, history, on
 
 
