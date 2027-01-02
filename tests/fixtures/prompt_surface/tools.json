@@ -2413,11 +2413,15 @@
     }
   },
   {
-    "description": "Run a goal later, once or repeatedly, unattended, when they ask for something at a time or rhythm, in the Mac's local time. A script that does the whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates. Runs start only while Dot's daemon runs: say so when you create one.",
+    "description": "Run a goal later, unattended: at a time or rhythm they ask for (the Mac's local time), or with on once what you wait for arrives. A script doing the whole job takes command, not goal: no model. Look in schedule_list first: no duplicates. Runs start only while Dot's daemon runs: say so when you create one.",
     "name": "schedule_create",
     "parameters": {
       "additionalProperties": false,
       "properties": {
+        "account": {
+          "description": "With on: which address, if several.",
+          "type": "string"
+        },
         "at": {
           "description": "One run: local date and time, e.g. '2026-10-06T09:30'. Give cron or at.",
           "type": "string"
@@ -2455,6 +2459,15 @@
           "minLength": 1,
           "type": "string"
         },
+        "on": {
+          "description": "Not cron or at: run once, here, when this arrives.",
+          "enum": [
+            "mail",
+            "github",
+            "calendar"
+          ],
+          "type": "string"
+        },
         "precheck": {
           "description": "A check in Dot's checks folder, run first with no model: the run starts only when it says wake. Cron only; not with watch.",
           "type": "string"
@@ -2471,6 +2484,11 @@
           },
           "maxItems": 5,
           "type": "array"
+        },
+        "words": {
+          "description": "With on: what to wait for. Calendar: words in the event; 15 min before it.",
+          "maxLength": 1000,
+          "type": "string"
         }
       },
       "required": [
@@ -2480,7 +2498,7 @@
     }
   },
   {
-    "description": "Delete a schedule by its schedule_id, the id schedule_list shows, because it is no longer wanted.",
+    "description": "Delete a schedule or wait by its schedule_id, as schedule_list shows it, once unwanted.",
     "name": "schedule_delete",
     "parameters": {
       "additionalProperties": false,
@@ -2498,7 +2516,7 @@
     }
   },
   {
-    "description": "List the schedules: what runs when, what is next and how the last run went.",
+    "description": "List schedules and waits: what runs when or on what, what is next and how runs went.",
     "name": "schedule_list",
     "parameters": {
       "additionalProperties": false,

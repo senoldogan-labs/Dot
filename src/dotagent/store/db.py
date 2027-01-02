@@ -6975,9 +6975,14 @@ class Store:
         row = await self._one("SELECT MIN(created_at) AS first FROM runs", ())
         return None if row is None or row["first"] is None else float(row["first"])
 
-    async def count_runs(self, source: str, since: float) -> int:
-        """How many runs of ``source`` were made since ``since`` (seconds since the epoch)."""
-        row = await self._one("SELECT COUNT(*) AS made FROM runs WHERE source = ? AND created_at >= ?", (source, since))
+    async def count_runs(self, source: str, since: float, thread_id: str | None = None) -> int:
+        """How many runs of ``source`` were made since ``since`` (seconds since the epoch), in the chat ``thread_id``
+        when one is given."""
+        made: str = "SELECT COUNT(*) AS made FROM runs WHERE source = ? AND created_at >= ?"
+        if thread_id is None:
+            row = await self._one(made, (source, since))
+        else:
+            row = await self._one(f"{made} AND thread_id = ?", (source, since, thread_id))
         return 0 if row is None else int(row["made"])
 
     async def spent_by_source(self, source: str, since: float) -> tuple[int, int, int]:

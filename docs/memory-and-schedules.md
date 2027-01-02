@@ -432,7 +432,9 @@ so it starts tainted (asking before outward-facing actions) when one of the runs
 the firings since item 257: a firing from before names no schedule. The bot can create schedules too
 (`schedule_create`): such a schedule goes on in the chat it was made in, with that chat's choices as its settings show
 them (the ones its first run started with until you picked others: its mode, model, reasoning level, speed, approval
-mode and goal mode; item 291). The tool tells the bot that a repeating schedule's goal runs with the same words every
+mode and goal mode; item 291). What waits on an event and not on a time is a watcher, not a schedule: `schedule_create` with
+`on` and `words` starts one run in the same chat when a mail, a GitHub notification or a calendar event comes
+([Dot comes to you](proactive.md#watchers), item 4491). The tool tells the bot that a repeating schedule's goal runs with the same words every
 time: what to do each time, never today's date or what happened today, and what changes between firings in a file the
 goal names (item 2274: a daily goal of 2026-11-30 began "Today, 30 November 2026, these were published", which every
 later firing would have read as its own day). A firing whose saved reasoning level its model (a bot's schedule: the schedule's own model, else the configured one) does not offer runs at the nearest one

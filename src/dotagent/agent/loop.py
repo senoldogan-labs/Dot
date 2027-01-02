@@ -373,6 +373,7 @@ from dotagent.oauth.tokens import Account
 from dotagent.phone.asks import WAKEABLE_TOOLS
 from dotagent.policy.types import ApprovalMode
 from dotagent.proactive import INITIATIVE_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
+from dotagent.proactive.watchers import list_watchers
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.history import OWNER_WAIT_NOTED_EVENT, condensed_chat
@@ -3272,8 +3273,8 @@ async def follow_ups_of(runtime: Runtime, run: RunRecord) -> str:
     """The schedules that will start runs in the run's chat, one line each with the start of their goal, for the goal
     check (item 675): what is left of a goal that waits on time is picked up by one of them. A schedule whose runs go
     in a chat of their own is not one, even when its last run was in this chat, and neither is the schedule whose
-    firing the run is: its next firing would make a run that fails each time end done each time. Empty when there is
-    none."""
+    firing the run is: its next firing would make a run that fails each time end done each time. A watcher that waits
+    to start one run in this chat when what it waits for comes (item 4491) is one too. Empty when there is none."""
     now: float = time.time()
     zone: ZoneInfo = runtime.schedule_zone
     same_chat: bool = runtime.config.scheduler.same_chat
@@ -3292,6 +3293,16 @@ async def follow_ups_of(runtime: Runtime, run: RunRecord) -> str:
         and record.next_run_at is not None
         and record.next_run_at > now
     ]
+    lines.extend(
+        f'- {watcher.name}: runs once a {watcher.kind} matching "{watcher.words}" comes, by '
+        f"{format_local(watcher.wake.until, zone)}; its goal: "
+        f"{truncate_middle(' '.join(watcher.goal.split()), _FOLLOW_UP_GOAL_CHARS)}"
+        for watcher in await list_watchers(runtime.store)
+        if watcher.enabled
+        and watcher.wake is not None
+        and watcher.wake.thread_id == run.thread_id
+        and watcher.wake.until > now
+    )
     return "\n".join(lines)
 
 

@@ -14,8 +14,11 @@ from pydantic import Field, StrictBool, ValidationError
 from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict, StoreError
 from dotagent.core.ids import new_id
 from dotagent.core.types import FrozenModel
+from dotagent.llm.types import Effort, Speed
+from dotagent.policy.types import ApprovalMode
 from dotagent.scheduler.precheck import ready_check
 from dotagent.store.db import Store
+from dotagent.store.models import RunMade
 
 # The key of the kv table that holds the book of watchers, a :class:`Book` as JSON.
 WATCHERS_KEY: str = "proactive.watchers"
@@ -29,6 +32,8 @@ GOAL_CHARS: int = 4000
 ADDRESS_CHARS: int = 320
 MOST_MINUTES: int = 1440
 CHECK_CHARS: int = 80
+# How long a watcher a run set waits for its one wake before it gives up (item 4491).
+WAKE_S: float = 14 * 86_400.0
 # What a watcher keeps of what it handled: the keys of the newest items, so that one seen is not told twice. A mailbox
 # gets far fewer in the days a look can still reach (:data:`dotagent.proactive.looks.MAX_AGE_S`).
 SEEN_KEPT: int = 400
@@ -66,12 +71,34 @@ class WatcherState(FrozenModel):
     last: str = ""
 
 
+class WatcherWake(FrozenModel):
+    """What a watcher a run set carries (item 4491): it wakes one chat once and is gone. ``thread_id`` is that chat, and
+    the run there starts as the chat's next follow-up would have when the watcher was set (``mode``, ``model``,
+    ``effort``, ``speed``, ``approvals``, ``goal_mode``, ``agent_id``). The watcher's name, words and goal are that
+    run's wording: ``made_by_run`` holds the owner's words it held, which the woken run takes as theirs (as a schedule a
+    run made does, item 2611), and is ``None`` once the owner writes the goal anew. ``from_outside`` says it had read
+    content third parties can author, so what lists the watcher marks its reader. ``until`` is when it gives up."""
+
+    thread_id: str
+    until: float
+    mode: Literal["task", "research"]
+    model: str | None
+    effort: Effort | None
+    speed: Speed | None
+    approvals: ApprovalMode | None
+    goal_mode: bool | None
+    agent_id: str | None
+    made_by_run: RunMade | None
+    from_outside: bool
+
+
 class WatcherRecord(FrozenModel):
     """A watcher. ``account`` is the address of the Google or Microsoft account it looks in (mail and calendar; empty
     for GitHub, whose token Dot keeps with the connector). ``words`` are what the owner wants to hear of, in their own;
     ``minutes`` how often a mail or GitHub watcher looks, and how long before an event a calendar watcher tells.
     ``goal`` is what its run does for the owner when ``action`` is ``run`` (empty for ``tell``). ``check`` is the file
-    name of the check a ``check`` watcher runs (item 1855), empty for the other kinds."""
+    name of the check a ``check`` watcher runs (item 1855), empty for the other kinds. ``wake`` is set for one a run
+    set, which wakes its chat once (item 4491); ``None`` for the owner's."""
 
     id: str
     name: str
@@ -85,6 +112,8 @@ class WatcherRecord(FrozenModel):
     created_at: float
     state: WatcherState
     check: str = ""
+    # Left out of the book when there is none, so that a watcher of the owner's is kept as it was before waits.
+    wake: WatcherWake | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class WatcherRequest(FrozenModel):
@@ -240,9 +269,11 @@ async def _change_book(store: Store, change: Callable[[Book], Book]) -> Book:
     return _read(await store.kv_update(WATCHERS_KEY, lambda kept: change(_read(kept)).model_dump_json()))
 
 
-async def add_watcher(store: Store, request: WatcherRequest, now: float) -> WatcherRecord:
-    """A new watcher, which looks for the first time at its next tick (that look tells nothing). Refused past
-    :data:`MOST_WATCHERS`."""
+async def add_watcher(
+    store: Store, request: WatcherRequest, now: float, wake: WatcherWake | None = None
+) -> WatcherRecord:
+    """A new watcher, which looks for the first time at its next tick (that look tells nothing); ``wake`` for one a run
+    set. Refused past :data:`MOST_WATCHERS`."""
     wanted: WatcherRequest = checked(request)
     made: WatcherRecord = WatcherRecord(
         id=new_id("wch"),
@@ -255,9 +286,11 @@ async def add_watcher(store: Store, request: WatcherRequest, now: float) -> Watc
         action=wanted.action,
         goal=wanted.goal,
         created_at=now,
-        # A check's first look is a real one: there is nothing already there to take as handled.
-        state=WatcherState(primed=wanted.kind == "check"),
+        # A check's first look is a real one: there is nothing already there to take as handled. So is a wait's (item
+        # 4491), which counts only what comes after it is set, and that may come before the first look.
+        state=WatcherState(primed=wanted.kind == "check" or wake is not None, since=None if wake is None else now),
         check=wanted.check,
+        wake=wake,
     )
 
     def add(book: Book) -> Book:
@@ -294,7 +327,12 @@ def _patched(item: WatcherRecord, request: WatcherPatch) -> WatcherRecord:
         state = WatcherState(primed=wanted.kind == "check")
     elif wanted.enabled and not item.enabled:
         state = state.model_copy(update={"next_look_at": 0.0})
-    return item.model_copy(update={**wanted.model_dump(), "state": state})
+    # One the owner turns to telling only is theirs from then on, a watcher like any other. A goal they wrote anew is
+    # theirs; one a form sends back as it was keeps who wrote it, as a schedule's does.
+    wake: WatcherWake | None = item.wake if wanted.action == "run" else None
+    if wake is not None and wanted.goal != item.goal:
+        wake = wake.model_copy(update={"made_by_run": None})
+    return item.model_copy(update={**wanted.model_dump(), "state": state, "wake": wake})
 
 
 async def change_watcher(store: Store, watcher_id: str, request: WatcherPatch) -> WatcherRecord:
