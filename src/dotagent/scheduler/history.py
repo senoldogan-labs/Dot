@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import JsonValue
 
+from dotagent.core.jsonutil import dumps_compact
+from dotagent.core.text import redact_secrets
 from dotagent.core.types import FrozenModel
 from dotagent.llm.types import Message
 from dotagent.scheduler.timing import format_local
@@ -138,6 +140,18 @@ CHAT_LEAD: str = (
 # a firing's opening carries in front of its goal, which no one said in the chat.
 _SYSTEM_NOTE: str = "[system note]"
 _OPENING_MARKS: tuple[str, ...] = (HISTORY_OPEN, OWNER_WAIT_OPEN, CHAT_OPEN)
+# Whose line of the digest each thing said is.
+_SPEAKERS: dict[str, str] = {
+    "user": "owner",
+    "assistant": "you",
+    "calls": (
+        "you, in a run that gave no answer (these calls were made, newest first; check what came of them before you "
+        "make one again)"
+    ),
+}
+# The calls that move only a run's own plan, and the characters of one call's arguments the line of such calls keeps.
+_PLAN_TOOLS: frozenset[str] = frozenset({"update_plan", "mark_plan_step"})
+_ARGUMENT_CHARS: int = 100
 
 
 def _words(message: Message) -> str:
@@ -158,13 +172,31 @@ def _words(message: Message) -> str:
     return message.content.strip()
 
 
+def _unanswered(messages: Sequence[Message]) -> str:
+    """The calls made since the last thing ``messages`` answered, newest first, "" when there is none: what a run that
+    gave no answer (it failed, was stopped or cut) did, which nothing said in the chat tells (item 4492)."""
+    calls: list[str] = []
+    for message in messages:
+        if message.role != "assistant":
+            continue
+        if _words(message) != "" or any(call.name == FINISH_TOOL for call in message.tool_calls):
+            calls = []
+            continue
+        calls += [
+            f"{call.name} {redact_secrets(dumps_compact(call.arguments))[:_ARGUMENT_CHARS]}"
+            for call in message.tool_calls
+            if call.name not in _PLAN_TOOLS
+        ]
+    return "; ".join(reversed(calls))
+
+
 def _said(role: str, words: str, limit: int) -> str:
     """One thing said in the chat as a line of the digest: who said it (``role``) and its ``words`` as a quoted string,
     cut to ``limit`` characters, whose ``<`` is escaped so that nothing said can close the digest."""
     flat: str = " ".join(words.split())
     clipped: str = flat if len(flat) <= limit else f"{flat[: limit - 1]}…"
     quoted: str = json.dumps(clipped, ensure_ascii=False).replace("<", "\\u003c")
-    return f"- {'owner' if role == 'user' else 'you'}: {quoted}"
+    return f"- {_SPEAKERS[role]}: {quoted}"
 
 
 def condensed_chat(messages: Sequence[Message], budget: int) -> list[Message]:
@@ -174,7 +206,7 @@ def condensed_chat(messages: Sequence[Message], budget: int) -> list[Message]:
     screenshots are left out (a mail check carried 114 k tokens of them, 33 times a week, for answers of a few hundred
     characters), and so is a message of the owner's the chat repeats later word for word (the schedule's goal that each
     firing opens with, which the firing's own opening says again). The newest answer keeps up to half the budget, each
-    older line :data:`ANSWER_CHARS`."""
+    older line :data:`ANSWER_CHARS`. The calls of a run that gave no answer since are said too (:func:`_unanswered`)."""
     spoken: list[tuple[int, str, str]] = [
         (index, message.role, words) for index, message in enumerate(messages) if (words := _words(message)) != ""
     ]
@@ -182,6 +214,8 @@ def condensed_chat(messages: Sequence[Message], budget: int) -> list[Message]:
     said: list[tuple[str, str]] = [
         (role, words) for index, role, words in spoken if role == "assistant" or repeated[words] == index
     ]
+    if unanswered := _unanswered(messages):
+        said.append(("calls", unanswered))
     fixed: int = len(CHAT_LEAD) + len(CHAT_OPEN) + len(CHAT_CLOSE) + 3
     lines: list[str] = []
     used: int = fixed

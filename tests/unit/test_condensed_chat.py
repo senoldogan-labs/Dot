@@ -118,3 +118,25 @@ def test_a_runs_final_answer_is_the_answer_of_its_finish_call() -> None:
     [digest] = condensed_chat(chat, 4000)
     lines: list[str] = [line for line in digest.content.splitlines() if line.startswith("- ")]
     assert lines == [f"- owner: {json.dumps(GOAL)}", '- you: "Found 1 new listing."']
+
+
+def test_a_run_that_gave_no_answer_says_what_it_called() -> None:
+    """Item 4492: a firing that failed or was stopped midway left no line, so the next one could do again what it had
+    done. Its calls are said, until a later answer stands for them."""
+    send: ToolCall = ToolCall(
+        id="c3",
+        name="send_message",
+        arguments={"to": "mr.stone", "via": "https://bot:hunter2@mail.example"},
+        extra=None,
+        extra_origin=None,
+    )
+    sending: Message = _say("assistant", "").model_copy(update={"tool_calls": (send,)})
+    cut: list[Message] = [*_firing("Nothing new.", 10), _say("user", GOAL), sending, _tool("Sent.")]
+    [digest] = condensed_chat(cut, 4000)
+    [last] = [line for line in digest.content.splitlines() if "gave no answer" in line]
+    assert "send_message" in last and "mr.stone" in last and "hunter2" not in digest.content
+    assert digest.content.index("Nothing new.") < digest.content.index(last)
+    # The steps of a run that answered stay left out, and a later answer stands for the cut run's calls.
+    assert "read_file" not in digest.content
+    [digest] = condensed_chat([*cut, _say("user", GOAL), _say("assistant", "It went on Monday.")], 4000)
+    assert "send_message" not in digest.content and "gave no answer" not in digest.content
