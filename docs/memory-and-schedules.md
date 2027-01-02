@@ -430,13 +430,14 @@ tool calls, their results, the thinking or the screenshots of those runs, which 
 hundred characters). A goal the chat repeats word for word is kept as its last copy only, and Dot's own notes in the
 chat (a command's end, a helper's report) and the opening of an earlier firing are left out.
 A firing that did not end done (it failed, was stopped, or finished without success) need not have said what it did, so
-the first message of the next one also carries a note of it (item 4492), in a chat of its own and in the same chat alike, for the firings since the schedule's last one that
-ended done: the calls a second run would do again (a write, a command, a message, a notification, work handed to a
-helper), the refused, failed and unanswered ones marked, how many of each first and then the newest with their
-arguments, quoted and marked as not instructions, in at most 600 characters on top of `history_chars`. Finished reads
-and calls that never ran are left out. Dot keeps which runs each schedule's firings started for this, so neither
-`history_runs` nor your own messages in the chat change what is told. A note whose calls cannot be read is left out
-whole.
+the first message of the next one also carries a note of it (item 4492), in a chat of its own and in the same chat
+alike, for the firings since the schedule's last one that ended done: the calls a second run would do again (a write, a
+command, a message, a notification, work handed to a helper), the refused, failed and unanswered ones marked, how many
+of each first and then the newest with their arguments, quoted and marked as not instructions, in at most 600
+characters on top of `history_chars`. Finished reads and calls that never ran are left out, and at most the newest
+fifty runs with something to tell are kept. The morning brief and the evening check-in, which read and never act, carry
+their own record instead. Dot keeps which runs each schedule's firings started for this, so neither `history_runs` nor
+your own messages in the chat change what is told. A note whose calls cannot be read is left out whole.
 Either way it reads earlier runs' words without a message of yours,
 so it starts tainted (asking before outward-facing actions) when one of the runs it reads ended so. The digest counts
 the firings since item 257: a firing from before names no schedule. The bot can create schedules too

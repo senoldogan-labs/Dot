@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "description": "The record of :data:`SCHEDULE_FIRINGS_KEY`: per schedule, the runs of its firings that may have a call to tell,\nnewest first. Kept by schedule, as neither a chat nor the digest's runs say which runs are one schedule's.",
+  "properties": {
+    "schedules": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Schedules",
+      "type": "object"
+    }
+  },
+  "required": [
+    "schedules"
+  ],
+  "title": "FiringRuns",
+  "type": "object"
+}

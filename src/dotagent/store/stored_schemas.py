@@ -75,6 +75,7 @@ from dotagent.repair.problems import Book
 from dotagent.restart_flag import RestartFlag
 from dotagent.scheduler.daily_slots import DailyWindow
 from dotagent.scheduler.failures import FiringFailures
+from dotagent.scheduler.history import FiringRuns
 from dotagent.scheduler.idle import IdleState
 from dotagent.scheduler.notes import ScheduleNotes
 from dotagent.scheduler.recovery import ScheduleRetries
@@ -184,6 +185,7 @@ STORED: tuple[Stored, ...] = (
     ),
     Stored("firing_failures", "FiringFailures", "the `schedule_failures` key of the store's kv table", FiringFailures),
     Stored("schedule_notes", "ScheduleNotes", "the `schedule_notes` key of the store's kv table", ScheduleNotes),
+    Stored("schedule_firings", "FiringRuns", "the `schedule_firings` key of the store's kv table", FiringRuns),
     Stored("imessage_state", "ImessageState", "the `channels.imessage` key of the store's kv table", ImessageState),
     Stored(
         "seen_command",
