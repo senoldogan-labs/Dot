@@ -16,6 +16,7 @@ from dotagent.scheduler.history import (
     NO_DIGEST,
     Digest,
     UntoldCalls,
+    chat_calls,
     firing_opening,
     history_digest,
     untold_calls,
@@ -92,10 +93,15 @@ def test_the_digest_stops_at_its_budget_and_is_empty_without_an_ended_run() -> N
 
 
 class _Events:
-    """The store as far as :func:`untold_calls` reads it: the events of each run."""
+    """The store as far as :func:`untold_calls` and :func:`chat_calls` read it: the events of each run, and the runs of
+    the one chat, newest first."""
 
-    def __init__(self, events: dict[str, list[tuple[str, JsonObject]]]) -> None:
+    def __init__(self, events: dict[str, list[tuple[str, JsonObject]]], runs: Sequence[RunRecord] = ()) -> None:
         self._events: dict[str, list[tuple[str, JsonObject]]] = events
+        self._runs: Sequence[RunRecord] = runs
+
+    async def list_runs(self, limit: int, thread_id: str | None) -> list[RunRecord]:
+        return list(self._runs[:limit])
 
     async def events_of_kinds(self, run_id: str, kinds: Sequence[str], limit: int) -> list[EventRecord]:
         return [
@@ -135,3 +141,18 @@ async def test_only_the_calls_a_second_run_would_do_again_are_told() -> None:
         "send_message (no result kept) \u00d71, shell (refused) \u00d71, opencode_bash \u00d71, notify \u00d71. "
     ), calls.line
     assert "edit_file" not in calls.line
+
+
+async def test_the_chats_line_looks_past_your_own_run_and_the_helpers_of_a_failed_firing() -> None:
+    """Item 4492: only a firing's answer stands for what a failed one did, and the helpers of a run are stored in its
+    chat, where enough of them would push it out of the runs read."""
+    now: RunRecord = _run("now", "running", None, "")
+    asked: RunRecord = _run("asked", "done", DAY_TWO, "It is sunny.").model_copy(update={"source": "app"})
+    helpers: list[RunRecord] = [
+        _run(f"helper{index}", "done", DAY_ONE, "Read.").model_copy(update={"parent_run_id": "failed"})
+        for index in range(12)
+    ]
+    failed: RunRecord = _run("failed", "failed", DAY_ONE, "The key stopped working.")
+    sent: list[tuple[str, JsonObject]] = _called("send_message", None)
+    store: _Events = _Events({"failed": sent}, [now, asked, *helpers, failed])
+    assert "send_message" in await chat_calls(cast(Store, store), now)

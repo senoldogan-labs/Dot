@@ -9,6 +9,7 @@ No network and no model service is used."""
 
 import asyncio
 import json
+import sqlite3
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -18,6 +19,7 @@ import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
+from dotagent.core.paths import db_path
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
@@ -271,13 +273,22 @@ async def test_the_next_firing_is_told_what_a_failed_one_did(runtime: Runtime, l
         after: RunRecord = await _fired(runtime, scheduler, created.id)
         told: str = lister.opened[-1]
         later: RunRecord = await _fired(runtime, scheduler, created.id)
+        told_later: str = lister.opened[-1]
+        # A call's row that no longer decodes leaves the note out, not the firing (item 3984).
+        lister.script = ScriptedProvider("anthropic", [ScriptedTurn(text="", calls=(write,))])
+        broken: RunRecord = await _fired(runtime, scheduler, created.id)
+        lister.script = None
+        with sqlite3.connect(db_path()) as seed:
+            seed.execute("UPDATE events SET data = '[]' WHERE run_id = ? AND kind = 'tool_call'", (broken.id,))
+        damaged: RunRecord = await _fired(runtime, scheduler, created.id)
     finally:
         lister.script = None
         await scheduler.stop()
         await manager.shutdown()
         await scheduler.drain()
     assert (failed.status, after.status, later.status) == ("failed", "done", "done"), failed.result
+    assert (broken.status, damaged.status) == ("failed", "done"), damaged.result
     assert "write_file ×1" in told and "sent.txt" in told and "edit_file (failed) ×1" in told, told
     assert "search_files" not in told, told
     # A run that answered stands for what the failed one did before it.
-    assert "write_file" not in lister.opened[-1], lister.opened[-1]
+    assert "write_file" not in told_later, told_later
