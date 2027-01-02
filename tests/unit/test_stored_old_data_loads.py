@@ -57,6 +57,7 @@ from dotagent.process_groups import GroupRecord
 from dotagent.restart_flag import RestartFlag
 from dotagent.scheduler.daily_slots import DailyWindow
 from dotagent.scheduler.failures import FiringFailures
+from dotagent.scheduler.history import FiringRuns
 from dotagent.scheduler.idle import IdleState
 from dotagent.scheduler.notes import ScheduleNotes
 from dotagent.scheduler.recovery import ScheduleRetries
@@ -104,6 +105,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "EvalReport": EvalReport,
     "EventRecord": EventRecord,
     "FiringFailures": FiringFailures,
+    "FiringRuns": FiringRuns,
     "FollowUpOf": FollowUpOf,
     "GalleryAsset": GalleryAsset,
     "GalleryMarker": GalleryMarker,
